@@ -35,8 +35,9 @@ def _run(cmd: Sequence[str]) -> str:
     done = subprocess.run(  # noqa: S603  (fixed commands from collect.py, no shell)
         list(cmd), capture_output=True, text=True, timeout=15, check=False
     )
-    if done.returncode not in (0, 3) or (not done.stdout and done.returncode != 0):
-        # systemctl is-active exits 3 for an inactive unit and still prints the states.
+    # systemctl is-active exits non-zero when any unit is not active (3) or not found (4), and still
+    # prints one state per unit: what it printed counts. Nothing printed and a failure: unreadable.
+    if not done.stdout.strip() and done.returncode != 0:
         raise RuntimeError(f"{cmd[0]} exited {done.returncode}")
     return done.stdout
 

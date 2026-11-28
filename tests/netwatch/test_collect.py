@@ -90,6 +90,22 @@ def _runner(outputs: dict[str, str]):  # type: ignore[no-untyped-def]
     return run
 
 
+def test_the_rx_link_counts_whichever_end_opened_it() -> None:
+    seen: list[Sequence[str]] = []
+
+    def run(cmd: Sequence[str]) -> str:
+        seen.append(cmd)
+        if "established" in cmd:
+            # 2026-11-28: core-cp's PCRF had connected out to the P-CSCF's port 3871.
+            return "ESTAB 0 0 192.0.2.42:56336 172.22.0.21:3871\n"
+        return ""
+
+    report = gather("core-cp", {"NETWATCH_SERVICES": " "}, run, lambda u: "", 1)
+    assert report["counters"]["pcrf_rx_peers"] == 1  # type: ignore[index]
+    rx = next(c for c in seen if "established" in c)
+    assert rx[-1] == "( sport = :3871 or dport = :3871 )"
+
+
 def test_core_cp_reports_enbs_core_counters_and_services() -> None:
     fetch = {"http://127.0.0.2:9090/metrics": MME, "http://127.0.0.4:9090/metrics": SMF}.__getitem__
     run = _runner({"ss": SS_SCTP, "ss-rx": "ESTAB 0 0 127.0.0.1:3871 127.0.0.1:50000\n",

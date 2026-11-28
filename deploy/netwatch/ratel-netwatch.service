@@ -7,9 +7,12 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-# A user made for each run, never root. On the voice VM a drop-in adds the docker group, which
-# `docker ps` and `docker exec pcscf kamcmd` need (README: that group is as strong as root there).
-DynamicUser=yes
+# Its own system user with no rights, never root (a user made for each run could not reach
+# systemd's bus on core-cp, 2026-11-28, so `systemctl is-active` failed). On the voice VM a drop-in
+# adds the docker group, which `docker ps` and `docker exec pcscf kamcmd` need (README: that group
+# is as strong as root there).
+User=ratel-netwatch
+Group=ratel-netwatch
 WorkingDirectory=/opt/ratel-netwatch
 EnvironmentFile=/etc/ratel-netwatch.env
 Environment=PYTHONPATH=/opt/ratel-netwatch
