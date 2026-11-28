@@ -13,6 +13,7 @@ import pytest
 from netwatch import main as cli
 
 KEY = "a-synthetic-collector-key"
+REAL_RUN = cli._run  # the autouse fixture below replaces it in every test
 
 
 class Recorder(BaseHTTPRequestHandler):
@@ -91,3 +92,31 @@ def test_a_dry_run_prints_and_posts_nothing(
 def test_no_bss_app_to_reach_exits_2(monkeypatch: pytest.MonkeyPatch) -> None:
     _env(monkeypatch, "http://127.0.0.1:9/v1/network/reports")
     assert cli.main([]) == 2
+
+
+def test_a_command_that_prints_states_and_exits_non_zero_still_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """systemctl is-active exits 3 or 4 when a unit is inactive or missing, and still prints."""
+    import subprocess
+
+    def fake(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 4, stdout="active\ninactive\n", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake)
+    assert REAL_RUN(["systemctl", "is-active", "a", "b"]) == "active\ninactive\n"
+
+
+def test_a_command_that_prints_nothing_and_fails_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+
+    def fake(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr="Failed to retrieve unit state"
+        )
+
+    monkeypatch.setattr(cli.subprocess, "run", fake)
+    with pytest.raises(RuntimeError):
+        REAL_RUN(["systemctl", "is-active", "a"])

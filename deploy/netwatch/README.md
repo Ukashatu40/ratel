@@ -11,7 +11,7 @@ and posts one report to bss-app. It only reads: it never restarts, changes or de
 | voice VM | VoLTE registrations and calls in progress (the P-CSCF's `kamcmd stats.get_statistics`); its containers and services |
 
 The code is `services/netwatch` (the standard library only, Python 3.10 or newer, so nothing to install but the folder).
-It runs as a user made for each run, never root. On the voice VM it is added to the `docker` group,
+It runs as its own system user, `ratel-netwatch`, never root. On the voice VM it is added to the `docker` group,
 which `docker exec pcscf kamcmd` needs; that group is as strong as root on that VM, which is why
 the collector there only runs fixed commands from `collect.py`.
 
@@ -27,6 +27,7 @@ scp -r services/netwatch deploy/netwatch/ratel-netwatch.service deploy/netwatch/
 On the VM:
 
 ```bash
+id ratel-netwatch >/dev/null 2>&1 || sudo useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ratel-netwatch
 sudo install -d -m 0755 /opt/ratel-netwatch
 sudo rm -rf /opt/ratel-netwatch/netwatch && sudo cp -r /tmp/netwatch /opt/ratel-netwatch/
 sudo find /opt/ratel-netwatch -name __pycache__ -prune -exec rm -rf {} +
@@ -43,7 +44,9 @@ sudo systemctl daemon-reload
 Check what it would send before turning it on (it posts nothing):
 
 ```bash
-sudo bash -c 'set -a; . /etc/ratel-netwatch.env; set +a; cd /opt/ratel-netwatch && python3 -m netwatch.main --dry-run'
+sudo systemd-run --wait --pipe --quiet -p User=ratel-netwatch -p EnvironmentFile=/etc/ratel-netwatch.env \
+  -p Environment=PYTHONPATH=/opt/ratel-netwatch -p WorkingDirectory=/opt/ratel-netwatch \
+  /usr/bin/python3 -m netwatch.main --dry-run   # voice VM: add -p SupplementaryGroups=docker
 ```
 
 Units the VM does not have show as `inactive`: list the ones it has in `NETWATCH_SERVICES`. Then:

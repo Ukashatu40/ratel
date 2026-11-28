@@ -14,7 +14,7 @@ def test_the_unit_runs_the_collector_unprivileged_and_hardened() -> None:
     assert "ExecStart=/usr/bin/python3 -m netwatch.main" in unit
     assert "EnvironmentFile=/etc/ratel-netwatch.env" in unit
     for setting in (
-        "DynamicUser=yes",
+        "User=ratel-netwatch",
         "NoNewPrivileges=yes",
         "ProtectSystem=strict",
         "ProtectHome=yes",

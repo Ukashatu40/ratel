@@ -144,7 +144,10 @@ def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) ->
             metrics = _metrics(fetch, url)
             for metric, name in names.items():
                 counters[name] = metrics.get(metric)
-        rx = _safe(lambda: run(["ss", "-Hnt", "state", "established", f"( sport = :{RX_PORT} )"]))
+        # Either side may open the Rx link: on 2026-11-28 core-cp's PCRF had connected out to the
+        # P-CSCF's port 3871, so the port was the far end's. Count it whichever end it is.
+        rx_filter = f"( sport = :{RX_PORT} or dport = :{RX_PORT} )"
+        rx = _safe(lambda: run(["ss", "-Hnt", "state", "established", rx_filter]))
         counters["pcrf_rx_peers"] = None if rx is None else count_lines(rx)
     elif role == "voice":
         containers = _safe(
