@@ -332,7 +332,7 @@ def _line_lookup_response(line: Line) -> LineLookupResponse:
 
 @router.get("/lines/lookup", response_model=LineLookupResponse)
 def get_line_by_identifier(
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_LINES))],
     lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
     msisdn: str | None = None,
     iccid: str | None = None,
@@ -360,7 +360,7 @@ def get_line_by_identifier(
 @router.get("/lines/lookup/{line_id}", response_model=LineLookupResponse)
 def get_line_by_id(
     line_id: int,
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_LINES))],
     lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
 ) -> LineLookupResponse:
     """Look a line up by its id."""

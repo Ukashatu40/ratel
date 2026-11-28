@@ -116,6 +116,11 @@ class SqlStaffRepository:
             update(StaffUser).where(StaffUser.staff_id == staff_id).values(active=active)
         )
 
+    def set_role(self, staff_id: int, role: str) -> None:
+        self._session.execute(
+            update(StaffUser).where(StaffUser.staff_id == staff_id).values(role=role)
+        )
+
     def add_session(
         self, staff_id: int, token_hash: str, expires_at: datetime, now: datetime
     ) -> None:

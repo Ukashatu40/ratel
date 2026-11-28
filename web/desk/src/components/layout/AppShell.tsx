@@ -4,26 +4,17 @@ import { formatClock } from "../../lib/format";
 import { screenOffered } from "../../lib/features";
 import { useCurrentUser } from "../../lib/useCurrentUser";
 import { useAuth } from "../../lib/authContext";
-import { Icon, type IconName } from "../ui";
+import { Icon } from "../ui";
 import { initials } from "../../lib/format";
+import { useCan } from "../../lib/permissions";
+import { NAV } from "./nav";
 import "./layout.css";
-
-const NAV: { to: string; label: string; icon: IconName }[] = [
-  { to: "/", label: "Dashboard", icon: "dashboard" },
-  { to: "/sales/activate", label: "Sell SIM", icon: "sim" },
-  { to: "/lines", label: "Lines", icon: "lines" },
-  { to: "/customers", label: "Customers", icon: "customers" },
-  { to: "/plans", label: "Plans & Bundles", icon: "plans" },
-  { to: "/inventory", label: "Stock & Vouchers", icon: "stock" },
-  { to: "/finance/wallet", label: "Wallet", icon: "wallet" },
-  { to: "/finance/reports", label: "Reports", icon: "reports" },
-  { to: "/admin/audit", label: "Staff & Audit", icon: "staff" },
-];
 
 function Header() {
   const navigate = useNavigate();
   const user = useCurrentUser();
   const { signOut } = useAuth();
+  const can = useCan();
   const [query, setQuery] = useState("");
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -38,9 +29,11 @@ function Header() {
   return (
     <header className="header">
       <Link to="/" className="header__logo"><img src="/ratel_logo.png" alt="Ratel: power to connect" /></Link>
-      <form className="header__search" onSubmit={search}>
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search phone number, ICCID or IMSI" aria-label="Search lines" />
-      </form>
+      {can("read_lines") ? (
+        <form className="header__search" onSubmit={search}>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search phone number, ICCID or IMSI" aria-label="Search lines" />
+        </form>
+      ) : <span className="header__search" />}
       <span className="header__chip">WAT {formatClock(now)}</span>
       <button className="header__account" onClick={() => void signOut()} title="Sign out">
         <div className="header__avatar">{initials(user.name)}</div>
@@ -51,12 +44,13 @@ function Header() {
 }
 
 export function AppShell() {
+  const can = useCan();
   return (
     <div className="shell">
       <Header />
       <div className="shell__body">
         <nav className="sidebar" aria-label="Main">
-          {NAV.filter((n) => screenOffered(n.to)).map((n) => (
+          {NAV.filter((n) => screenOffered(n.to) && can(n.needs)).map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => `nav-link${isActive ? " nav-link--active" : ""}`}>
               <Icon name={n.icon} />{n.label}
             </NavLink>

@@ -9,6 +9,8 @@ import StockScreen from "../src/screens/stock/StockScreen";
 import { batchesFromWire, cardFromWire, type WireBatches, type WireCard } from "../src/screens/stock/contract";
 import batches from "./fixtures/contract/VoucherBatches.demo.json";
 import card from "./fixtures/contract/VoucherCard.demo.json";
+import type { AuthUser } from "../src/lib/authContext";
+import { asStaff } from "./staff";
 
 const fetchMock = vi.fn();
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
@@ -16,9 +18,9 @@ const realMode = () => { vi.stubEnv("MODE", "development"); vi.stubEnv("VITE_USE
 beforeEach(() => fetchMock.mockReset());
 afterEach(() => { vi.unstubAllEnvs(); vi.stubEnv("VITE_USE_MOCK", "true"); vi.unstubAllGlobals(); });
 
-const wrap = () => {
+const wrap = (role: AuthUser["role"] = "Super Admin") => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={["/inventory"]}><StockScreen /></MemoryRouter></QueryClientProvider>);
+  return render(asStaff(role, <QueryClientProvider client={queryClient}><MemoryRouter initialEntries={["/inventory"]}><StockScreen /></MemoryRouter></QueryClientProvider>));
 };
 const calls = (method: string, path: string) => fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith(path) && (init?.method ?? "GET") === method);
 

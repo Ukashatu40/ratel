@@ -105,6 +105,8 @@ input with `--password-stdin`).
 | ---- | --------------------------- |
 | First admin | `create --email E --name NAME --role admin` |
 | An agent | `create --email E --name NAME --role agent` |
+| Network operations, an auditor | `create --email E --name NAME --role noc` (or `--role auditor`) |
+| Change someone's role | `set-role --email E --role agent\|admin\|noc\|auditor` (ends every session of that account; ADR 0014 says what each role sees) |
 | Forgotten password | `reset-password --email E` (ends every session of that account) |
 | Someone leaves | `disable --email E` (ends their sessions at once); `enable --email E` brings them back |
 | Who exists | `list` (id, role, state, email; never a password) |

@@ -1,6 +1,7 @@
 """Make and manage RatelDesk staff accounts. Run by a person on bss-app, never by a timer.
 
-    python -m app.bss_lines.staff_cli create --email E --name NAME --role agent|admin
+    python -m app.bss_lines.staff_cli create --email E --name NAME --role agent|admin|noc|auditor
+    python -m app.bss_lines.staff_cli set-role --email E --role agent|admin|noc|auditor
     python -m app.bss_lines.staff_cli reset-password --email E
     python -m app.bss_lines.staff_cli disable --email E
     python -m app.bss_lines.staff_cli enable --email E
@@ -44,6 +45,9 @@ def _parser() -> argparse.ArgumentParser:
     make.add_argument("--email", required=True)
     make.add_argument("--name", required=True)
     make.add_argument("--role", required=True, choices=[r.value for r in Role])
+    change = commands.add_parser("set-role")
+    change.add_argument("--email", required=True)
+    change.add_argument("--role", required=True, choices=[r.value for r in Role])
     reset = commands.add_parser("reset-password")
     reset.add_argument("--email", required=True)
     for name in ("disable", "enable"):
@@ -100,6 +104,14 @@ def _run(staff: SqlStaffRepository, args: argparse.Namespace) -> int:
             state = "active" if record.active else "disabled"
             sys.stdout.write(f"{record.staff_id}\t{record.role}\t{state}\t{record.email}\n")
         return 0
+    if args.command == "set-role":
+        found = staff_auth.set_role(staff, args.email, args.role)
+        sys.stderr.write(
+            f"role set to {args.role}; every session of that account ended\n"
+            if found
+            else "refused: no such account\n"
+        )
+        return 0 if found else 1
     if args.command == "reset-password":
         found = staff_auth.reset_password(staff, args.email, _read_password(args.password_stdin))
         done = "password reset; every session of that account ended"

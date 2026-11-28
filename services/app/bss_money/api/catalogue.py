@@ -1,8 +1,8 @@
 """The catalogue an admin keeps in RatelDesk (docs/catalogue.md).
 
-Staff session routes. Reading is for every signed-in staff member (the Sell SIM screen needs the
-plans); changing needs `manage_catalogue`, which only admins hold. Every change is audited with the
-staff member's address and the reason they gave.
+Staff session routes. Reading needs `read_catalogue` (customer care, admins and auditors; the Sell
+SIM screen needs the plans); changing needs `manage_catalogue`, which only admins hold. Every change
+is audited with the staff member's address and the reason they gave.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from common.timeutil import to_epoch
 
 router = APIRouter(prefix="/v1/catalogue")
 
-Reader = Annotated[StaffRecord, Depends(require(Permission.READ))]
+Reader = Annotated[StaffRecord, Depends(require(Permission.READ_CATALOGUE))]
 Admin = Annotated[StaffRecord, Depends(require(Permission.MANAGE_CATALOGUE))]
 RequiredKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=100)]
 # Retiring and saving settings are idempotent by nature: the header is accepted, not needed.

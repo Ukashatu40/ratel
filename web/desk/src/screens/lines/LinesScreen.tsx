@@ -8,6 +8,7 @@ import { RowMenu } from "./RowMenu";
 import { CareDialog } from "./CareDialog";
 import type { CareKind, LineRow, LineTab } from "./types";
 import "./LinesScreen.css";
+import { useCan } from "../../lib/permissions";
 
 const PAGE_SIZE = 10;
 const TABS: { key: LineTab; label: string }[] = [
@@ -27,6 +28,7 @@ function pageWindow(current: number, last: number): (number | "…")[] {
 export default function LinesScreen() {
   // The search, state tab and page live in the URL, so a filtered view can be bookmarked and Back works.
   const [params, setParams] = useSearchParams();
+  const can = useCan();
   const q = params.get("q") ?? "";
   const tab: LineTab = isTab(params.get("state")) ? (params.get("state") as LineTab) : "all";
   const page = Math.max(1, Number(params.get("page")) || 1);
@@ -59,7 +61,7 @@ export default function LinesScreen() {
           <h1>Lines</h1>
           <p className="muted">Search by phone number, ICCID or IMSI. Results filter as you type.</p>
         </div>
-        <Link to="/sales/activate" className="btn">Sell SIM</Link>
+        {can("create_line") && <Link to="/sales/activate" className="btn">Sell SIM</Link>}
       </div>
 
       <div className="card lines__search">

@@ -24,7 +24,8 @@ from common.timeutil import from_epoch, to_epoch
 
 router = APIRouter(prefix="/v1")
 
-Reader = Annotated[StaffRecord, Depends(require(Permission.READ))]
+LineReader = Annotated[StaffRecord, Depends(require(Permission.READ_LINES))]
+FinanceReader = Annotated[StaffRecord, Depends(require(Permission.READ_FINANCE))]
 LineId = Annotated[int, Path(ge=1)]
 PageNumber = Annotated[int, Query(ge=1)]
 # TODO(contract): the largest page RatelDesk needs. 200 is a placeholder.
@@ -150,7 +151,7 @@ def _usage(row: LineUsageRow) -> LineUsageRecordOut:
 
 
 @router.get("/lines/{line_id}/wallet", response_model=LineWalletOut)
-def get_line_wallet(request: Request, line_id: LineId, _staff: Reader) -> LineWalletOut:
+def get_line_wallet(request: Request, line_id: LineId, _staff: LineReader) -> LineWalletOut:
     with _scope(request)() as reads:
         if reads.money.line_imsi(line_id) is None:
             raise _no_such_line()
@@ -162,7 +163,7 @@ def get_line_wallet(request: Request, line_id: LineId, _staff: Reader) -> LineWa
 def get_line_usage(
     request: Request,
     line_id: LineId,
-    _staff: Reader,
+    _staff: LineReader,
     from_: Annotated[Epoch, Query(alias="from")],
     to: Epoch,
     cursor: Annotated[str | None, Query(min_length=1, max_length=40)] = None,
@@ -200,7 +201,7 @@ def _call(row: LineCallRow) -> LineCallOut:
 def get_line_calls(
     request: Request,
     line_id: LineId,
-    _staff: Reader,
+    _staff: LineReader,
     from_: Annotated[Epoch, Query(alias="from")],
     to: Epoch,
     cursor: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
@@ -230,7 +231,7 @@ def get_line_calls(
 @router.get("/ledger", response_model=LedgerPageOut)
 def list_ledger(
     request: Request,
-    _staff: Reader,
+    _staff: FinanceReader,
     kind: Annotated[str | None, Query(min_length=1, max_length=30)] = None,
     line_id: Annotated[int | None, Query(ge=1)] = None,
     page: PageNumber = 1,
@@ -246,7 +247,7 @@ def list_ledger(
 
 
 @router.get("/wallet/summary", response_model=WalletSummaryOut)
-def get_wallet_summary(request: Request, _staff: Reader) -> WalletSummaryOut:
+def get_wallet_summary(request: Request, _staff: FinanceReader) -> WalletSummaryOut:
     with _scope(request)() as reads:
         found = desk_reads.wallet_summary(reads.money, now_utc(request))
     return WalletSummaryOut(
@@ -258,7 +259,7 @@ def get_wallet_summary(request: Request, _staff: Reader) -> WalletSummaryOut:
 
 
 @router.get("/dashboard", response_model=DashboardOut)
-def get_dashboard(request: Request, _staff: Reader) -> DashboardOut:
+def get_dashboard(request: Request, _staff: FinanceReader) -> DashboardOut:
     with _scope(request)() as reads:
         found = desk_reads.dashboard(reads.lines, reads.money, now_utc(request))
     return DashboardOut(

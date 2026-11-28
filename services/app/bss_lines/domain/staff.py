@@ -4,7 +4,10 @@ Pure: no database, no clock, no network. Decision 11 (staff roles and authentica
 these are the project lead's choices of 2026-10-27 for the first release, each marked TODO(PRD)
 where the PRD may change it:
 
-- Two roles, as PRODUCT_RULES.md decided on 2026-10-23: `agent` (customer care) and `admin`.
+- Four roles (ADR 0014, 2026-11-28): `agent` (customer care) and `admin`, as PRODUCT_RULES.md
+  decided on 2026-10-23, plus `noc` (network operations) and `auditor` (reads every record, changes
+  nothing). What each may see and do is the table PERMISSIONS below; RatelDesk draws its menu and
+  buttons from the same list (`GET /v1/auth/me`), and every route checks it again.
 - A session lasts 8 hours at most and ends after 30 minutes without use.
 - Five wrong passwords in a row lock the account for 15 minutes.
 - A password is at least 12 characters.
@@ -32,10 +35,22 @@ _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
 class Role(StrEnum):
     AGENT = "agent"
     ADMIN = "admin"
+    NOC = "noc"
+    AUDITOR = "auditor"
 
 
 class Permission(StrEnum):
-    READ = "read"  # customers, lines, plans, stock
+    # Reading. Split by what the records hold, so a role sees only what its work needs.
+    READ_CUSTOMERS = "read_customers"  # customers, their identity (KYC) and its history
+    READ_LINES = "read_lines"  # lines, their history, wallet, usage and calls
+    READ_CATALOGUE = "read_catalogue"  # plans, bundles, rates and their audit trail
+    READ_STOCK = "read_stock"  # SIM and number stock, voucher batches and card look-up
+    READ_FINANCE = "read_finance"  # the ledger, wallet totals and the dashboard
+    # The network (ADR 0014): the Network page, and which cell site a phone is on with its IMEI,
+    # which is location data about a person and so a separate permission.
+    VIEW_NETWORK = "view_network"
+    VIEW_DEVICE_LOCATION = "view_device_location"
+    # Changing.
     CREATE_CUSTOMER = "create_customer"
     VERIFY_KYC = "verify_kyc"  # create a customer whose KYC is already verified
     CREATE_LINE = "create_line"
@@ -50,18 +65,24 @@ class Permission(StrEnum):
     MANAGE_VOUCHERS = "manage_vouchers"
 
 
-# TODO(PRD): who may do what. Customer care sells and looks after lines; only an admin vouches for
-# an identity or ends a line for good.
-_AGENT = frozenset(
+_READ_ALL = frozenset(
     {
-        Permission.READ,
-        Permission.CREATE_CUSTOMER,
-        Permission.CREATE_LINE,
-        Permission.SELL_OFFER,
-        Permission.ACTIVATE_LINE,
-        Permission.SUSPEND_LINE,
+        Permission.READ_CUSTOMERS,
+        Permission.READ_LINES,
+        Permission.READ_CATALOGUE,
+        Permission.READ_STOCK,
+        Permission.READ_FINANCE,
     }
 )
+# TODO(PRD): who may do what. Customer care sells and looks after lines; only an admin vouches for
+# an identity or ends a line for good.
+_AGENT = _READ_ALL | {
+    Permission.CREATE_CUSTOMER,
+    Permission.CREATE_LINE,
+    Permission.SELL_OFFER,
+    Permission.ACTIVATE_LINE,
+    Permission.SUSPEND_LINE,
+}
 PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.AGENT: _AGENT,
     Role.ADMIN: _AGENT
@@ -70,12 +91,31 @@ PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.TERMINATE_LINE,
         Permission.MANAGE_CATALOGUE,
         Permission.MANAGE_VOUCHERS,
+        Permission.VIEW_NETWORK,
+        Permission.VIEW_DEVICE_LOCATION,
     },
+    # Network operations: the network, the lines a phone belongs to and the plans they are on. Not
+    # customers' identities, money or stock, and no changes to any record.
+    Role.NOC: frozenset(
+        {
+            Permission.READ_LINES,
+            Permission.READ_CATALOGUE,
+            Permission.VIEW_NETWORK,
+            Permission.VIEW_DEVICE_LOCATION,
+        }
+    ),
+    # An auditor reads every record and changes none. Not the network page: it holds no records.
+    Role.AUDITOR: _READ_ALL,
 }
 
 
 def may(role: Role, permission: Permission) -> bool:
     return permission in PERMISSIONS[role]
+
+
+def permissions_of(role: Role) -> list[str]:
+    """What the role may do, sorted, as RatelDesk receives it."""
+    return sorted(p.value for p in PERMISSIONS[role])
 
 
 def normalise_email(email: str) -> str:

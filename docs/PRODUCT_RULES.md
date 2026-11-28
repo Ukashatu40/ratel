@@ -136,6 +136,11 @@ says only that usage intervals align to UTC.
 and sessions follow decision 13 in [DECISIONS_PENDING.md](DECISIONS_PENDING.md). The real roles are
 reviewed before the pilot.
 
+**Decided 2026-11-28 (project lead), [ADR 0014](adr/0014-rateldesk-roles-and-a-read-only-network-page.md):**
+four roles, adding `noc` (network operations: lines, plans and the network, not customers or money)
+and `auditor` (reads every record, changes nothing). RatelDesk shows each person only the pages and
+buttons their role allows; the API checks every call again.
+
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
 A session lasts 8 hours at most and ends after 30 minutes without use. Five wrong passwords in a

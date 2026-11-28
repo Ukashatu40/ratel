@@ -41,14 +41,15 @@ function build(f: Form, gateway: { minKobo: number; maxKobo: number }): { value:
   };
 }
 
-export function SettingsCard() {
+// `editable` is false for a role without manage_catalogue (ADR 0014): the values show, nothing can be changed.
+export function SettingsCard({ editable = true }: { editable?: boolean }) {
   const view = useQuery({ queryKey: ["catalogue-settings"], queryFn: getSettings });
   if (view.isError) return <section className="card plans__card"><h3>Airtime, calls &amp; texts</h3><p className="muted">Could not load the settings.</p></section>;
   if (!view.data) return <section className="card plans__card"><h3>Airtime, calls &amp; texts</h3><p className="muted">Loading...</p></section>;
-  return <SettingsForm view={view.data} />;
+  return <SettingsForm view={view.data} editable={editable} />;
 }
 
-function SettingsForm({ view }: { view: SettingsView }) {
+function SettingsForm({ view, editable }: { view: SettingsView; editable: boolean }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Form>(() => toForm(view.settings));
   const [error, setError] = useState("");
@@ -62,7 +63,7 @@ function SettingsForm({ view }: { view: SettingsView }) {
   const input = (k: keyof Form, label: string, hint?: string) => (
     <div className="field">
       <label htmlFor={`s-${k}`}>{label}</label>
-      <input id={`s-${k}`} className="input" value={form[k]} onChange={(e) => { setSaved(false); setForm({ ...form, [k]: e.target.value }); }} inputMode={k === "presets" || k === "vouchers" || k === "reason" ? "text" : "decimal"} />
+      <input id={`s-${k}`} className="input" value={form[k]} readOnly={!editable} onChange={(e) => { setSaved(false); setForm({ ...form, [k]: e.target.value }); }} inputMode={k === "presets" || k === "vouchers" || k === "reason" ? "text" : "decimal"} />
       {hint && <span className="muted" style={{ fontSize: 12 }}>{hint}</span>}
     </div>
   );
@@ -85,11 +86,11 @@ function SettingsForm({ view }: { view: SettingsView }) {
         {input("offnet", "Calls to other networks (₦ per minute)", "Charged per second")}
         {input("sms", "Texts to Ratelplus numbers (₦ each)", "Texts to 555 are free; texts to other networks are not sent")}
         {input("vouchers", "Voucher face values (₦)", "Comma separated, smallest first, up to 8: the values a voucher batch can have")}
-        {input("reason", "Why the settings change (kept in the audit trail)")}
+        {editable && input("reason", "Why the settings change (kept in the audit trail)")}
       </div>
       {(error || save.isError) && <div className="alert alert--danger" style={{ margin: "8px 0" }}>{error || save.error?.message}</div>}
       {saved && !save.isPending && <div className="alert alert--ok" style={{ margin: "8px 0" }}>Saved. New calls, texts and top-ups use these values.</div>}
-      <div className="plans-actions"><button type="button" className="btn" onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save airtime, call & text settings"}</button></div>
+      {editable && <div className="plans-actions"><button type="button" className="btn" onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save airtime, call & text settings"}</button></div>}
       </div>
     </section>
   );

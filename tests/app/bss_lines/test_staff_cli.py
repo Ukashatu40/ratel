@@ -104,3 +104,25 @@ def test_an_unknown_account_is_refused(
     assert run(monkeypatch, "disable", "--email", "nobody@example.test") == 1
     assert run(monkeypatch, "reset-password", "--email", "nobody@example.test",
                "--password-stdin") == 1  # fmt: skip
+
+
+def test_set_role_changes_the_role_and_ends_the_accounts_sessions(
+    database: sessionmaker, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "create", "--email", "n@example.test", "--name", "N", "--role", "agent",
+        "--password-stdin")  # fmt: skip
+    assert can_sign_in(database, "n@example.test", PASSWORD)
+    assert run(monkeypatch, "set-role", "--email", "n@example.test", "--role", "noc") == 0
+    with database() as session:
+        role = session.execute(text("SELECT role FROM staff_user")).scalar_one()
+        sessions = session.execute(text("SELECT count(*) FROM staff_session")).scalar_one()
+    assert (role, sessions) == ("noc", 0)
+    assert "role set to noc" in capsys.readouterr().err
+
+
+def test_set_role_refuses_an_unknown_account_or_role(
+    database: sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run(monkeypatch, "set-role", "--email", "x@example.test", "--role", "noc") == 1
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "set-role", "--email", "x@example.test", "--role", "root")
