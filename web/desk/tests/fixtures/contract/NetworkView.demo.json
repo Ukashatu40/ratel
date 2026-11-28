@@ -1,0 +1,14 @@
+{
+  "generated_at": 1795000000,
+  "hosts": [
+    {"host": "core-cp", "reported_at": 1794999990, "stale": false, "services": [{"name": "open5gs-mmed", "state": "active"}, {"name": "open5gs-pcrfd", "state": "failed"}]},
+    {"host": "core-up", "reported_at": 1794999985, "stale": false, "services": [{"name": "open5gs-upfd", "state": "active"}]},
+    {"host": "voice", "reported_at": 1794999000, "stale": true, "services": [{"name": "container:pcscf", "state": "running"}]}
+  ],
+  "enbs": [
+    {"address": "192.0.2.37", "site": "Main", "up": true, "since": 1794900000, "last_seen": 1794999990},
+    {"address": "198.51.100.7", "site": "New site", "up": false, "since": 1794994600, "last_seen": 1794994570},
+    {"address": "198.51.100.8", "site": "New site", "up": null, "since": null, "last_seen": null}
+  ],
+  "counters": {"phones_attached": 4, "phones_connected": 0, "data_sessions": 7, "bearers": 7, "mme_sessions": 7, "pcrf_rx_peers": 0, "volte_registered": null, "calls_active": null}
+}

@@ -36,6 +36,7 @@ def _filled(text: str) -> str:
     """A live file: the placeholders replaced by example values."""
     values = {
         "<name-of-this-host>": "bss.example.test",
+        "<address-of-core-cp>": "192.0.2.9",
         "<address-of-core-up>": "192.0.2.10",
         "<address-of-voice-vm>": VOICE,
         "<office-and-vpn-range>": "127.0.0.1",

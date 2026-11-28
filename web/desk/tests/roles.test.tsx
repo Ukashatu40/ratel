@@ -1,6 +1,6 @@
 // What each role sees in RatelDesk (ADR 0014): the menu, the pages behind it, and the buttons that change things. The
 // API checks every call again; these tests make sure nobody is shown a page or button the API would refuse.
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -17,8 +17,16 @@ const menuFor = (role: AuthUser["role"], permissions?: string[]) => {
 };
 
 describe("the menu", () => {
-  it("shows network operations lines and plans only", () => {
-    expect(menuFor("Network Operations")).toEqual(["Lines", "Plans & Bundles"]);
+  it("shows network operations lines, plans and the network only", () => {
+    expect(menuFor("Network Operations")).toEqual(["Lines", "Plans & Bundles", "Network"]);
+  });
+
+  it("shows the network to admins but not to customer care or auditors", () => {
+    expect(menuFor("Super Admin")).toContain("Network");
+    cleanup();
+    expect(menuFor("Customer Care")).not.toContain("Network");
+    cleanup();
+    expect(menuFor("Auditor")).not.toContain("Network");
   });
 
   it("shows an auditor every record but no Sell SIM", () => {
@@ -46,12 +54,13 @@ describe("pages", () => {
           <Route index element={<Home dashboard={<p>dashboard</p>} />} />
           <Route path="customers" element={<RequirePermission needs="read_customers" title="Customers"><p>customer list</p></RequirePermission>} />
           <Route path="lines" element={<p>lines page</p>} />
+          <Route path="network" element={<p>network page</p>} />
         </Routes>
       </MemoryRouter>));
 
-  it("start network operations on Lines instead of the money dashboard", () => {
+  it("start network operations on the Network page instead of the money dashboard", () => {
     at("Network Operations", "/");
-    expect(screen.getByText("lines page")).toBeInTheDocument();
+    expect(screen.getByText("network page")).toBeInTheDocument();
   });
 
   it("start everyone who sees money on the dashboard", () => {

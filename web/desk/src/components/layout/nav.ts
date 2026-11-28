@@ -13,4 +13,5 @@ export const NAV: { to: string; label: string; icon: IconName; needs: Permission
   { to: "/finance/wallet", label: "Wallet", icon: "wallet", needs: "read_finance" },
   { to: "/finance/reports", label: "Reports", icon: "reports", needs: "read_finance" },
   { to: "/admin/audit", label: "Staff & Audit", icon: "staff", needs: "read_finance" },
+  { to: "/network", label: "Network", icon: "network", needs: "view_network" },
 ];

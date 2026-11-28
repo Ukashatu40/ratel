@@ -64,6 +64,20 @@ server {
         proxy_read_timeout 30s;
     }
 
+    # The network page's reports (ADR 0014): the collector on core-cp, core-up and the voice VM
+    # posts one every 30 seconds. The app checks each VM's own key; nginx admits only the three VMs.
+    location = /v1/network/reports {
+        allow <address-of-core-cp>;
+        allow <address-of-core-up>;
+        allow <address-of-voice-vm>;
+        deny  all;
+        client_max_body_size 16k;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 10s;
+    }
+
     # PUBLIC: the RatelPay page. One static file from the release (web/pay/index.html), read-only, and
     # the only thing served from disk. The page keeps its CSS and script inside the file, so the policy
     # allows nothing else to load; it may call only this host (connect-src 'self'). It sets no cookie

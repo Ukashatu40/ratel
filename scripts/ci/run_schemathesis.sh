@@ -124,6 +124,8 @@ PY
 prepare_ratelmeter() {
   # The usage API has no built-in key: the server must be given the one Schemathesis will send.
   export METER_API_KEY="$DEFAULT_KEY"
+  # The network page's reports (ADR 0014) take a VM's own key: let the same key be core-cp's.
+  export NETWORK_COLLECTOR_KEYS="core-cp=$DEFAULT_KEY"
   if [ -n "${RATEL_TEST_POSTGRES_URI:-}" ]; then
     export DATABASE_URL="$RATEL_TEST_POSTGRES_URI"
   else

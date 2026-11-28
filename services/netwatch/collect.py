@@ -1,0 +1,163 @@
+"""Read one VM's state into a report (ADR 0014). The commands and fetches are passed in, so the
+parsing is tested without a network VM.
+
+Each VM's report holds only the counters bss-app accepts from it (app/network_watch/domain):
+core-cp the core's counters and the eNBs with an S1 connection, the voice VM the IMS counters, every
+VM the state of its services. A number that cannot be read is sent as null, never guessed.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Sequence
+
+Run = Callable[[Sequence[str]], str]  # runs a command, returns its standard output
+Fetch = Callable[[str], str]  # GETs a URL, returns the body
+
+ROLES = ("core-cp", "core-up", "voice")
+S1_PORT = 36412
+RX_PORT = 3871
+
+DEFAULT_SERVICES = {
+    "core-cp": (
+        "open5gs-mmed open5gs-sgwcd open5gs-smfd open5gs-hssd open5gs-pcrfd mongod ratel-link "
+        "osmo-msc osmo-hlr osmo-stp"
+    ),
+    "core-up": "open5gs-upfd open5gs-sgwud ratel-meter ratel-meter-nft",
+    "voice": "docker ratel-meter-calls ratel-customer-sms.timer",
+}
+DEFAULT_MME_METRICS = "http://127.0.0.2:9090/metrics"
+DEFAULT_SMF_METRICS = "http://127.0.0.4:9090/metrics"
+
+# Prometheus name -> the name bss-app knows, per source.
+MME_COUNTERS = {"enb_ue": "phones_connected", "mme_session": "mme_sessions"}
+SMF_COUNTERS = {
+    "ues_active": "phones_attached",
+    "gtp2_sessions_active": "data_sessions",
+    "bearers_active": "bearers",
+}
+# Kamailio statistic -> the name bss-app knows.
+PCSCF_COUNTERS = {
+    "ims_usrloc_pcscf:registered_contacts": "volte_registered",
+    "dialog_ng:active": "calls_active",
+}
+
+_METRIC = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)\s+(-?[0-9.eE+]+)\s*$")
+_STAT = re.compile(r"^\s*([A-Za-z0-9_]+:[A-Za-z0-9_]+)\s*=\s*(-?[0-9]+)\s*$")
+_SERVICE_NAME = re.compile(r"^[A-Za-z0-9@._:-]{1,64}$")
+
+
+def prometheus(text: str) -> dict[str, int]:
+    """Unlabelled metrics as whole numbers. Labelled ones are not used, so they are skipped."""
+    found: dict[str, int] = {}
+    for line in text.splitlines():
+        match = _METRIC.match(line)
+        if match:
+            try:
+                found[match.group(1)] = int(float(match.group(2)))
+            except (ValueError, OverflowError):
+                continue
+    return found
+
+
+def kamailio_stats(text: str) -> dict[str, int]:
+    """`kamcmd stats.get_statistics all` lines like `dialog_ng:active = 0`."""
+    return {m.group(1): int(m.group(2)) for m in map(_STAT.match, text.splitlines()) if m}
+
+
+def _host_of(endpoint: str) -> str:
+    """`192.0.2.38:36412`, `[::ffff:192.0.2.1]:36412` or `192.0.2.42%ens18:36412` -> address."""
+    host = endpoint.rsplit(":", 1)[0].strip("[]")
+    host = host.split("%", 1)[0]
+    return host.removeprefix("::ffff:")
+
+
+def s1_peers(text: str, port: int = S1_PORT) -> list[str]:
+    """The eNBs with an established S1 association, from `ss -Hn --sctp`.
+
+    Each association is printed once, then once per extra path as an indented "`- ESTAB" line; only
+    the first counts. Core-internal SCTP (SGs, M3UA) uses other ports and is not an eNB.
+    """
+    peers: set[str] = set()
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or fields[0] != "ESTAB":
+            continue
+        local, peer = fields[3], fields[4]
+        if local.rsplit(":", 1)[-1] == str(port):
+            peers.add(_host_of(peer))
+    return sorted(peers)
+
+
+def count_lines(text: str) -> int:
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def unit_states(units: Sequence[str], text: str) -> list[dict[str, str]]:
+    """`systemctl is-active a b c` prints one state per unit, in order."""
+    states = [line.strip() for line in text.splitlines() if line.strip()]
+    states += ["unknown"] * (len(units) - len(states))
+    return [{"name": u, "state": s[:32] or "unknown"} for u, s in zip(units, states, strict=False)]
+
+
+def container_states(text: str) -> list[dict[str, str]]:
+    """`docker ps -a --format '{{.Names}}\\t{{.State}}'` -> one service per container."""
+    found = []
+    for line in text.splitlines():
+        name, _, state = line.partition("\t")
+        name, state = name.strip(), state.strip()
+        if _SERVICE_NAME.match(name) and state:
+            found.append({"name": f"container:{name}", "state": state[:32]})
+    return sorted(found, key=lambda s: s["name"])
+
+
+def _safe(read: Callable[[], str]) -> str | None:
+    try:
+        return read()
+    except Exception:  # a source that cannot be read gives null, never a stop
+        return None
+
+
+def _metrics(fetch: Fetch, url: str) -> dict[str, int]:
+    body = _safe(lambda: fetch(url))
+    return {} if body is None else prometheus(body)
+
+
+def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) -> dict[str, object]:
+    """One report for this VM, in the shape POST /v1/network/reports takes."""
+    if role not in ROLES:
+        raise ValueError(f"NETWATCH_ROLE must be one of {', '.join(ROLES)}")
+    units = (conf.get("NETWATCH_SERVICES") or DEFAULT_SERVICES[role]).split()
+    report: dict[str, object] = {"taken_at": now, "counters": {}, "services": []}
+    counters: dict[str, int | None] = {}
+    services: list[dict[str, str]] = []
+    if units:
+        states = _safe(lambda: run(["systemctl", "is-active", *units]))
+        services += unit_states(units, states or "")
+    if role == "core-cp":
+        s1 = _safe(lambda: run(["ss", "-Hn", "--sctp"]))
+        report["enbs"] = None if s1 is None else s1_peers(s1)
+        for url, names in (
+            (conf.get("NETWATCH_MME_METRICS") or DEFAULT_MME_METRICS, MME_COUNTERS),
+            (conf.get("NETWATCH_SMF_METRICS") or DEFAULT_SMF_METRICS, SMF_COUNTERS),
+        ):
+            metrics = _metrics(fetch, url)
+            for metric, name in names.items():
+                counters[name] = metrics.get(metric)
+        rx = _safe(lambda: run(["ss", "-Hnt", "state", "established", f"( sport = :{RX_PORT} )"]))
+        counters["pcrf_rx_peers"] = None if rx is None else count_lines(rx)
+    elif role == "voice":
+        containers = _safe(
+            lambda: run(["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"])
+        )
+        services += container_states(containers or "")
+        pcscf = conf.get("NETWATCH_PCSCF_CONTAINER") or "pcscf"
+        stats_text = _safe(
+            lambda: run(["docker", "exec", pcscf, "kamcmd", "stats.get_statistics", "all"])
+        )
+        stats = {} if stats_text is None else kamailio_stats(stats_text)
+        for stat, name in PCSCF_COUNTERS.items():
+            counters[name] = stats.get(stat)
+    report["counters"] = counters
+    report["services"] = services[:40]
+    return report

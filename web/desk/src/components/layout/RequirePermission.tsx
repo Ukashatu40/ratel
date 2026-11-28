@@ -13,10 +13,11 @@ export function RequirePermission({ needs, title, children }: { needs: Permissio
   return <PlaceholderScreen title={title} reason="Your role does not include this page. Ask an admin if your work needs it." />;
 }
 
-// The home page is the dashboard (money). Someone whose role does not see money starts on the first page they may see.
+// The home page is the dashboard (money). Someone whose role does not see money starts on the Network page when they may
+// see it (network operations), otherwise on the first page they may see.
 export function Home({ dashboard }: { dashboard: ReactElement }) {
   const can = useCan();
   if (can("read_finance")) return dashboard;
-  const first = NAV.find((n) => n.to !== "/" && can(n.needs) && screenOffered(n.to));
+  const first = can("view_network") ? NAV.find((n) => n.to === "/network") : NAV.find((n) => n.to !== "/" && can(n.needs) && screenOffered(n.to));
   return first ? <Navigate to={first.to} replace /> : <PlaceholderScreen title="Welcome" reason="Your role does not include any page yet. Ask an admin." />;
 }

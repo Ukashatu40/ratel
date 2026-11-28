@@ -17,10 +17,24 @@ SERVICES = Path(__file__).resolve().parents[2] / "services"
 
 # deployable -> top-level modules it must not import
 FORBIDDEN: dict[str, set[str]] = {
-    "app": {"ratel_link", "meter_agent", "pymongo", "motor", "mongoengine"},
+    "app": {"ratel_link", "meter_agent", "netwatch", "pymongo", "motor", "mongoengine"},
     "ratel_link": {"app", "meter_agent", "sqlalchemy", "alembic", "psycopg", "redis"},
     "meter_agent": {"app", "ratel_link", "pymongo", "motor", "sqlalchemy", "alembic"},
     "common": {"app", "ratel_link", "meter_agent", "pymongo", "sqlalchemy"},
+    # The network page's collector (ADR 0014) is copied onto the core VMs as a folder: the
+    # standard library only, and nothing of the other deployables.
+    "netwatch": {
+        "app",
+        "ratel_link",
+        "meter_agent",
+        "common",
+        "pymongo",
+        "sqlalchemy",
+        "fastapi",
+        "httpx",
+        "requests",
+        "pydantic",
+    },
 }
 
 
@@ -77,9 +91,12 @@ def test_boundary_checker_detects_a_violation(tmp_path: Path) -> None:
 
 # Inside the single `app` process the modules still have a direction (docs/DEPENDENCIES.md):
 # bss_money -> bss_lines and meter_api; bss_lines and meter_api import neither money nor each other.
+# network_watch (ADR 0014) uses bss_lines for staff permissions only, and nothing imports it.
 APP_MODULE_FORBIDDEN: dict[str, set[str]] = {
-    "bss_lines": {"app.bss_money", "app.meter_api"},
-    "meter_api": {"app.bss_lines", "app.bss_money"},
+    "bss_lines": {"app.bss_money", "app.meter_api", "app.network_watch"},
+    "meter_api": {"app.bss_lines", "app.bss_money", "app.network_watch"},
+    "bss_money": {"app.network_watch"},
+    "network_watch": {"app.bss_money", "app.meter_api"},
 }
 
 

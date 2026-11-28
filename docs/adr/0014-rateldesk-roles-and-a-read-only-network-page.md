@@ -38,11 +38,20 @@ button that changes something from that list, never from the role's name, and a 
 know gets nothing. Every route still checks for itself (403). An admin changes a role with
 `staff_cli set-role`, which ends that person's sessions.
 
-**Network page (built next).** Read-only. A small collector on each network VM (core-cp, core-up,
-the voice VM) reads what the terminal shows today (S1 connections, Open5GS metrics, IMS
-registrations, active calls, service health) and pushes a snapshot to bss-app every 30 seconds with
-its own token, as the RatelMeter agent does. bss-app keeps the latest snapshot only. RatelDesk never
-logs into a network VM and never runs a command on one.
+**Network page.** Read-only. A small collector on each network VM (core-cp, core-up, the voice VM;
+`services/netwatch`, `deploy/netwatch`) reads what the terminal shows today (S1 connections, Open5GS
+metrics, IMS registrations, active calls, service health) and pushes a report to bss-app every 30
+seconds with its own key (`POST /v1/network/reports`), as the RatelMeter agent does. bss-app keeps
+the latest report per VM and every eNB seen with whether it is up and since when; a VM silent for
+90 seconds shows as silent and its numbers as unknown. RatelDesk never logs into a network VM and
+never runs a command on one.
+
+Built first (2026-11-28): eNBs by site, phones attached and on the radio, data sessions, VoLTE
+registrations, calls in progress, the PCRF's Rx links, and each VM's services. eNBs are counted from
+the SCTP connections, not the MME's `enb` metric (it said 6 with 9 connected on 2026-11-28), and a
+counter below zero (Open5GS 2.8 reports some sessions as -104) is shown as unknown. Which eNB a
+phone is on and its model (`view_device_location`) need a read-only MongoDB account and the MME log;
+they are a later step with their own review.
 
 ## Alternatives considered
 

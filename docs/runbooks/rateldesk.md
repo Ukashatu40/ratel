@@ -35,10 +35,25 @@ Click your name in the top-right corner of any screen, then click **Sign out**.
 ### Four roles
 - **Agent** (shown as "Customer Care"): can register customers, sell SIMs, view customers, lines, plans, stock, the wallet and ledger, and suspend or reinstate a line. An agent **cannot** decide a customer's KYC, terminate a line, change the catalogue or make vouchers.
 - **Admin** (shown as "Super Admin"): everything an agent can do, plus **KYC decisions** (approve or reject), **terminating** a line, the **catalogue** and **vouchers**.
-- **Network Operations** (`noc`): sees **Lines** and **Plans & Bundles** only, and changes nothing. The line page shows the line without its customer's name. The Network page comes next.
+- **Network Operations** (`noc`): sees **Network**, **Lines** and **Plans & Bundles**, and changes nothing. Starts on the Network page. The line page shows the line without its customer's name.
 - **Auditor**: sees every page an agent sees, and changes nothing. There is no **Sell SIM**.
 
 You only see the pages and buttons your role allows. A page your role does not include says so if you type its address. Roles are set by an admin on bss-app (ADR 0014), not by you; if yours is not what you expect, ask your supervisor.
+
+---
+
+## Network page (admins and Network Operations)
+
+**Network** shows what the core and voice VMs last reported, refreshed every 15 seconds. It only shows: restarts and fixes are made on the terminal by the network team.
+
+- **eNBs up**: how many eNBs have an S1 connection, of all the eNBs ever seen or named in a site. The table shows each eNB's site, **Up**, **Down** (with when it dropped) or **Never connected**.
+- **Phones attached**: phones with a data session; underneath, how many are on the radio right now (the rest are idle, which is normal).
+- **VoLTE registered**: phones that can make and receive VoLTE calls. Fewer than attached shows amber: some phones are on data but cannot call.
+- **Calls in progress**: VoLTE calls up right now.
+- One card per VM with its services (**active**/**running** green, **failed**/**inactive**/**exited** red). **PCRF Rx links** at 0 is red: calls will not get a voice bearer.
+- A red banner names a VM that has not reported for 90 seconds; its numbers show as a dash (unknown), never as old numbers. The collector there may be stopped, or the VM down.
+
+If an eNB is down, tell the network team with the time the page shows. If a VM is silent, check the VM before the page.
 
 ---
 
