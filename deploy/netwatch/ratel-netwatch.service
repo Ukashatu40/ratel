@@ -1,0 +1,43 @@
+# The network page's collector (ADR 0014). Install as /etc/systemd/system/ratel-netwatch.service on
+# core-cp, core-up and the voice VM (deploy/netwatch/README.md). Run every 30 s by ratel-netwatch.timer.
+[Unit]
+Description=RatelOps network page collector (reads only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A user made for each run, never root. On the voice VM a drop-in adds the docker group, which
+# `docker ps` and `docker exec pcscf kamcmd` need (README: that group is as strong as root there).
+DynamicUser=yes
+WorkingDirectory=/opt/ratel-netwatch
+EnvironmentFile=/etc/ratel-netwatch.env
+Environment=PYTHONPATH=/opt/ratel-netwatch
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m netwatch.main
+TimeoutStartSec=25
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# AF_NETLINK: `ss` reads the S1 and Rx connections over netlink.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+ReadOnlyPaths=/opt/ratel-netwatch

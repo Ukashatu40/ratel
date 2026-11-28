@@ -19,6 +19,7 @@ const ICONS = {
   wallet: <><rect x="3" y="6" width="18" height="14" rx="3" /><path d="M3 10h18" /><circle cx="16.5" cy="15" r="1.2" /></>,
   reports: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   staff: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />,
+  network: <><path d="M12 20v-8" /><path d="M8.5 8.5a5 5 0 017 0M5.5 5.5a9 9 0 0113 0" /><circle cx="12" cy="11.5" r="1.2" /><path d="M8 20h8" /></>,
 };
 export type IconName = keyof typeof ICONS;
 export const Icon = ({ name }: { name: IconName }) => (

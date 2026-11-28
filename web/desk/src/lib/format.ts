@@ -50,3 +50,11 @@ export const formatDateShort = (isoDate: string) =>
 
 // 2347000000150 -> +234 700 000 0150. Anything that is not 13 digits is shown as it is.
 export const formatMsisdn = (msisdn: string) => (/^234\d{10}$/.test(msisdn) ? `+234 ${msisdn.slice(3, 6)} ${msisdn.slice(6, 9)} ${msisdn.slice(9)}` : msisdn);
+
+// 12 -> "12 s ago", 125 -> "2 min ago", 3 h 2 min -> "3 h 2 min ago", 2 days -> "2 d ago".
+export const formatAgo = (seconds: number): string => {
+  if (seconds < 60) return `${Math.max(0, seconds)} s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min ago`;
+  return `${Math.floor(seconds / 86_400)} d ago`;
+};

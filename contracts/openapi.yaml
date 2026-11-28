@@ -2167,6 +2167,65 @@ paths:
           $ref: "#/components/responses/PaymentsUnavailable"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/reports:
+    post:
+      tags: [RatelMeter]
+      operationId: network_post_report
+      summary: A network VM's report for the Network page (ADR 0014). Every 30 seconds.
+      description: |
+        Sent by the collector on core-cp, core-up and the voice VM. The Bearer key names the VM
+        (NETWORK_COLLECTOR_KEYS), so one VM cannot report for another. What does not belong is
+        left out and logged, never refused: a counter that VM does not report, `enbs` from any VM
+        but core-cp, an eNB address that is not an IP address. A counter below zero is kept as
+        unknown; a report from the future as taken now. A report older than the one kept is
+        ignored (`kept: false`), so a repeat or a late report changes nothing. Holds no phone, IMSI
+        or person.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkReportIn"
+      responses:
+        "200":
+          description: Kept, or ignored as older than the report kept.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkReportKept"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_network
+      summary: The Network page. Read-only (ADR 0014).
+      description: |
+        For staff whose role holds `view_network` (admins, network operations). Each VM with when
+        it last reported (`stale` after 90 seconds) and the state of its services; every eNB with
+        its site (NETWORK_SITES), whether it is up and since when (`up` null: named but never
+        connected); the counters. A silent VM's counters are null, never its old numbers.
+      security:
+        - StaffSession: []
+      responses:
+        "200":
+          description: The network as last reported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -2969,6 +3028,109 @@ components:
           minLength: 1
           maxLength: 1024
           writeOnly: true
+    NetworkService:
+      type: object
+      required: [name, state]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 64
+          pattern: "^[A-Za-z0-9@._:-]+$"
+        state:
+          type: string
+          maxLength: 32
+          pattern: "^[A-Za-z0-9 ._()-]+$"
+          description: As the VM reports it, for example active, failed, running, exited.
+    NetworkReportIn:
+      type: object
+      required: [taken_at]
+      additionalProperties: false
+      properties:
+        taken_at:
+          type: integer
+          minimum: 0
+          maximum: 4102444800
+          description: When the VM took the report, epoch seconds.
+        counters:
+          type: object
+          maxProperties: 20
+          description: |
+            core-cp: phones_attached, phones_connected, data_sessions, bearers, mme_sessions,
+            pcrf_rx_peers. core-up: none yet (its services only). voice: volte_registered,
+            calls_active. Any other name is left out.
+          additionalProperties:
+            type: [integer, "null"]
+        services:
+          type: array
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/NetworkService"
+        enbs:
+          type: [array, "null"]
+          maxItems: 200
+          description: core-cp only. The addresses of the eNBs with an S1 connection.
+          items:
+            type: string
+            maxLength: 45
+    NetworkReportKept:
+      type: object
+      required: [kept]
+      additionalProperties: false
+      properties:
+        kept:
+          type: boolean
+    NetworkHost:
+      type: object
+      required: [host, reported_at, stale, services]
+      additionalProperties: false
+      properties:
+        host:
+          type: string
+          enum: [core-cp, core-up, voice]
+        reported_at:
+          type: [integer, "null"]
+        stale:
+          type: boolean
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkService"
+    NetworkEnb:
+      type: object
+      required: [address, site, up, since, last_seen]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+        site:
+          type: [string, "null"]
+        up:
+          type: [boolean, "null"]
+        since:
+          type: [integer, "null"]
+          description: When it last came up or went down, epoch seconds.
+        last_seen:
+          type: [integer, "null"]
+    NetworkView:
+      type: object
+      required: [generated_at, hosts, enbs, counters]
+      additionalProperties: false
+      properties:
+        generated_at:
+          type: integer
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkHost"
+        enbs:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkEnb"
+        counters:
+          type: object
+          additionalProperties:
+            type: [integer, "null"]
     StaffMe:
       type: object
       required: [staff_id, email, name, role, permissions]
