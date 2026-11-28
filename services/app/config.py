@@ -48,6 +48,20 @@ class Settings(BaseSettings):
     # Unset: the call-charging job charges no call at all, so a deployment never charges by accident
     # the test calls made before launch.
     call_charging_from: AwareDatetime | None = None
+    # Numbers a call to is never refused or limited, even with no airtime (ADR 0013): emergency 112,
+    # 199, and customer care once it has a number. Comma separated, as dialled.
+    free_call_numbers: str = "112,199"
+    # Ratelplus's own number ranges, as 234-form prefixes, comma separated (for example 2342064730).
+    # A number in them is a Ratelplus number for call rates and texts even without a line in
+    # RatelBSS, as SIMs put straight into the HSS have none. Empty: only live lines count.
+    ratel_number_prefixes: str = ""
+    # The network page (ADR 0014). Each network VM's collector key, as host=key pairs, comma
+    # separated: core-cp=..., core-up=..., voice=... A key names its VM, so one VM cannot report for
+    # another. Unset: every report is refused and the page shows every VM as silent.
+    network_collector_keys: SecretStr | None = None
+    # eNB sites by name, so the page says "Bayero" and not an address: Name=address,address;Name=...
+    # Real addresses live only in the settings file on bss-app, never in this repository.
+    network_sites: str = ""
 
     @field_validator("call_charging_from", mode="before")
     @classmethod
@@ -62,6 +76,19 @@ class Settings(BaseSettings):
             return None
         value = self.meter_api_key.get_secret_value().strip()
         return None if value in ("", "CHANGE_ME") else value
+
+    @property
+    def network_collector_keys_value(self) -> dict[str, str]:
+        """host -> key for the network VMs whose key is set (not empty, not the placeholder)."""
+        if self.network_collector_keys is None:
+            return {}
+        keys: dict[str, str] = {}
+        for part in self.network_collector_keys.get_secret_value().split(","):
+            host, _, key = part.partition("=")
+            host, key = host.strip(), key.strip()
+            if host in ("core-cp", "core-up", "voice") and key not in ("", "CHANGE_ME"):
+                keys[host] = key
+        return keys
 
     @property
     def pay_api_key_value(self) -> str | None:

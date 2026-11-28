@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StateBadge } from "../../components/ui";
 import { ApiError } from "../../lib/api";
 import { formatMsisdn, initials } from "../../lib/format";
-import { useCurrentUser } from "../../lib/useCurrentUser";
+import { useCan } from "../../lib/permissions";
 import { NEXT_ATTACH_NOTE } from "../../lib/messages";
 import { CareDialog } from "../lines/CareDialog";
 import type { CareKind } from "../lines/types";
@@ -22,7 +22,7 @@ const isTab = (v: string | null): v is TabKey => TABS.some((t) => t.key === v);
 
 export default function LineDetailScreen() {
   const { lineId = "" } = useParams(); // the line's id in the API
-  const user = useCurrentUser();
+  const can = useCan();
   const [params, setParams] = useSearchParams();
   const tab: TabKey = isTab(params.get("tab")) ? (params.get("tab") as TabKey) : "overview"; // the open tab lives in the URL
   const [acting, setActing] = useState<CareKind | null>(null);
@@ -47,10 +47,10 @@ export default function LineDetailScreen() {
   }
 
   // From the line state machine: suspend from active or out_of_data, reinstate from suspended, terminate from any state
-  // but terminated (and only an admin may terminate).
+  // but terminated. Who may: suspend_line and terminate_line (an admin's only), ADR 0014.
   const canSuspend = line.state === "active" || line.state === "out_of_data";
   const canReinstate = line.state === "suspended";
-  const canTerminate = user.role === "Super Admin" && line.state !== "terminated";
+  const canTerminate = can("terminate_line") && line.state !== "terminated";
   const setTab = (t: TabKey) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
   return (
@@ -63,15 +63,15 @@ export default function LineDetailScreen() {
           <p className="muted">{line.customerName} &nbsp;|&nbsp; {line.planName} &nbsp;|&nbsp; IMSI {line.imsi}</p>
         </div>
         <div className="ld-actions">
-          <Link to={`/finance/wallet?line=${line.lineId}`} className="btn btn--outline">Top-Up</Link>
-          {canReinstate
+          {can("read_finance") && <Link to={`/finance/wallet?line=${line.lineId}`} className="btn btn--outline">Top-Up</Link>}
+          {can("suspend_line") && (canReinstate
             ? <button type="button" className="btn" onClick={() => setActing("reinstate")}>Reinstate line</button>
-            : <button type="button" className="btn btn--danger" disabled={!canSuspend} onClick={() => setActing("suspend")}>Suspend line</button>}
+            : <button type="button" className="btn btn--danger" disabled={!canSuspend} onClick={() => setActing("suspend")}>Suspend line</button>)}
           {canTerminate && <button type="button" className="btn btn--outline" onClick={() => setActing("terminate")}>Terminate line</button>}
         </div>
       </div>
 
-      <div className="alert alert--warn">{NEXT_ATTACH_NOTE}</div>
+      {can("suspend_line") && <div className="alert alert--warn">{NEXT_ATTACH_NOTE}</div>}
 
       <div className="ld-tabs" role="tablist">
         {TABS.map((t) => (
@@ -79,7 +79,7 @@ export default function LineDetailScreen() {
         ))}
       </div>
 
-      {line.state === "awaiting_activation" && <ContinueSale line={line} />}
+      {line.state === "awaiting_activation" && can("activate_line") && <ContinueSale line={line} />}
 
       {tab === "overview" && <OverviewTab line={line} />}
       {tab === "usage" && <UsageTab lineKey={lineId} />}

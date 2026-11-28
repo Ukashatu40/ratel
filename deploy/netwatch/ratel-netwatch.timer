@@ -1,0 +1,11 @@
+# Runs ratel-netwatch.service every 30 seconds (ADR 0014). Install next to the service.
+[Unit]
+Description=RatelOps network page collector, every 30 seconds
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target

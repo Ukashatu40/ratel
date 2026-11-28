@@ -9,6 +9,9 @@ Decided by the project lead on 2026-11-24 (docs/catalogue.md):
 - Airtime: the smallest top-up is 20 naira where no payment processor imposes more; card payments
   keep the gateway's floor (100 naira at Paystack). Voice calls are charged from airtime, per
   second, at one rate for calls to Ratelplus numbers (on-net) and one for every other number.
+- An SMS to another Ratelplus line costs one price, VAT inclusive (2026-11-26: N2). Texts to 555
+  are free; texts to other networks are refused until there is SMS interconnect (ADR 0013).
+- Voucher batches made in RatelDesk have one of a fixed list of face values, kept here (2026-11-27).
 """
 
 from __future__ import annotations
@@ -21,7 +24,10 @@ CHANNELS = ("desk", "pay", "sms", "ussd")
 NAME_MAX_LENGTH = 80
 REASON_MAX_LENGTH = 200
 PRESETS_MAX = 6
+VOUCHER_VALUES_MAX = 8
 KOBO_PER_NAIRA = 100
+# N100, N200, N500, N1,000 and N2,000 until an admin changes them
+DEFAULT_VOUCHER_VALUES_KOBO = (10_000, 20_000, 50_000, 100_000, 200_000)
 
 
 def _is_int(value: object) -> bool:
@@ -52,6 +58,8 @@ class CatalogueSettings:
     airtime_presets_kobo: tuple[int, ...]  # the amounts the SMS and USSD menus offer
     voice_onnet_kobo_per_min: int  # to a Ratelplus number
     voice_offnet_kobo_per_min: int  # to any other number
+    sms_onnet_kobo: int  # one SMS to a Ratelplus number, VAT inclusive
+    voucher_values_kobo: tuple[int, ...]  # the face values a voucher batch may have
 
     def __post_init__(self) -> None:
         for name in (
@@ -60,6 +68,7 @@ class CatalogueSettings:
             "card_max_kobo",
             "voice_onnet_kobo_per_min",
             "voice_offnet_kobo_per_min",
+            "sms_onnet_kobo",
         ):
             value = getattr(self, name)
             if not _is_int(value) or value < 0:
@@ -77,10 +86,20 @@ class CatalogueSettings:
             raise CatalogueInvalid("airtime amounts must be whole kobo, different, smallest first")
         if presets[0] < self.card_min_kobo or presets[-1] > self.card_max_kobo:
             raise CatalogueInvalid("every airtime amount must be within the card payment limits")
+        values = self.voucher_values_kobo
+        if not isinstance(values, tuple) or not 1 <= len(values) <= VOUCHER_VALUES_MAX:
+            raise CatalogueInvalid(f"give between 1 and {VOUCHER_VALUES_MAX} voucher values")
+        if any(not _is_int(v) for v in values) or list(values) != sorted(set(values)):
+            raise CatalogueInvalid("voucher values must be whole kobo, different, smallest first")
+        if values[0] < self.airtime_min_kobo or values[-1] > self.card_max_kobo:
+            raise CatalogueInvalid(
+                "every voucher value must be between the smallest top-up and the largest card "
+                "payment"
+            )
 
 
 # Until an admin saves settings. The call rates are the project lead's starting values of
-# 2026-11-24 and are meant to be changed in RatelDesk.
+# 2026-11-24, the SMS price of 2026-11-26; all are meant to be changed in RatelDesk.
 DEFAULT_SETTINGS = CatalogueSettings(
     airtime_min_kobo=20 * KOBO_PER_NAIRA,
     card_min_kobo=100 * KOBO_PER_NAIRA,
@@ -88,6 +107,8 @@ DEFAULT_SETTINGS = CatalogueSettings(
     airtime_presets_kobo=(10_000, 20_000, 50_000, 100_000),
     voice_onnet_kobo_per_min=10 * KOBO_PER_NAIRA,
     voice_offnet_kobo_per_min=20 * KOBO_PER_NAIRA,
+    sms_onnet_kobo=2 * KOBO_PER_NAIRA,
+    voucher_values_kobo=DEFAULT_VOUCHER_VALUES_KOBO,
 )
 
 

@@ -12,12 +12,20 @@ import SellSimScreen from "./screens/sell-sim/SellSimScreen";
 import StaffScreen from "./screens/staff/StaffScreen";
 import StockScreen from "./screens/stock/StockScreen";
 import WalletScreen from "./screens/wallet/WalletScreen";
+import NetworkScreen from "./screens/network/NetworkScreen";
 import { NOT_YET_IN_API, screenOffered } from "./lib/features";
+import type { Permission } from "./lib/permissions";
+import { Home, RequirePermission } from "./components/layout/RequirePermission";
 import PlaceholderScreen from "./screens/PlaceholderScreen";
 
 // A screen that is not offered against the real API answers with a plain note, also when its address is typed in.
 const offered = (path: string, title: string, screen: React.ReactElement) =>
   screenOffered(path) ? screen : <PlaceholderScreen title={title} reason={NOT_YET_IN_API[path]} />;
+
+// A screen for a role without `needs` answers with a note too (ADR 0014; the menu uses the same table, nav.ts).
+const scoped = (needs: Permission, title: string, screen: React.ReactElement) => (
+  <RequirePermission needs={needs} title={title}>{screen}</RequirePermission>
+);
 
 // URL -> screen map. Everything except /login sits behind RequireAuth.
 const router = createBrowserRouter([
@@ -28,16 +36,17 @@ const router = createBrowserRouter([
       {
         element: <AppShell />,
         children: [
-          { index: true, element: <DashboardScreen /> },
-          { path: "sales/activate", element: <SellSimScreen /> },
-          { path: "lines", element: <LinesScreen /> },
-          { path: "lines/:lineId", element: <LineDetailScreen /> },
-          { path: "customers", element: <CustomersScreen /> },
-          { path: "plans", element: <PlansScreen /> },
-          { path: "inventory", element: offered("/inventory", "Stock & Vouchers", <StockScreen />) },
-          { path: "finance/wallet", element: <WalletScreen /> },
-          { path: "finance/reports", element: offered("/finance/reports", "Reports", <ReportsScreen />) },
-          { path: "admin/audit", element: offered("/admin/audit", "Staff & Audit", <StaffScreen />) },
+          { index: true, element: <Home dashboard={<DashboardScreen />} /> },
+          { path: "sales/activate", element: scoped("create_line", "Sell SIM", <SellSimScreen />) },
+          { path: "lines", element: scoped("read_lines", "Lines", <LinesScreen />) },
+          { path: "lines/:lineId", element: scoped("read_lines", "Line", <LineDetailScreen />) },
+          { path: "customers", element: scoped("read_customers", "Customers", <CustomersScreen />) },
+          { path: "plans", element: scoped("read_catalogue", "Plans & Bundles", <PlansScreen />) },
+          { path: "inventory", element: scoped("read_stock", "Stock & Vouchers", offered("/inventory", "Stock & Vouchers", <StockScreen />)) },
+          { path: "finance/wallet", element: scoped("read_finance", "Wallet", <WalletScreen />) },
+          { path: "finance/reports", element: scoped("read_finance", "Reports", offered("/finance/reports", "Reports", <ReportsScreen />)) },
+          { path: "network", element: scoped("view_network", "Network", <NetworkScreen />) },
+          { path: "admin/audit", element: scoped("read_finance", "Staff & Audit", offered("/admin/audit", "Staff & Audit", <StaffScreen />)) },
           { path: "*", element: <PlaceholderScreen title="Page not found" /> },
         ],
       },

@@ -86,7 +86,7 @@ def decide_kyc(
 @router.get("/customers/{customer_id}/history", response_model=CustomerHistoryOut)
 def get_customer_history(
     customer_id: CustomerId,
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_CUSTOMERS))],
     session: Db,
     page: Annotated[int, Query(ge=1)] = 1,
     # TODO(contract): the largest page RatelDesk needs. 200 is a placeholder.

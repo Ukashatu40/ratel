@@ -147,3 +147,26 @@ def set_active(staff: StaffRepository, email: str, active: bool) -> bool:
         staff.delete_sessions_of(record.staff_id)
     log_event(log, logging.WARNING, "staff.active_changed", staff_id=record.staff_id, active=active)
     return True
+
+
+def set_role(staff: StaffRepository, email: str, role: str) -> bool:
+    """Give an account another role and end its sessions, so the next sign-in shows the new menu.
+
+    The role is checked on every request anyway, so nothing old keeps working in between. False if
+    there is no such account.
+    """
+    new_role = Role(role).value
+    record = staff.by_email(normalise_email(email), lock=True)
+    if record is None:
+        return False
+    staff.set_role(record.staff_id, new_role)
+    staff.delete_sessions_of(record.staff_id)
+    log_event(
+        log,
+        logging.WARNING,
+        "staff.role_changed",
+        staff_id=record.staff_id,
+        old_role=record.role,
+        new_role=new_role,
+    )
+    return True

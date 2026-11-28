@@ -59,6 +59,7 @@ how to roll it back, and what was verified when. Read them before editing anythi
 | [`../pcscf-transport/`](../pcscf-transport/) | Transport choice for phones registered over UDP |
 | [`../scscf-numbering/`](../scscf-numbering/) | Originating number normalisation |
 | [`../smsc-numbering/`](../smsc-numbering/) | SMS destination rewrite and delivery timing |
+| [`../prepaid/`](../prepaid/) | Prepaid calls and texts: the P-CSCF and the SMS centre ask bss-app (ADR 0013) |
 
 The Diameter peering, the second DNS zone and the SMS over IMS routing have no directory of their
 own. They are described in [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
@@ -75,6 +76,7 @@ own. They are described in [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
 | `rtpengine/` | `rtpengine`: its start-up script |
 | `ratel-ims.yaml` | the compose file: which containers run, on which addresses, on the `ratel_ims` bridge |
 | `env.example` | every variable the stack reads, with placeholder values only |
+| `restart-pcscf.sh` | ours: restarts `pcscf` on the voice VM, checks it stays up and has the IMS route with the MTU lock, then says what to check on core-cp (the PCRF's Rx connection on 3871) |
 
 ## What is deliberately not here
 

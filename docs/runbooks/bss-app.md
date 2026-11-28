@@ -105,6 +105,8 @@ input with `--password-stdin`).
 | ---- | --------------------------- |
 | First admin | `create --email E --name NAME --role admin` |
 | An agent | `create --email E --name NAME --role agent` |
+| Network operations, an auditor | `create --email E --name NAME --role noc` (or `--role auditor`) |
+| Change someone's role | `set-role --email E --role agent\|admin\|noc\|auditor` (ends every session of that account; ADR 0014 says what each role sees) |
 | Forgotten password | `reset-password --email E` (ends every session of that account) |
 | Someone leaves | `disable --email E` (ends their sessions at once); `enable --email E` brings them back |
 | Who exists | `list` (id, role, state, email; never a password) |
@@ -120,6 +122,10 @@ input with `--password-stdin`).
 - Sign-in is rate limited per address at the proxy (`ratel_login` in `nginx/ratel-app.conf.example`).
 
 ## Vouchers
+
+Since 2026-11-27 admins make voucher batches in RatelDesk (Stock & Vouchers, Vouchers tab), with a printable PDF
+sheet: see [voucher-batches.md](voucher-batches.md). The command-line tool below still works for cards made outside
+RatelDesk; those do not appear as batches there.
 
 Prepaid cards are made and moved along by `python -m app.bss_money.voucher_cli`, run by a person on bss-app, and
 redeemed by customers through the public route `POST /v1/pay/vouchers/redeem` (called by the RatelPay page).

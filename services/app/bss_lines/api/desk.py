@@ -180,7 +180,7 @@ def create_customer(
 @router.get("/customers/{customer_id}", response_model=CustomerOut)
 def get_customer(
     customer_id: ID,
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_CUSTOMERS))],
     session: Db,
 ) -> CustomerOut:
     customer = customers.get_customer(SqlCustomerRepository(session), customer_id)
@@ -208,7 +208,7 @@ class NumberList(BaseModel):
 
 @router.get("/plans", response_model=PlanList)
 def list_plans(
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))], session: Db
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_CATALOGUE))], session: Db
 ) -> PlanList:
     plans = catalog.plans_on_sale(SqlCatalogRepository(session))
     return PlanList(plans=[_plan_out(p) for p in plans])
@@ -216,7 +216,7 @@ def list_plans(
 
 @router.get("/stock/sims", response_model=SimList)
 def list_stock_sims(
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_STOCK))],
     session: Db,
     limit: Limit = 100,
 ) -> SimList:
@@ -226,7 +226,7 @@ def list_stock_sims(
 
 @router.get("/stock/numbers", response_model=NumberList)
 def list_stock_numbers(
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_STOCK))],
     session: Db,
     limit: Limit = 100,
 ) -> NumberList:
@@ -266,7 +266,7 @@ def create_line(
 @router.get("/lines/{line_id}", response_model=LineOut)
 def get_line(
     line_id: ID,
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ))],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_LINES))],
     session: Db,
 ) -> LineOut:
     line = line_sales.get_line(SqlLineSalesRepository(session), line_id)

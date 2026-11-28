@@ -1,4 +1,5 @@
-"""Every /v1 route of the app needs a credential: a staff session, or one of the two API keys.
+"""Every /v1 route of the app needs a credential: a staff session, an API key, or a network
+VM's collector key (ADR 0014).
 
 This walks the real app's routes, so a route added later without protection fails the build,
 whoever adds it and however. (RatelLink has the same test for its own app.)
@@ -12,9 +13,10 @@ from app.bss_lines.api.deps import current_staff
 from app.bss_money.api.dependencies import require_pay_key
 from app.main import create_app
 from app.meter_api.api.dependencies import require_api_key
+from app.network_watch.api.routes import require_collector_key
 from tests.route_walk import effective_routes
 
-PROTECTION = {current_staff, require_pay_key, require_api_key}
+PROTECTION = {current_staff, require_pay_key, require_api_key, require_collector_key}
 # Public on purpose: liveness; readiness (a monitor has no key; it answers only ready or not, and
 # the proxy does not forward it); sign-in (it is how a session starts); sign-out (ends one, and is
 # harmless without one).

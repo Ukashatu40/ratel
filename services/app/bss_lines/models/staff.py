@@ -16,7 +16,10 @@ from app.db import Base, TimestampMixin
 
 class StaffUser(Base, TimestampMixin):
     __tablename__ = "staff_user"
-    __table_args__ = (CheckConstraint("role IN ('agent', 'admin')", name="role_valid"),)
+    # The roles of domain/staff.py Role (ADR 0014).
+    __table_args__ = (
+        CheckConstraint("role IN ('agent', 'admin', 'noc', 'auditor')", name="role_valid"),
+    )
 
     staff_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(120), unique=True)

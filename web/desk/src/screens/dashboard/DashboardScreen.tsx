@@ -10,6 +10,7 @@ import { KpiCard } from "./KpiCard";
 import { AttentionTable } from "./AttentionTable";
 import type { DashboardData, LineState } from "./types";
 import "./DashboardScreen.css";
+import { useCan } from "../../lib/permissions";
 
 const STATES: { state: LineState; label: string; color: string }[] = [
   { state: "active", label: "Active", color: "#008751" },
@@ -54,6 +55,7 @@ function LoadingState() {
 
 export default function DashboardScreen() {
   const user = useCurrentUser();
+  const can = useCan();
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["dashboard"], queryFn: getDashboard, refetchInterval: 60_000 });
   const [now] = useState(() => new Date()); // fixed for this visit; the header clock keeps ticking
   const total = data ? STATES.reduce((s, x) => s + data.counts[x.state], 0) : 0;
@@ -65,7 +67,7 @@ export default function DashboardScreen() {
           <h1>{greeting(now)}, {user.name.split(" ")[0]}</h1>
           <p className="muted">{formatLongDate(now)}. Here is what needs your attention.</p>
         </div>
-        <Link to="/sales/activate" className="btn">Sell SIM</Link>
+        {can("create_line") && <Link to="/sales/activate" className="btn">Sell SIM</Link>}
       </div>
 
       {isPending && <LoadingState />}

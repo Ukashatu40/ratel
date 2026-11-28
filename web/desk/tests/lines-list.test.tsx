@@ -4,16 +4,18 @@ import { describe, it, expect } from "vitest";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import LinesScreen from "../src/screens/lines/LinesScreen";
+import type { AuthUser } from "../src/lib/authContext";
+import { asStaff } from "./staff";
 
-function renderLines(entry = "/lines") {
+function renderLines(entry = "/lines", role: AuthUser["role"] = "Customer Care") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return render(asStaff(role,
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[entry]}>
         <LinesScreen />
       </MemoryRouter>
     </QueryClientProvider>,
-  );
+  ));
 }
 
 describe("Lines list (mock mode)", () => {

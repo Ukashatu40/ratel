@@ -1,8 +1,8 @@
 """The catalogue an admin keeps in RatelDesk (docs/catalogue.md).
 
-Staff session routes. Reading is for every signed-in staff member (the Sell SIM screen needs the
-plans); changing needs `manage_catalogue`, which only admins hold. Every change is audited with the
-staff member's address and the reason they gave.
+Staff session routes. Reading needs `read_catalogue` (customer care, admins and auditors; the Sell
+SIM screen needs the plans); changing needs `manage_catalogue`, which only admins hold. Every change
+is audited with the staff member's address and the reason they gave.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from app.bss_lines.repositories.desk_ports import StaffRecord
 from app.bss_money.domain.catalogue import (
     CHANNELS,
     PRESETS_MAX,
+    VOUCHER_VALUES_MAX,
     CatalogueInvalid,
     CatalogueSettings,
 )
@@ -30,7 +31,7 @@ from common.timeutil import to_epoch
 
 router = APIRouter(prefix="/v1/catalogue")
 
-Reader = Annotated[StaffRecord, Depends(require(Permission.READ))]
+Reader = Annotated[StaffRecord, Depends(require(Permission.READ_CATALOGUE))]
 Admin = Annotated[StaffRecord, Depends(require(Permission.MANAGE_CATALOGUE))]
 RequiredKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=100)]
 # Retiring and saving settings are idempotent by nature: the header is accepted, not needed.
@@ -64,6 +65,8 @@ class SettingsBody(BaseModel):
     airtime_presets_kobo: list[int] = Field(min_length=1, max_length=PRESETS_MAX)
     voice_onnet_kobo_per_min: int = Field(ge=0)
     voice_offnet_kobo_per_min: int = Field(ge=0)
+    sms_onnet_kobo: int = Field(ge=0)
+    voucher_values_kobo: list[int] = Field(min_length=1, max_length=VOUCHER_VALUES_MAX)
 
 
 class GatewayLimits(BaseModel):
@@ -160,6 +163,8 @@ def _settings_out(s: CatalogueSettings) -> SettingsBody:
         airtime_presets_kobo=list(s.airtime_presets_kobo),
         voice_onnet_kobo_per_min=s.voice_onnet_kobo_per_min,
         voice_offnet_kobo_per_min=s.voice_offnet_kobo_per_min,
+        sms_onnet_kobo=s.sms_onnet_kobo,
+        voucher_values_kobo=list(s.voucher_values_kobo),
     )
 
 
@@ -255,6 +260,8 @@ def put_settings(
                 airtime_presets_kobo=tuple(body.airtime_presets_kobo),
                 voice_onnet_kobo_per_min=body.voice_onnet_kobo_per_min,
                 voice_offnet_kobo_per_min=body.voice_offnet_kobo_per_min,
+                sms_onnet_kobo=body.sms_onnet_kobo,
+                voucher_values_kobo=tuple(body.voucher_values_kobo),
             ),
             reason=body.reason,
             gateway_min_kobo=settings.payment_min_kobo,

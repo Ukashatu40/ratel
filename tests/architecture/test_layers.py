@@ -95,8 +95,32 @@ BSS_MONEY = Layering(
     repository_modules=frozenset({"ports", "sql"}),
 )
 
+# The network page (ADR 0014): the same layers as money.
+NETWORK_WATCH = Layering(
+    package="app.network_watch",
+    root_modules=frozenset({"__init__"}),
+    entry_points=frozenset(),
+    allowed={
+        "domain": frozenset(),
+        "models": frozenset(),
+        "repositories.ports": frozenset({"domain"}),
+        "repositories.sql": frozenset({"domain", "repositories.ports", "models"}),
+        "services": frozenset({"domain", "repositories.ports"}),
+        "api": frozenset({"services", "domain", "repositories.ports"}),
+    },
+    banned_external={
+        "domain": frozenset({"fastapi", "starlette", "sqlalchemy", "psycopg", "pymongo"}),
+        "api": frozenset({"sqlalchemy", "psycopg", "pymongo"}),
+        "models": frozenset({"fastapi", "starlette", "pymongo"}),
+        "repositories.ports": frozenset({"fastapi", "starlette", "sqlalchemy", "psycopg"}),
+        "repositories.sql": frozenset({"fastapi", "starlette", "pymongo"}),
+        "services": frozenset({"fastapi", "starlette", "sqlalchemy", "psycopg", "pymongo"}),
+    },
+    repository_modules=frozenset({"ports", "sql"}),
+)
+
 # Add a Layering here when another component gets layers (the other app modules, meter_agent).
-LAYERINGS = [RATEL_LINK, BSS_MONEY]
+LAYERINGS = [RATEL_LINK, BSS_MONEY, NETWORK_WATCH]
 
 
 def _module_name(path: Path, root: Path) -> str:

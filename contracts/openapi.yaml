@@ -1321,6 +1321,255 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/voucher-batches:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_list_voucher_batches
+      security:
+        - StaffSession: []
+      summary: Voucher batches, newest first (latest 100), and what a new batch may be.
+      description: |
+        Staff whose role holds `read_stock` may read them. `voucher_values_kobo` are the face values a new
+        batch may have (catalogue settings); `max_cards` the most cards a batch may have.
+      responses:
+        "200":
+          description: The batches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherBatches"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: desk_request_voucher_batch
+      security:
+        - StaffSession: []
+      summary: Request a voucher batch. Admins only.
+      description: |
+        No card or PIN exists until the batch is approved and printed. The face value must be one
+        of `voucher_values_kobo`. `Idempotency-Key` is required: a repeat answers `200` with the
+        first batch (`replayed` true). Recorded with who asked and why.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoucherBatchRequest"
+      responses:
+        "201":
+          description: The new batch, `requested`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherBatchCreated"
+        "200":
+          description: The batch this key made already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherBatchCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/voucher-batches/{batch_id}/advance:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_advance_voucher_batch
+      security:
+        - StaffSession: []
+      summary: Approve a batch, mark it in stock, or put it on sale. Admins only.
+      description: |
+        Steps go in order: requested, approved, (printed: sent_to_printer), in_stock, on_sale. The
+        batch's cards move with it; on sale they can be redeemed. Asked for the state it is in
+        already, nothing changes. Any other step answers `409`. Recorded with who and why.
+      parameters:
+        - $ref: "#/components/parameters/VoucherBatchId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoucherBatchAdvance"
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherBatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/voucher-batches/{batch_id}/print:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_print_voucher_batch
+      security:
+        - StaffSession: []
+      summary: Make an approved batch's cards and PINs and return the printable sheet. Once ever.
+      description: |
+        Admins only. The answer is a PDF (A4, 24 cards a page) and the only place the PINs ever
+        exist: they are stored hashed and cannot be shown again. A second call answers `409`; if
+        the sheet is lost, lock the batch and request a new one. The cards are then
+        `sent_to_printer`. Not cached (`Cache-Control: no-store`).
+      parameters:
+        - $ref: "#/components/parameters/VoucherBatchId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The sheet.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/voucher-batches/{batch_id}/lock:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_lock_voucher_batch
+      security:
+        - StaffSession: []
+      summary: Lock a batch and its cards that are not used. Admins only.
+      description: |
+        For a sheet or a box of cards that is lost or stolen: those cards can never be redeemed.
+        A locked batch answers `409`. Recorded with who and why.
+      parameters:
+        - $ref: "#/components/parameters/VoucherBatchId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoucherReason"
+      responses:
+        "200":
+          description: The batch, `locked`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherBatch"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/vouchers/lookup:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_lookup_voucher
+      security:
+        - StaffSession: []
+      summary: A card's state, by its 20 digit number. Never its PIN.
+      description: |
+        Staff whose role holds `read_stock` may look a card up (POST, so the number stays out of
+        addresses and logs). The answer carries the last four digits only. Changes nothing.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoucherLookup"
+      responses:
+        "200":
+          description: The card.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherCard"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/vouchers/{voucher_id}/lock:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_lock_voucher
+      security:
+        - StaffSession: []
+      summary: Lock one card that is lost or stolen. Admins only.
+      description: |
+        A locked card can never be redeemed. A used, expired or locked card answers `409`.
+      parameters:
+        - name: voucher_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoucherReason"
+      responses:
+        "200":
+          description: The card, `locked`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoucherCard"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/catalogue/audit:
     get:
       tags: [RatelBSS]
@@ -1688,6 +1937,112 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/calls/authorize:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_authorize_call
+      summary: At call set-up, whether a caller may call and for how many seconds at most.
+      description: |
+        Asked by the P-CSCF for each call a phone starts (ADR 0013). A billed caller gets a limit
+        of what their available airtime buys at the call's rate (available: the balance less what
+        other calls hold), at most three hours, and that money is held until the call ends. Less
+        than ten seconds of airtime refuses the call (`insufficient_balance`). Calls to the free
+        numbers (FREE_CALL_NUMBERS: emergency 112, 199, customer care) are never refused or
+        limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor callers that are
+        not a line in RatelBSS (`not_billed`). `max_seconds` 0 means no limit. Asked again with
+        the same `call_id`, the answer is the same and nothing more is held, so no
+        `Idempotency-Key` is needed (one is accepted). Not public: voice VM only, through the
+        reverse proxy, which adds the key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallAuthorizeRequest"
+      responses:
+        "200":
+          description: The decision. A refusal is a 200 with `allowed` false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallAuthorization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/calls/end:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_end_call
+      summary: At hang-up, shrink the call's hold to what it cost.
+      description: |
+        Reported by the P-CSCF when a limited call ends, with its answered seconds. The hold
+        shrinks to the call's cost and the rest is free again at once; the call is still charged
+        from its call record, which releases the hold. `ended` is false when there was no open
+        hold (an unlimited call, or a repeat), so a repeat changes nothing. Not public: voice VM
+        only, through the reverse proxy.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallEndRequest"
+      responses:
+        "200":
+          description: Whether an open hold was shrunk.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallEnded"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/sms/charge:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_charge_sms
+      summary: Before the SMS centre queues a text from a phone, whether to send it and its cost.
+      description: |
+        Asked by the SMS centre for each text a phone sends (ADR 0013). A text to another
+        Ratelplus number (a live line, or a number in RATEL_NUMBER_PREFIXES) costs the catalogue's
+        SMS price from airtime (`charged`), or is refused when the available airtime does not
+        cover it (`refused_balance`). A text to 555 is free (`free_self_care`). A text to anything
+        else (another network, another short code) is refused and not charged
+        (`refused_off_net`): there is no SMS interconnect. Before CALL_CHARGING_FROM nothing is
+        refused or charged (`free_charging_off`), and senders that are not a line in RatelBSS
+        never are (`not_billed`). Charged once per `message_id`: asked again, the first answer
+        comes back and nothing more is charged. Not public: voice VM only, through the reverse
+        proxy.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SmsChargeRequest"
+      responses:
+        "200":
+          description: The decision. A refusal is a 200 with `send` false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmsCharge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/pay/payments:
     post:
       tags: [RatelBSS]
@@ -1812,6 +2167,65 @@ paths:
           $ref: "#/components/responses/PaymentsUnavailable"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/reports:
+    post:
+      tags: [RatelMeter]
+      operationId: network_post_report
+      summary: A network VM's report for the Network page (ADR 0014). Every 30 seconds.
+      description: |
+        Sent by the collector on core-cp, core-up and the voice VM. The Bearer key names the VM
+        (NETWORK_COLLECTOR_KEYS), so one VM cannot report for another. What does not belong is
+        left out and logged, never refused: a counter that VM does not report, `enbs` from any VM
+        but core-cp, an eNB address that is not an IP address. A counter below zero is kept as
+        unknown; a report from the future as taken now. A report older than the one kept is
+        ignored (`kept: false`), so a repeat or a late report changes nothing. Holds no phone, IMSI
+        or person.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkReportIn"
+      responses:
+        "200":
+          description: Kept, or ignored as older than the report kept.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkReportKept"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_network
+      summary: The Network page. Read-only (ADR 0014).
+      description: |
+        For staff whose role holds `view_network` (admins, network operations). Each VM with when
+        it last reported (`stale` after 90 seconds) and the state of its services; every eNB with
+        its site (NETWORK_SITES), whether it is up and since when (`up` null: named but never
+        connected); the counters. A silent VM's counters are null, never its old numbers.
+      security:
+        - StaffSession: []
+      responses:
+        "200":
+          description: The network as last reported.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1841,6 +2255,13 @@ components:
       schema:
         type: string
         pattern: "^234[0-9]{10}$"
+    VoucherBatchId:
+      name: batch_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -2153,6 +2574,93 @@ components:
         sent_at:
           type: integer
           description: Epoch seconds, UTC.
+    CallAuthorizeRequest:
+      type: object
+      required: [call_id, caller, dialled]
+      additionalProperties: false
+      properties:
+        call_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The SIP Call-ID; the call record carries the same one.
+        caller:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The caller's number or URI (P-Asserted-Identity).
+        dialled:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The number or URI dialled (the Request-URI).
+    CallAuthorization:
+      type: object
+      required: [allowed, max_seconds, reason]
+      additionalProperties: false
+      properties:
+        allowed:
+          type: boolean
+        max_seconds:
+          type: integer
+          minimum: 0
+          description: The longest the call may last once answered; 0 means no limit.
+        reason:
+          type: string
+          enum: [charging_off, free_number, not_billed, limited, insufficient_balance, line_not_in_service]
+    CallEndRequest:
+      type: object
+      required: [call_id, seconds]
+      additionalProperties: false
+      properties:
+        call_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        seconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          description: Answered seconds, rounded up.
+    CallEnded:
+      type: object
+      required: [ended]
+      additionalProperties: false
+      properties:
+        ended:
+          type: boolean
+    SmsChargeRequest:
+      type: object
+      required: [message_id, sender, recipient]
+      additionalProperties: false
+      properties:
+        message_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The SMS centre's id for the text, the same on a retry.
+        sender:
+          type: string
+          minLength: 1
+          maxLength: 128
+        recipient:
+          type: string
+          minLength: 1
+          maxLength: 128
+    SmsCharge:
+      type: object
+      required: [send, reason, charged_kobo]
+      additionalProperties: false
+      properties:
+        send:
+          type: boolean
+        reason:
+          type: string
+          enum: [charged, free_self_care, free_charging_off, not_billed, refused_balance, refused_off_net, refused_not_in_service]
+        charged_kobo:
+          type: integer
+          minimum: 0
+          description: VAT inclusive; 0 when not charged.
     BuyBundleByNumber:
       type: object
       required: [bundle_id, channel]
@@ -2215,7 +2723,7 @@ components:
           type: [number, "null"]
     CatalogueSettings:
       type: object
-      required: [airtime_min_kobo, card_min_kobo, card_max_kobo, airtime_presets_kobo, voice_onnet_kobo_per_min, voice_offnet_kobo_per_min]
+      required: [airtime_min_kobo, card_min_kobo, card_max_kobo, airtime_presets_kobo, voice_onnet_kobo_per_min, voice_offnet_kobo_per_min, sms_onnet_kobo, voucher_values_kobo]
       additionalProperties: false
       properties:
         airtime_min_kobo:
@@ -2239,6 +2747,145 @@ components:
         voice_offnet_kobo_per_min:
           type: integer
           minimum: 0
+        sms_onnet_kobo:
+          type: integer
+          minimum: 0
+          description: One text to another Ratelplus line, VAT inclusive.
+        voucher_values_kobo:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: integer
+            minimum: 1
+          description: The face values a voucher batch may have, whole kobo, smallest first.
+    VoucherBatch:
+      type: object
+      required: [batch_id, name, face_value_kobo, card_count, state, requested_by, requested_at, approved_by, printed_by, printed_at, cards_used]
+      additionalProperties: false
+      properties:
+        batch_id:
+          type: integer
+        name:
+          type: string
+          description: Printed on every card of the batch, for example V-00007.
+        face_value_kobo:
+          type: integer
+        card_count:
+          type: integer
+        state:
+          type: string
+          enum: [requested, approved, sent_to_printer, in_stock, on_sale, locked]
+        requested_by:
+          type: string
+        requested_at:
+          type: [integer, "null"]
+          description: Unix seconds.
+        approved_by:
+          type: [string, "null"]
+        printed_by:
+          type: [string, "null"]
+        printed_at:
+          type: [integer, "null"]
+          description: Unix seconds.
+        cards_used:
+          type: integer
+    VoucherBatches:
+      type: object
+      required: [items, voucher_values_kobo, max_cards]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoucherBatch"
+        voucher_values_kobo:
+          type: array
+          items:
+            type: integer
+        max_cards:
+          type: integer
+    VoucherBatchRequest:
+      type: object
+      required: [face_value_kobo, card_count, reason]
+      additionalProperties: false
+      properties:
+        face_value_kobo:
+          type: integer
+          minimum: 1
+        card_count:
+          type: integer
+          minimum: 1
+          maximum: 240
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+    VoucherBatchCreated:
+      type: object
+      required: [batch, replayed]
+      additionalProperties: false
+      properties:
+        batch:
+          $ref: "#/components/schemas/VoucherBatch"
+        replayed:
+          type: boolean
+    VoucherBatchAdvance:
+      type: object
+      required: [state, reason]
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum: [approved, in_stock, on_sale]
+          description: The state to move the batch to.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+    VoucherReason:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+    VoucherLookup:
+      type: object
+      required: [card_number]
+      additionalProperties: false
+      properties:
+        card_number:
+          type: string
+          pattern: "^[0-9]{20}$"
+    VoucherCard:
+      type: object
+      required: [voucher_id, card_number_last4, batch, face_value_kobo, state, failed_attempts, max_attempts, used_by_msisdn, used_at]
+      additionalProperties: false
+      properties:
+        voucher_id:
+          type: integer
+        card_number_last4:
+          type: string
+        batch:
+          type: string
+        face_value_kobo:
+          type: integer
+        state:
+          type: string
+          enum: [requested, approved, sent_to_printer, in_stock, on_sale, used, expired, locked]
+        failed_attempts:
+          type: integer
+          description: Failed redemptions in the last hour.
+        max_attempts:
+          type: integer
+        used_by_msisdn:
+          type: [string, "null"]
+        used_at:
+          type: [integer, "null"]
+          description: Unix seconds.
     CatalogueSettingsChange:
       allOf:
         - $ref: "#/components/schemas/CatalogueSettings"
@@ -2381,9 +3028,112 @@ components:
           minLength: 1
           maxLength: 1024
           writeOnly: true
+    NetworkService:
+      type: object
+      required: [name, state]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 64
+          pattern: "^[A-Za-z0-9@._:-]+$"
+        state:
+          type: string
+          maxLength: 32
+          pattern: "^[A-Za-z0-9 ._()-]+$"
+          description: As the VM reports it, for example active, failed, running, exited.
+    NetworkReportIn:
+      type: object
+      required: [taken_at]
+      additionalProperties: false
+      properties:
+        taken_at:
+          type: integer
+          minimum: 0
+          maximum: 4102444800
+          description: When the VM took the report, epoch seconds.
+        counters:
+          type: object
+          maxProperties: 20
+          description: |
+            core-cp: phones_attached, phones_connected, data_sessions, bearers, mme_sessions,
+            pcrf_rx_peers. core-up: none yet (its services only). voice: volte_registered,
+            calls_active. Any other name is left out.
+          additionalProperties:
+            type: [integer, "null"]
+        services:
+          type: array
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/NetworkService"
+        enbs:
+          type: [array, "null"]
+          maxItems: 200
+          description: core-cp only. The addresses of the eNBs with an S1 connection.
+          items:
+            type: string
+            maxLength: 45
+    NetworkReportKept:
+      type: object
+      required: [kept]
+      additionalProperties: false
+      properties:
+        kept:
+          type: boolean
+    NetworkHost:
+      type: object
+      required: [host, reported_at, stale, services]
+      additionalProperties: false
+      properties:
+        host:
+          type: string
+          enum: [core-cp, core-up, voice]
+        reported_at:
+          type: [integer, "null"]
+        stale:
+          type: boolean
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkService"
+    NetworkEnb:
+      type: object
+      required: [address, site, up, since, last_seen]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+        site:
+          type: [string, "null"]
+        up:
+          type: [boolean, "null"]
+        since:
+          type: [integer, "null"]
+          description: When it last came up or went down, epoch seconds.
+        last_seen:
+          type: [integer, "null"]
+    NetworkView:
+      type: object
+      required: [generated_at, hosts, enbs, counters]
+      additionalProperties: false
+      properties:
+        generated_at:
+          type: integer
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkHost"
+        enbs:
+          type: array
+          items:
+            $ref: "#/components/schemas/NetworkEnb"
+        counters:
+          type: object
+          additionalProperties:
+            type: [integer, "null"]
     StaffMe:
       type: object
-      required: [staff_id, email, name, role]
+      required: [staff_id, email, name, role, permissions]
       additionalProperties: false
       properties:
         staff_id:
@@ -2397,7 +3147,32 @@ components:
           maxLength: 120
         role:
           type: string
-          enum: [agent, admin]
+          enum: [agent, admin, noc, auditor]
+          description: ADR 0014. noc is network operations; an auditor reads every record and changes none.
+        permissions:
+          type: array
+          description: >-
+            What this role may see and do, sorted. RatelDesk draws its menu and buttons from it; every
+            operation still checks for itself and answers 403 when the role lacks the permission.
+          items:
+            type: string
+            enum:
+              - activate_line
+              - create_customer
+              - create_line
+              - manage_catalogue
+              - manage_vouchers
+              - read_catalogue
+              - read_customers
+              - read_finance
+              - read_lines
+              - read_stock
+              - sell_offer
+              - suspend_line
+              - terminate_line
+              - verify_kyc
+              - view_device_location
+              - view_network
     Error:
       type: object
       required: [error]

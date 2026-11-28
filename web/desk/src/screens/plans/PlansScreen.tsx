@@ -8,6 +8,7 @@ import { OfferDrawer } from "./OfferDrawer";
 import { SettingsCard } from "./SettingsCard";
 import type { Kind, OfferStatus } from "./types";
 import "./PlansScreen.css";
+import { useCan } from "../../lib/permissions";
 
 const StatusBadge = ({ status }: { status: OfferStatus }) => (status === "on_sale" ? <Badge tone="green">On sale</Badge> : <Badge tone="grey">Retired</Badge>);
 
@@ -21,7 +22,8 @@ function parseOpen(v: string | null): { kind: Kind; id: string | null } | null {
 
 export default function PlansScreen() {
   const [params, setParams] = useSearchParams();
-  const editable = offersEditable(); // the API refuses changes from anyone but an admin (see api.ts)
+  const can = useCan();
+  const editable = offersEditable() && can("manage_catalogue"); // only an admin changes the catalogue (ADR 0014); the API checks too
   const open = editable ? parseOpen(params.get("open")) : null;
   const plans = useQuery({ queryKey: ["plans"], queryFn: getPlans });
   const bundles = useQuery({ queryKey: ["bundles"], queryFn: getBundles });
@@ -95,7 +97,7 @@ export default function PlansScreen() {
         </>)}
       </section>
 
-      <SettingsCard />
+      <SettingsCard editable={editable} />
 
       {drawer && <OfferDrawer key={params.get("open")} kind={drawer.kind} id={drawer.id} status={drawer.status} initial={drawer.initial} onClose={() => setOpen(null)} />}
     </div>
