@@ -1,4 +1,6 @@
-import { apiGet } from "../../lib/api";
+import { ApiError, apiGet } from "../../lib/api";
+
+export const HIDDEN_CUSTOMER = "Customer (not shown to your role)";
 import { wireId, type WireCustomer, type WireLine, type WirePlan } from "../sell-sim/contract";
 import { buildLineDetail, callsFromWire, historyFromWire, planStartOf, usageFromWire, type WireCallList, type WireLineHistory, type WireLineUsageList, type WireUsageRecord } from "./contract";
 import type { CallsPage, HistoryEntry, LineDetail, UsagePage } from "./types";
@@ -28,8 +30,12 @@ export async function getLine(key: string): Promise<LineDetail> {
   const id = wireId(key);
   const now = Math.floor(Date.now() / 1000);
   const line = await apiGet<WireLine>(`/v1/lines/${id}`);
+  // A role without read_customers (network operations, ADR 0014) gets 403 for the customer: show the line without a name.
   const [customer, plans] = await Promise.all([
-    apiGet<WireCustomer>(`/v1/customers/${line.customer_id}`),
+    apiGet<WireCustomer>(`/v1/customers/${line.customer_id}`).catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 403) return { name: HIDDEN_CUSTOMER } as Pick<WireCustomer, "name">;
+      throw e;
+    }),
     apiGet<{ plans: WirePlan[] }>("/v1/plans"),
   ]);
   const plan = plans.plans.find((p) => p.plan_id === line.plan_id);

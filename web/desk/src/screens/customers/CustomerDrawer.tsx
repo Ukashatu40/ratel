@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KycBadge } from "../../components/ui";
 import { keyFor, type KeySlot } from "../../lib/api";
 import { formatWAT, maskNin } from "../../lib/format";
-import { useCurrentUser } from "../../lib/useCurrentUser";
+import { useCan } from "../../lib/permissions";
 import { getCustomer, getCustomerHistory, setKyc } from "./api";
 import { kycMovesFrom } from "./types";
 
@@ -15,7 +15,7 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
   const [tab, setTab] = useState<"details" | "history">("details");
   const [reason, setReason] = useState("");
   const slot = useRef<KeySlot>({ signature: null, key: null }); // one key per distinct decision, so a retry cannot record it twice
-  const isAdmin = useCurrentUser().role === "Super Admin"; // only an admin may decide KYC
+  const isAdmin = useCan()("verify_kyc"); // only an admin may decide KYC (ADR 0014)
 
   const customer = useQuery({ queryKey: ["customer", id], queryFn: () => getCustomer(id) });
   const history = useQuery({ queryKey: ["customer", id, "history"], queryFn: () => getCustomerHistory(id) });

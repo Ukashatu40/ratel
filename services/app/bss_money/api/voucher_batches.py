@@ -1,9 +1,9 @@
 """Voucher batches and cards in RatelDesk (docs/runbooks/voucher-batches.md).
 
-Staff session routes. Seeing batches and looking a card up is for every signed-in staff member
-(customer care answers "my card does not work"); every change needs `manage_vouchers`, which only
-admins hold. No route ever returns a PIN, except the one-time printed sheet, which is a PDF made
-once per batch and never kept.
+Staff session routes. Seeing batches and looking a card up needs `read_stock` (customer care
+answers "my card does not work"; admins and auditors too); every change needs `manage_vouchers`,
+which only admins hold. No route ever returns a PIN, except the one-time printed sheet, which is a
+PDF made once per batch and never kept.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from common.timeutil import to_epoch
 
 router = APIRouter(prefix="/v1")
 
-Reader = Annotated[StaffRecord, Depends(require(Permission.READ))]
+Reader = Annotated[StaffRecord, Depends(require(Permission.READ_STOCK))]
 Manager = Annotated[StaffRecord, Depends(require(Permission.MANAGE_VOUCHERS))]
 RequiredKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=100)]
 # Moving and locking are idempotent by nature: the header is accepted, not needed.

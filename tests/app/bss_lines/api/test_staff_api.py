@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.bss_lines.api.deps import CSRF_HEADER
-from app.bss_lines.domain.staff import COOKIE_NAME, MAX_FAILED_LOGINS, SESSION_IDLE_LIMIT
+from app.bss_lines.domain.staff import (
+    COOKIE_NAME,
+    MAX_FAILED_LOGINS,
+    SESSION_IDLE_LIMIT,
+    Role,
+    permissions_of,
+)
 from app.db import Base
 from tests.app.bss_lines.desk_helpers import PASSWORD, add_staff, make_app, signed_in, utc
 
@@ -67,6 +73,7 @@ def test_login_sets_a_cookie_script_cannot_read_and_says_who_signed_in(
         "email": email,
         "name": "Test admin",
         "role": "admin",
+        "permissions": permissions_of(Role.ADMIN),
     }
     cookie = response.headers["set-cookie"].lower()
     assert f"{COOKIE_NAME}=" in cookie and "httponly" in cookie and "samesite=strict" in cookie

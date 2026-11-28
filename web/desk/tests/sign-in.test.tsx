@@ -8,7 +8,7 @@ import { apiGet } from "../src/lib/api";
 import { LoginRoute } from "../src/components/layout/LoginRoute";
 import { RequireAuth } from "../src/components/layout/RequireAuth";
 
-const ME = { staff_id: 7, email: "amina@ratelplus.example", name: "Amina Yusuf", role: "agent" };
+const ME = { staff_id: 7, email: "amina@ratelplus.example", name: "Amina Yusuf", role: "agent", permissions: ["read_lines"] };
 
 type Call = { method: string; path: string; headers: Record<string, string>; body: unknown; credentials?: string };
 
@@ -137,11 +137,22 @@ describe("staff sign-in against the real API", () => {
     expect(screen.queryByRole("button", { name: /sign in to rateldesk/i })).not.toBeInTheDocument();
   });
 
-  it("shows an admin as Super Admin and any unknown role as the lower one", async () => {
+  it("shows an admin as Super Admin", async () => {
     fakeApi({ session: true });
     vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ ...ME, role: "admin" }), { status: 200 }));
     renderApp();
     expect(await screen.findByText(/\(super admin\)/i)).toBeInTheDocument();
+  });
+
+  it("shows the network role by name and an unknown role as plain Staff", async () => {
+    fakeApi({ session: true });
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ ...ME, role: "noc" }), { status: 200 }));
+    const first = renderApp();
+    expect(await screen.findByText(/\(network operations\)/i)).toBeInTheDocument();
+    first.unmount();
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ ...ME, role: "root" }), { status: 200 }));
+    renderApp();
+    expect(await screen.findByText(/\(staff\)/i)).toBeInTheDocument();
   });
 
   it("signs out through the API and returns to the sign-in page", async () => {

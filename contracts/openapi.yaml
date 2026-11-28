@@ -1329,7 +1329,7 @@ paths:
         - StaffSession: []
       summary: Voucher batches, newest first (latest 100), and what a new batch may be.
       description: |
-        Every signed-in staff member may read them. `voucher_values_kobo` are the face values a new
+        Staff whose role holds `read_stock` may read them. `voucher_values_kobo` are the face values a new
         batch may have (catalogue settings); `max_cards` the most cards a batch may have.
       responses:
         "200":
@@ -1340,6 +1340,8 @@ paths:
                 $ref: "#/components/schemas/VoucherBatches"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         default:
           $ref: "#/components/responses/UnexpectedError"
     post:
@@ -1501,7 +1503,7 @@ paths:
         - StaffSession: []
       summary: A card's state, by its 20 digit number. Never its PIN.
       description: |
-        Every signed-in staff member may look a card up (POST, so the number stays out of
+        Staff whose role holds `read_stock` may look a card up (POST, so the number stays out of
         addresses and logs). The answer carries the last four digits only. Changes nothing.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -2969,7 +2971,7 @@ components:
           writeOnly: true
     StaffMe:
       type: object
-      required: [staff_id, email, name, role]
+      required: [staff_id, email, name, role, permissions]
       additionalProperties: false
       properties:
         staff_id:
@@ -2983,7 +2985,32 @@ components:
           maxLength: 120
         role:
           type: string
-          enum: [agent, admin]
+          enum: [agent, admin, noc, auditor]
+          description: ADR 0014. noc is network operations; an auditor reads every record and changes none.
+        permissions:
+          type: array
+          description: >-
+            What this role may see and do, sorted. RatelDesk draws its menu and buttons from it; every
+            operation still checks for itself and answers 403 when the role lacks the permission.
+          items:
+            type: string
+            enum:
+              - activate_line
+              - create_customer
+              - create_line
+              - manage_catalogue
+              - manage_vouchers
+              - read_catalogue
+              - read_customers
+              - read_finance
+              - read_lines
+              - read_stock
+              - sell_offer
+              - suspend_line
+              - terminate_line
+              - verify_kyc
+              - view_device_location
+              - view_network
     Error:
       type: object
       required: [error]

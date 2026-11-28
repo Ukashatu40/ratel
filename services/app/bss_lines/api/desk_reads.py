@@ -24,7 +24,8 @@ from common.timeutil import to_epoch
 router = APIRouter(prefix="/v1")
 
 Db = Annotated[Session, Depends(get_db)]
-Reader = Annotated[StaffRecord, Depends(require(Permission.READ))]
+CustomerReader = Annotated[StaffRecord, Depends(require(Permission.READ_CUSTOMERS))]
+LineReader = Annotated[StaffRecord, Depends(require(Permission.READ_LINES))]
 SearchText = Annotated[str, Query(max_length=100)]
 PageNumber = Annotated[int, Query(ge=1)]
 # TODO(contract): the largest page RatelDesk needs. 200 is a placeholder.
@@ -121,7 +122,7 @@ def _entry(row: HistoryRow) -> HistoryEntryOut:
 
 @router.get("/customers", response_model=CustomerListOut)
 def list_customers(
-    _staff: Reader,
+    _staff: CustomerReader,
     session: Db,
     q: SearchText = "",
     kyc_status: Literal["pending", "verified", "rejected"] | None = None,
@@ -140,7 +141,7 @@ def list_customers(
 
 @router.get("/lines", response_model=LineListOut)
 def list_lines(
-    _staff: Reader,
+    _staff: LineReader,
     session: Db,
     q: SearchText = "",
     state: LineStateName | None = None,
@@ -160,7 +161,7 @@ def list_lines(
 @router.get("/lines/{line_id}/history", response_model=LineHistoryOut)
 def get_line_history(
     line_id: Annotated[int, Path(ge=1)],
-    _staff: Reader,
+    _staff: LineReader,
     session: Db,
     page: PageNumber = 1,
     page_size: PageSize = 25,

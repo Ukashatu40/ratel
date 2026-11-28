@@ -32,11 +32,13 @@ If your RatelDesk shows a screen or a button this runbook does not, tell your su
 ### Sign out
 Click your name in the top-right corner of any screen, then click **Sign out**.
 
-### Two roles
-- **Agent** (shown as "Customer Care") — can register customers, sell SIMs, view customers, lines, plans, the wallet and ledger, and suspend or reinstate a line. An agent **cannot** decide a customer's KYC and **cannot** terminate a line.
-- **Admin** (shown as "Super Admin") — everything an agent can do, plus **KYC decisions** (approve or reject) and **terminating** a line.
+### Four roles
+- **Agent** (shown as "Customer Care"): can register customers, sell SIMs, view customers, lines, plans, stock, the wallet and ledger, and suspend or reinstate a line. An agent **cannot** decide a customer's KYC, terminate a line, change the catalogue or make vouchers.
+- **Admin** (shown as "Super Admin"): everything an agent can do, plus **KYC decisions** (approve or reject), **terminating** a line, the **catalogue** and **vouchers**.
+- **Network Operations** (`noc`): sees **Lines** and **Plans & Bundles** only, and changes nothing. The line page shows the line without its customer's name. The Network page comes next.
+- **Auditor**: sees every page an agent sees, and changes nothing. There is no **Sell SIM**.
 
-If your role is not what you expect, ask your supervisor. Roles are set by the backend, not by you.
+You only see the pages and buttons your role allows. A page your role does not include says so if you type its address. Roles are set by an admin on bss-app (ADR 0014), not by you; if yours is not what you expect, ask your supervisor.
 
 ---
 

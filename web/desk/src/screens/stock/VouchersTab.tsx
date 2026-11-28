@@ -5,6 +5,7 @@ import { ApiError, newIdempotencyKey } from "../../lib/api";
 import { formatCount, formatNaira, formatWAT } from "../../lib/format";
 import { advanceBatch, getVoucherBatches, lockBatch, lockCard, lookupCard, printBatch, requestBatch } from "./api";
 import { NEXT_BATCH_STEP, type VoucherBatch, type VoucherCard, type VoucherState } from "./types";
+import { useCan } from "../../lib/permissions";
 
 // Every voucher step is an admin's, and every one is recorded with who took it and why (docs/runbooks/voucher-batches.md).
 const TONE: Record<VoucherState, Tone> = { requested: "blue", approved: "blue", sent_to_printer: "amber", in_stock: "green", on_sale: "green", expired: "grey", used: "grey", locked: "red" };
@@ -122,6 +123,7 @@ function CardLookup() {
   const digits = number.replace(/\D/g, "");
   const attempts = card ? (card.failedAttempts >= card.maxAttempts ? <Badge tone="red">{card.failedAttempts} of {card.maxAttempts} (locked out)</Badge> : <Badge tone={card.failedAttempts >= 3 ? "amber" : "grey"}>{card.failedAttempts} of {card.maxAttempts} max</Badge>) : null;
   const lockable = card && card.state !== "used" && card.state !== "expired" && card.state !== "locked";
+  const manage = useCan()("manage_vouchers"); // every voucher change is an admin's (ADR 0014)
   return (
     <section className="card">
       <h3>Look up a card</h3>
@@ -138,7 +140,7 @@ function CardLookup() {
           <div className="stock-kv"><span>State</span><StateBadge state={card.state} /></div>
           <div className="stock-kv"><span>Failed attempts this hour</span>{attempts}</div>
           {card.usedAt && <div className="stock-kv"><span>Recharged</span><span>{card.usedByMsisdn} on {formatWAT(card.usedAt)}</span></div>}
-          <button type="button" className="btn btn--danger" style={{ width: "100%", margin: "14px 0 8px" }} disabled={!lockable} onClick={() => setLocking(true)}>Lock card</button>
+          {manage && <button type="button" className="btn btn--danger" style={{ width: "100%", margin: "14px 0 8px" }} disabled={!lockable} onClick={() => setLocking(true)}>Lock card</button>}
           <p className="muted stock-note">PINs are stored hashed and are never shown.</p>
         </div>
       )}
@@ -153,11 +155,12 @@ export function VouchersTab() {
   const [requesting, setRequesting] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const batches = useQuery({ queryKey: ["stock", "voucher-batches"], queryFn: getVoucherBatches });
+  const manage = useCan()("manage_vouchers"); // every voucher step is an admin's (ADR 0014); others see the batches
   return (
     <div className="stock-vouchers">
       <div className="stock-col">
         {requesting && batches.data ? <RequestForm values={batches.data.voucherValuesKobo} maxCards={batches.data.maxCards} onDone={() => setRequesting(false)} />
-          : <div><button type="button" className="btn" disabled={!batches.data} onClick={() => setRequesting(true)}>Request voucher batch</button></div>}
+          : manage && <div><button type="button" className="btn" disabled={!batches.data} onClick={() => setRequesting(true)}>Request voucher batch</button></div>}
         <section className="card stock-card">
           <h3>Voucher batches</h3>
           {batches.isError ? <div className="stock-message">Could not load batches. <button type="button" className="btn btn--sm" onClick={() => batches.refetch()}>Try again</button></div> : (
@@ -177,8 +180,8 @@ export function VouchersTab() {
                       <td><StateBadge state={b.state} /></td>
                       <td>
                         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", whiteSpace: "nowrap" }}>
-                          {step && <button type="button" className={step.kind === "print" ? "btn btn--sm" : "btn btn--outline btn--sm"} onClick={() => setPending({ batch: b, kind: "step" })}>{step.label}</button>}
-                          {b.state !== "locked" && <button type="button" className="btn btn--outline btn--sm" aria-label={`Lock batch ${b.name}`} onClick={() => setPending({ batch: b, kind: "lock" })}>Lock</button>}
+                          {manage && step && <button type="button" className={step.kind === "print" ? "btn btn--sm" : "btn btn--outline btn--sm"} onClick={() => setPending({ batch: b, kind: "step" })}>{step.label}</button>}
+                          {manage && b.state !== "locked" && <button type="button" className="btn btn--outline btn--sm" aria-label={`Lock batch ${b.name}`} onClick={() => setPending({ batch: b, kind: "lock" })}>Lock</button>}
                         </div>
                       </td>
                     </tr>

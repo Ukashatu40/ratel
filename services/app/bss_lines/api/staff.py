@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.bss_lines.api.deps import CurrentStaff, get_db, get_settings, now_utc
-from app.bss_lines.domain.staff import COOKIE_NAME
+from app.bss_lines.domain.staff import COOKIE_NAME, Role, permissions_of
 from app.bss_lines.repositories.desk_ports import StaffRecord
 from app.bss_lines.repositories.desk_sql import SqlStaffRepository
 from app.bss_lines.services.staff_auth import sign_in, sign_out
@@ -43,10 +43,19 @@ class StaffMe(BaseModel):
     email: str
     name: str
     role: str
+    # What this role may see and do (domain/staff.py PERMISSIONS). RatelDesk draws its menu and
+    # buttons from it; every route still checks for itself.
+    permissions: list[str]
 
 
 def _me(staff: StaffRecord) -> StaffMe:
-    return StaffMe(staff_id=staff.staff_id, email=staff.email, name=staff.name, role=staff.role)
+    return StaffMe(
+        staff_id=staff.staff_id,
+        email=staff.email,
+        name=staff.name,
+        role=staff.role,
+        permissions=permissions_of(Role(staff.role)),
+    )
 
 
 @router.post("/login", response_model=StaffMe)

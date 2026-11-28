@@ -114,6 +114,18 @@ describe("the line page", () => {
     expect(calls().filter((c) => c.url.pathname.endsWith("/usage"))).toHaveLength(2);
   });
 
+  it("shows the line without its customer's name to a role that may not read customers (ADR 0014)", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      const u = new URL(url, "http://x");
+      if (u.pathname === "/v1/lines/7") return Promise.resolve(json(200, lineActive));
+      if (u.pathname === "/v1/customers/1") return Promise.resolve(json(403, { error: { code: "forbidden", message: "Your role may not do this." } }));
+      if (u.pathname === "/v1/plans") return Promise.resolve(json(200, planList));
+      return Promise.resolve(json(200, { records: [], next_cursor: null }));
+    });
+    const line = await detail.getLine("7");
+    expect(line).toMatchObject({ lineId: 7, customerName: detail.HIDDEN_CUSTOMER, planName: "Demo Weekly" });
+  });
+
   it("reads no usage before the line is activated", async () => {
     answerByPath({ "/v1/lines/7": { ...lineActive, state: "awaiting_activation", expires_at: null } });
     const line = await detail.getLine("7");
