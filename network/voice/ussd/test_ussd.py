@@ -121,7 +121,8 @@ class FakePay(BaseHTTPRequestHandler):
         if self.path == "/v1/pay/vouchers/redeem":
             if body["pin"] == "11111111111111":
                 return self._send(400, {})
-            return self._send(200, {"amount_kobo": 50000, "balance_kobo": 173450})
+            used = body["pin"] == "33333333333333"  # a card this number redeemed before
+            return self._send(200, {"amount_kobo": 50000, "balance_kobo": 173450, "replayed": used})
         self._send(404, {})
 
 
@@ -617,6 +618,11 @@ def main():
             "Recharge of N500.00 successful. New balance N1,734.50",
         ),
         ("*123*12345678901234567890*11111111111111#", [], "This card cannot be used."),
+        (
+            "*123*12345678901234567890*33333333333333#",
+            [],
+            "This card was already used on your number. Nothing more was added. Balance N1,734.50",
+        ),
         ("*123#", ["9"], "Invalid choice. Dial *123# to start again."),
         ("*999#", [], "Unknown service code. Dial *123# for the Ratelplus menu."),
     ]

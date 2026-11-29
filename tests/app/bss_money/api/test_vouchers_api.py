@@ -70,17 +70,22 @@ def test_a_card_is_redeemed_and_credits_the_wallet(shop: Shop) -> None:
 
     status, body, headers = shop.redeem(shop.msisdn_one, card.card_number, card.pin)
 
-    assert (status, body) == (200, {"amount_kobo": FACE, "balance_kobo": FACE})
+    assert (status, body) == (
+        200,
+        {"amount_kobo": FACE, "balance_kobo": FACE, "replayed": False},
+    )
     assert headers["cache-control"] == "no-store"
     assert shop.scalar(select(func.sum(LedgerEntry.amount_kobo))) == FACE
 
 
-def test_a_retry_gets_the_same_answer_and_credits_nothing_more(shop: Shop) -> None:
+def test_a_second_redemption_credits_nothing_and_says_so(shop: Shop) -> None:
+    """Found 2026-11-29: 555 answered the second try "Recharge of N100 successful"."""
     card = _card(shop)
     first = shop.redeem(shop.msisdn_one, card.card_number, card.pin)
     second = shop.redeem(shop.msisdn_one, card.card_number, card.pin)
 
-    assert first[:2] == second[:2] == (200, {"amount_kobo": FACE, "balance_kobo": FACE})
+    assert first[:2] == (200, {"amount_kobo": FACE, "balance_kobo": FACE, "replayed": False})
+    assert second[:2] == (200, {"amount_kobo": FACE, "balance_kobo": FACE, "replayed": True})
     assert shop.scalar(select(func.count(LedgerEntry.entry_id))) == 1
 
 

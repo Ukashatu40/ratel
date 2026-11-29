@@ -86,6 +86,14 @@ test("a redemption sends the stored phone form, the card and the PIN, with a key
   assert.match(sent[0].key, /^[0-9a-f]{32}$/);
 });
 
+test("a card this line used already is never shown as added again", async () => {
+  const { post } = network({ status: 200, body: { amount_kobo: 50000, balance_kobo: 125000, replayed: true } });
+  const r = await L.redeem(fields, post, fresh());
+  assert.equal(r.ok, true);
+  assert.doesNotMatch(r.message, /₦500\.00 added/);
+  assert.match(r.message, /already added to your line\. Nothing more was added\. Balance: ₦1,250\.00/);
+});
+
 test("a bad input never reaches the network", async () => {
   const { post, sent } = network({ status: 200, body: {} });
   for (const [change, field] of [

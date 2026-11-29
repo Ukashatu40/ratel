@@ -145,6 +145,7 @@ def test_journey_1_buy_and_activate_a_line(counter: Counter) -> None:
     assert counter.redeem(line, counter.voucher()).json() == {
         "amount_kobo": FACE,
         "balance_kobo": FACE,
+        "replayed": False,
     }
     bought = counter.buy(line, "plan", line.plan_id, "buy-1")
     assert bought.status_code == 200

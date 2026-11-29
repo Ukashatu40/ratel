@@ -43,6 +43,9 @@ class RedeemRequest(BaseModel):
 class RedeemResponse(BaseModel):
     amount_kobo: int
     balance_kobo: int
+    # True when this line had redeemed the card already: nothing was credited this time. A caller
+    # must not say "added" then (found 2026-11-29: 555 said "Recharge of N100 successful" twice).
+    replayed: bool
 
 
 def _json(
@@ -66,7 +69,11 @@ def post_redeem(payload: RedeemRequest, request: Request) -> JSONResponse:
         now=datetime.now(UTC),
     )
     if result.status is RedeemStatus.REDEEMED:
-        body = RedeemResponse(amount_kobo=result.amount_kobo, balance_kobo=result.balance_kobo)
+        body = RedeemResponse(
+            amount_kobo=result.amount_kobo,
+            balance_kobo=result.balance_kobo,
+            replayed=result.replayed,
+        )
         return _json(200, body.model_dump())
     if result.status is RedeemStatus.TOO_MANY_ATTEMPTS:
         return _json(
