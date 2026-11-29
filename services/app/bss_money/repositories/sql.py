@@ -40,7 +40,13 @@ from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
 from app.bss_money.models.prepaid import CallReservation, SmsCharge
 from app.bss_money.models.rating import UsageRating
-from app.bss_money.models.vouchers import Voucher, VoucherAttempt, VoucherBatch, VoucherEvent
+from app.bss_money.models.vouchers import (
+    Voucher,
+    VoucherAttempt,
+    VoucherBatch,
+    VoucherEvent,
+    VoucherPinAttempt,
+)
 from app.bss_money.repositories.ports import (
     AuditRow,
     BalanceOutOfRange,
@@ -165,6 +171,17 @@ def _stored(entry: LedgerEntry) -> StoredEntry:
     )
 
 
+def _stored_voucher(row: Voucher) -> StoredVoucher:
+    return StoredVoucher(
+        voucher_id=row.voucher_id,
+        pin_hash=row.pin_hash,
+        face_value_kobo=row.face_value_kobo,
+        state=VoucherState(row.state),
+        expires_at=None if row.expires_at is None else _utc(row.expires_at),
+        used_by_line_id=row.used_by_line_id,
+    )
+
+
 class SqlVoucherRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -178,6 +195,7 @@ class SqlVoucherRepository:
                 state=VoucherState.REQUESTED.value,
                 batch=v.batch,
                 expires_at=v.expires_at,
+                pin_lookup=v.pin_lookup,
             )
             for v in vouchers
         ]
@@ -199,14 +217,7 @@ class SqlVoucherRepository:
         ).scalar_one_or_none()
         if row is None:
             return None
-        return StoredVoucher(
-            voucher_id=row.voucher_id,
-            pin_hash=row.pin_hash,
-            face_value_kobo=row.face_value_kobo,
-            state=VoucherState(row.state),
-            expires_at=None if row.expires_at is None else _utc(row.expires_at),
-            used_by_line_id=row.used_by_line_id,
-        )
+        return _stored_voucher(row)
 
     def failed_attempts_since(self, card_number: str, since: datetime) -> int:
         return (
@@ -221,6 +232,34 @@ class SqlVoucherRepository:
 
     def record_failed_attempt(self, card_number: str, at: datetime) -> None:
         self._session.add(VoucherAttempt(card_number=card_number, attempted_at=at))
+        self._session.flush()
+
+    def lock_msisdn(self, msisdn: str) -> None:
+        if self._session.get_bind().dialect.name == "postgresql":
+            key = f"voucher-pin:{msisdn}"
+            self._session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+    def lock_card_by_lookup(self, pin_lookup: str) -> StoredVoucher | None:
+        row = self._session.execute(
+            select(Voucher)
+            .where(Voucher.pin_lookup == pin_lookup)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        return None if row is None else _stored_voucher(row)
+
+    def pin_failures_since(self, msisdn: str, since: datetime) -> int:
+        return (
+            self._session.scalar(
+                select(func.count(VoucherPinAttempt.attempt_id)).where(
+                    VoucherPinAttempt.msisdn == msisdn, VoucherPinAttempt.attempted_at > since
+                )
+            )
+            or 0
+        )
+
+    def record_pin_failure(self, msisdn: str, at: datetime) -> None:
+        self._session.add(VoucherPinAttempt(msisdn=msisdn, attempted_at=at))
         self._session.flush()
 
     def mark_used(self, voucher_id: int, line_id: int, at: datetime) -> None:
@@ -341,6 +380,7 @@ class SqlVoucherAdminRepository:
                 state=state.value,
                 batch=v.batch,
                 expires_at=v.expires_at,
+                pin_lookup=v.pin_lookup,
             )
             for v in cards
         ]

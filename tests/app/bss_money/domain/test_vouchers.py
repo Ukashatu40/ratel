@@ -131,3 +131,26 @@ def test_a_card_cannot_skip_the_printer_or_be_sold_before_it_is_in_stock() -> No
             check_transition(S.REQUESTED, skipped)
     with pytest.raises(InvalidVoucherTransition):
         check_transition(S.SENT_TO_PRINTER, S.ON_SALE)
+
+
+def test_a_pin_typed_alone_is_16_digits_with_a_check_digit() -> None:
+    """ADR 0015: the customer types only this."""
+    from app.bss_money.domain.vouchers import is_single_pin, new_single_pin
+
+    pins = {new_single_pin() for _ in range(200)}
+    assert len(pins) == 200
+    assert all(len(p) == 16 and is_single_pin(p) for p in pins)
+    pin = next(iter(pins))
+    assert not is_single_pin(pin[:-1] + str((int(pin[-1]) + 1) % 10))  # a typo in the last digit
+    assert not is_single_pin(pin[:14])  # the older 14 digit form is not a PIN typed alone
+
+
+def test_the_pin_lookup_depends_on_the_key_and_needs_one() -> None:
+    from app.bss_money.domain.pins import pin_lookup
+
+    pin = "1234567890123452"
+    assert pin_lookup(pin, b"k" * 32) == pin_lookup(pin, b"k" * 32)
+    assert pin_lookup(pin, b"k" * 32) != pin_lookup(pin, b"j" * 32)
+    assert pin not in pin_lookup(pin, b"k" * 32)
+    with pytest.raises(ValueError):
+        pin_lookup(pin, b"")

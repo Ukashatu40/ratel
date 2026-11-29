@@ -58,9 +58,7 @@ button:disabled{opacity:.6;cursor:wait}
 <label for="phone">Ratel number to recharge</label>
 <input id="phone" type="tel" inputmode="numeric" autocomplete="off" placeholder="0800 000 0000">
 <h2>Recharge card</h2>
-<label for="card">Card number (20 digits)</label>
-<input id="card" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="pin">PIN (14 digits, under the scratch panel)</label>
+<label for="pin">PIN (16 digits on the card)</label>
 <input id="pin" type="password" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label class="chk"><input id="show" type="checkbox"> Show the PIN</label>
 <button id="go" type="submit">Recharge</button>
@@ -92,7 +90,7 @@ button:disabled{opacity:.6;cursor:wait}
   var MSG = {
     phone: "Enter a Ratel number, for example 0800 000 0000.",
     card: "The card number has 20 digits. Check it and try again.",
-    pin: "The PIN has 14 digits. Check it and try again.",
+    pin: "The PIN on the card has 16 digits. Check it and try again.",
     amount: "Enter the amount in naira, for example 1000.",
     refused: "This card cannot be used. Check the numbers and try again.",
     refusedPay: "This payment cannot be started. Check the number and the amount.",
@@ -118,6 +116,8 @@ button:disabled{opacity:.6;cursor:wait}
   }
   function cardNumber(typed) { var d = digits(typed); return /^\d{20}$/.test(d) ? d : null; }
   function pin(typed) { var d = digits(typed); return /^\d{14}$/.test(d) ? d : null; }
+  // ADR 0015: cards printed since 2026-11-29 have a 16 digit PIN, typed alone.
+  function singlePin(typed) { var d = digits(typed); return /^\d{16}$/.test(d) ? d : null; }
 
   // Naira typed by a person to whole kobo, in integers only. Up to two decimals.
   function nairaToKobo(typed) {
@@ -146,12 +146,23 @@ button:disabled{opacity:.6;cursor:wait}
   function forget(attempt) { attempt.sig = null; attempt.key = null; }
 
   function redeem(fields, post, attempt) {
-    var msisdn = toMsisdn(fields.phone), card = cardNumber(fields.card), secret = pin(fields.pin);
+    // The page asks for the PIN alone (ADR 0015). An older card is its 20 digit number and its 14
+    // digit PIN: typed together in the PIN box (34 digits), or with the card number given apart.
+    var msisdn = toMsisdn(fields.phone), typed = digits(fields.pin), card = null, secret = null;
     if (!msisdn) return Promise.resolve({ ok: false, message: MSG.phone, field: "phone" });
-    if (!card) return Promise.resolve({ ok: false, message: MSG.card, field: "card" });
+    if (digits(fields.card)) {
+      card = cardNumber(fields.card); secret = pin(fields.pin);
+      if (!card) return Promise.resolve({ ok: false, message: MSG.card, field: "card" });
+    } else if (/^\d{34}$/.test(typed)) {
+      card = typed.slice(0, 20); secret = typed.slice(20);
+    } else {
+      secret = singlePin(fields.pin);
+    }
     if (!secret) return Promise.resolve({ ok: false, message: MSG.pin, field: "pin" });
-    var key = keyFor(attempt, msisdn + "|" + card + "|" + secret);
-    return post(API + "/vouchers/redeem", { msisdn: msisdn, card_number: card, pin: secret }, key).then(function (r) {
+    var key = keyFor(attempt, msisdn + "|" + (card || "") + "|" + secret);
+    var body = { msisdn: msisdn, pin: secret };
+    if (card) body.card_number = card;
+    return post(API + "/vouchers/redeem", body, key).then(function (r) {
       var b = r.body;
       if (r.status === 200 && b && Number.isInteger(b.amount_kobo) && Number.isInteger(b.balance_kobo)) {
         forget(attempt);
@@ -199,7 +210,7 @@ button:disabled{opacity:.6;cursor:wait}
   }
 
   g.RatelPayLogic = {
-    toMsisdn: toMsisdn, cardNumber: cardNumber, pin: pin, nairaToKobo: nairaToKobo,
+    toMsisdn: toMsisdn, cardNumber: cardNumber, pin: pin, singlePin: singlePin, nairaToKobo: nairaToKobo,
     formatNaira: formatNaira, redeem: redeem, startPayment: startPayment, checkPayment: checkPayment, MSG: MSG
   };
 
@@ -226,7 +237,7 @@ button:disabled{opacity:.6;cursor:wait}
 
     function say(text, kind) { out.textContent = text; out.className = kind || ""; }
     function hold(on) { busy = on; $("go").disabled = on; $("paygo").disabled = on; }
-    function fields() { return { phone: $("phone").value, card: $("card").value, pin: $("pin").value, amount: $("amount").value }; }
+    function fields() { return { phone: $("phone").value, pin: $("pin").value, amount: $("amount").value }; }
     function remember(id) { try { if (id) sessionStorage.setItem(STORE, id); else sessionStorage.removeItem(STORE); } catch (e) { /* no storage: the page still works */ } }
     function recall() { try { return sessionStorage.getItem(STORE); } catch (e) { return null; } }
 
@@ -238,7 +249,7 @@ button:disabled{opacity:.6;cursor:wait}
       hold(true); say("Checking your card...", "");
       redeem(fields(), function (p, b, k) { return send("POST", p, b, k); }, redeemAttempt).then(function (r) {
         hold(false); say(r.message, r.ok ? "ok" : "bad");
-        if (r.clear) { $("card").value = ""; $("pin").value = ""; }
+        if (r.clear) $("pin").value = "";
         if (r.field) $(r.field).focus();
       });
     });

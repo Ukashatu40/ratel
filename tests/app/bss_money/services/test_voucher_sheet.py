@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.bss_money.domain.vouchers import new_card_number, new_pin
+from app.bss_money.domain.vouchers import new_card_number, new_single_pin
 from app.bss_money.services.voucher_sheet import (
     CARDS_PER_PAGE,
     SheetBatch,
@@ -23,7 +23,7 @@ BATCH = SheetBatch("V-00042", 50_000, 30, datetime(2026, 11, 27, 13, 5, tzinfo=U
 
 
 def _cards(n: int) -> list[SheetCard]:
-    return [SheetCard(i, new_card_number(), new_pin()) for i in range(1, n + 1)]
+    return [SheetCard(i, new_card_number(), new_single_pin()) for i in range(1, n + 1)]
 
 
 def test_the_file_is_a_pdf_whose_cross_reference_table_is_right() -> None:
@@ -46,12 +46,13 @@ def test_24_cards_a_page_and_every_card_printed_once_in_order() -> None:
     assert "V-00042   No. 0030" in text
 
 
-def test_the_logo_is_embedded_once_and_the_text_says_how_to_load_a_card() -> None:
+def test_the_logo_is_embedded_once_and_the_text_says_how_to_load_a_card_by_sms_only() -> None:
     pdf = render(BATCH, _cards(2))
     assert pdf.count(b"/Subtype /Image") == 1
     text = sheet_text(pdf)
-    assert "Text CARD, the card no. and PIN to 555" in text
-    assert "or dial *123*card no.*PIN#" in text
+    assert "To load, text CARD and the PIN to 555" in text
+    assert "*123" not in text and "dial" not in text  # SMS only (ADR 0015)
+    assert "SERIAL" in text
 
 
 def test_helpers() -> None:

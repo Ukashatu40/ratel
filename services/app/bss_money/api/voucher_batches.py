@@ -187,10 +187,20 @@ def post_print(
     """Make the cards and their PINs, and return the printable sheet. Once per batch, ever."""
     try:
         pdf = voucher_batches.print_batch(
-            _scope(request), batch_id=batch_id, actor=staff.email, now=now_utc(request)
+            _scope(request),
+            batch_id=batch_id,
+            actor=staff.email,
+            now=now_utc(request),
+            pin_key=request.app.state.settings.voucher_pin_key_value,
         )
     except voucher_batches.BatchNotFound:
         raise _NOT_FOUND from None
+    except voucher_batches.PinKeyMissing:
+        raise ApiError(
+            503,
+            "service_unavailable",
+            "Cards cannot be printed yet: VOUCHER_PIN_KEY is not set on bss-app.",
+        ) from None
     except BatchStepRefused as exc:
         raise _refused(exc) from None
     return Response(

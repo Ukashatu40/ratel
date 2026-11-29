@@ -37,6 +37,16 @@ def verify_pin(pin: str, stored: str) -> bool:
     return hmac.compare_digest(_derive(pin, salt, n, r, p), expected)
 
 
+def pin_lookup(pin: str, key: bytes) -> str:
+    """The searchable stand-in for a PIN typed alone (ADR 0015): HMAC-SHA256 under a key kept
+    outside the database (VOUCHER_PIN_KEY). Without the key it says nothing about the PIN; with
+    the key and the table, unused PINs could be searched for, so the key is a secret like the
+    others. The slow hash above is still checked after the lookup finds the card."""
+    if not key:
+        raise ValueError("the PIN lookup key is empty")
+    return hmac.new(key, pin.encode("ascii"), hashlib.sha256).hexdigest()
+
+
 @cache
 def decoy_hash() -> str:
     """A hash of a PIN nobody has, for spending the same time when the card does not exist."""

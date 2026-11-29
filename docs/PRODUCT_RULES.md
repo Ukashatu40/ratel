@@ -98,9 +98,9 @@ says only that usage intervals align to UTC.
 
 ## Vouchers
 
-- A card has a 20 digit number and a 13 digit PIN plus one Luhn check digit. The PIN is stored hashed, never in plain text.
+- A card has a 16 digit PIN (15 digits plus a Luhn check digit) that the customer types alone, and a 20 digit number printed as its serial (ADR 0015). Cards printed before 2026-11-29 have a 14 digit PIN used with the card number. The PIN is stored hashed, never in plain text.
 - States: `requested`, `approved`, `sent_to_printer`, `in_stock`, `on_sale`, `used`, `expired`, and `locked` for lost or stolen cards.
-- At most 5 failed redemption attempts per card number per hour.
+- At most 5 failed redemption attempts per hour: per phone number for a PIN typed alone, per card number for an older card. A PIN with a wrong check digit is refused and not counted.
 - A voucher redeemed twice credits exactly once.
 
 ## Payments
