@@ -2,11 +2,13 @@
 
 Pure: no database, no clock, no logging. The rules (Build Plan, RatelBSS: money; PRODUCT_RULES.md,
 Vouchers):
-- A card has a 20 digit number and a PIN of 13 digits plus one Luhn check digit (14 digits as
-  printed and as typed). The PIN is never stored: see `domain/pins.py`.
+- A card has a 20 digit number (its serial, for staff) and a PIN. Cards printed from RatelDesk
+  since 2026-11-29 (ADR 0015) have a 16 digit PIN (15 digits and a Luhn check digit), and the
+  customer types the PIN alone. Older cards have a 14 digit PIN (13 and a check digit), typed with
+  the card number. The PIN is never stored: see `domain/pins.py`.
 - States: requested, approved, sent_to_printer, in_stock, on_sale, used, expired, and locked for a
   lost or stolen card. A card can be redeemed only while it is `on_sale`.
-- At most 5 failed redemption attempts per card number per hour.
+- At most 5 failed redemption attempts per card number per hour, and (PIN alone) per phone number.
 
 Decided 2026-11-27 (domain/voucher_batches.py): face values come from a list in the catalogue,
 cards do not expire, and admins move batches step by step in RatelDesk.
@@ -22,6 +24,10 @@ from enum import StrEnum
 CARD_NUMBER_LENGTH = 20
 PIN_BODY_LENGTH = 13
 PIN_LENGTH = PIN_BODY_LENGTH + 1  # the body and its Luhn check digit
+# ADR 0015: the PIN a customer types alone, without the card number. 10^15 choices: with a million
+# cards out, a random guess finds one about once in a billion tries, and five per hour per phone.
+SINGLE_PIN_BODY_LENGTH = 15
+SINGLE_PIN_LENGTH = SINGLE_PIN_BODY_LENGTH + 1
 MAX_FAILED_ATTEMPTS = 5
 ATTEMPT_WINDOW_SECONDS = 3600
 
@@ -98,6 +104,16 @@ def is_msisdn(value: str) -> bool:
 def is_pin(value: str) -> bool:
     """Well formed: 14 digits with a right check digit. Says nothing about being the right PIN."""
     return len(value) == PIN_LENGTH and is_luhn_valid(value)
+
+
+def is_single_pin(value: str) -> bool:
+    """A PIN typed alone (ADR 0015): 16 digits with a right check digit."""
+    return len(value) == SINGLE_PIN_LENGTH and is_luhn_valid(value)
+
+
+def new_single_pin() -> str:
+    body = "".join(secrets.choice("0123456789") for _ in range(SINGLE_PIN_BODY_LENGTH))
+    return body + luhn_check_digit(body)
 
 
 def new_card_number() -> str:

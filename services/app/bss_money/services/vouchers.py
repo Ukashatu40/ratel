@@ -16,6 +16,11 @@ the PIN is right, the answer is success again (`replayed`) and nothing more is c
 after a lost reply does not turn a paid top-up into an error. Only someone holding both the number
 and the PIN can see it, and only about their own line.
 
+A PIN typed alone (ADR 0015, cards printed from RatelDesk since 2026-11-29): the card is found by
+the PIN's lookup value (HMAC under VOUCHER_PIN_KEY) and the slow hash is still checked. With no
+card number to count against, the limit of five failures per hour is per phone number. The answers
+are the same as above.
+
 Nothing here logs a card number or a PIN.
 """
 
@@ -23,12 +28,13 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.bss_money.domain.entries import new_posting
-from app.bss_money.domain.pins import decoy_hash, hash_pin, verify_pin
+from app.bss_money.domain.pins import decoy_hash, hash_pin, pin_lookup, verify_pin
 from app.bss_money.domain.vouchers import (
     ATTEMPT_WINDOW_SECONDS,
     MAX_FAILED_ATTEMPTS,
@@ -37,6 +43,7 @@ from app.bss_money.domain.vouchers import (
     is_card_number,
     is_msisdn,
     is_pin,
+    is_single_pin,
     new_card_number,
     new_pin,
 )
@@ -44,6 +51,7 @@ from app.bss_money.repositories.ports import (
     LedgerRepository,
     NewVoucher,
     RedemptionScope,
+    StoredVoucher,
     VoucherNotRedeemable,
     VoucherRepository,
 )
@@ -105,6 +113,63 @@ def redeem_voucher(
         log_event(log, logging.WARNING, "voucher.locked_out", line_id=line_id)
         return RedeemResult(RedeemStatus.TOO_MANY_ATTEMPTS)
 
+    return _redeem_found(
+        vouchers,
+        ledger,
+        card=card,
+        line_id=line_id,
+        pin=pin,
+        now=now,
+        record_failure=lambda: vouchers.record_failed_attempt(card_number, now),
+    )
+
+
+def redeem_single_pin(
+    vouchers: VoucherRepository,
+    ledger: LedgerRepository,
+    *,
+    line_id: int | None,
+    msisdn: str,
+    pin: str,
+    pin_key: bytes,
+    now: datetime,
+) -> RedeemResult:
+    """Credit the card whose PIN this is (typed alone, ADR 0015) to the line's wallet, once.
+
+    The limit is five failures per hour per phone number. Same answers as `redeem_voucher`.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware (UTC)")
+    if not is_msisdn(msisdn) or not is_single_pin(pin):
+        return RedeemResult(RedeemStatus.MALFORMED)
+    vouchers.lock_msisdn(msisdn)  # one attempt at a time per phone number from here on
+    since = now - timedelta(seconds=ATTEMPT_WINDOW_SECONDS)
+    if vouchers.pin_failures_since(msisdn, since) >= MAX_FAILED_ATTEMPTS:
+        log_event(log, logging.WARNING, "voucher.pin_locked_out", line_id=line_id)
+        return RedeemResult(RedeemStatus.TOO_MANY_ATTEMPTS)
+    card = vouchers.lock_card_by_lookup(pin_lookup(pin, pin_key))
+    return _redeem_found(
+        vouchers,
+        ledger,
+        card=card,
+        line_id=line_id,
+        pin=pin,
+        now=now,
+        record_failure=lambda: vouchers.record_pin_failure(msisdn, now),
+    )
+
+
+def _redeem_found(
+    vouchers: VoucherRepository,
+    ledger: LedgerRepository,
+    *,
+    card: StoredVoucher | None,
+    line_id: int | None,
+    pin: str,
+    now: datetime,
+    record_failure: Callable[[], None],
+) -> RedeemResult:
+    """Everything after the card (or no card) is found, under its lock: check, then credit."""
     # The same slow hash whether or not the card exists, so the time taken says nothing.
     pin_ok = verify_pin(pin, decoy_hash() if card is None else card.pin_hash)
     refusal: Refusal | None = None
@@ -123,7 +188,7 @@ def redeem_voucher(
     elif card.expires_at is not None and card.expires_at <= now:
         refusal = Refusal.EXPIRED
     if refusal is not None or card is None or line_id is None:
-        vouchers.record_failed_attempt(card_number, now)
+        record_failure()
         log_event(
             log,
             logging.WARNING,
@@ -136,7 +201,7 @@ def redeem_voucher(
     try:
         vouchers.mark_used(card.voucher_id, line_id, now)
     except VoucherNotRedeemable:  # cannot happen under the lock; if it does, nothing is credited
-        vouchers.record_failed_attempt(card_number, now)
+        record_failure()
         return RedeemResult(RedeemStatus.REFUSED)
     posting = new_posting(line_id, card.face_value_kobo, "top_up", f"voucher-{card.voucher_id}")
     _, balance = ledger.append(posting)
@@ -230,5 +295,26 @@ def redeem_for_number(
             line_id=repositories.lines.line_id_for_msisdn(msisdn),
             card_number=card_number,
             pin=pin,
+            now=now,
+        )
+
+
+def redeem_single_pin_for_number(
+    scope: RedemptionScope, *, msisdn: str, pin: str, pin_key: bytes, now: datetime
+) -> RedeemResult:
+    """`redeem_single_pin` for the line with this phone number, in one transaction (ADR 0015).
+
+    Committed when this returns, refusals included, as `redeem_for_number`.
+    """
+    if not is_msisdn(msisdn) or not is_single_pin(pin):
+        return RedeemResult(RedeemStatus.MALFORMED)
+    with scope() as repositories:
+        return redeem_single_pin(
+            repositories.vouchers,
+            repositories.ledger,
+            line_id=repositories.lines.line_id_for_msisdn(msisdn),
+            msisdn=msisdn,
+            pin=pin,
+            pin_key=pin_key,
             now=now,
         )

@@ -11,7 +11,13 @@ from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
 from app.bss_money.models.prepaid import CallReservation, SmsCharge
 from app.bss_money.models.rating import UsageRating
-from app.bss_money.models.vouchers import Voucher, VoucherAttempt, VoucherBatch, VoucherEvent
+from app.bss_money.models.vouchers import (
+    Voucher,
+    VoucherAttempt,
+    VoucherBatch,
+    VoucherEvent,
+    VoucherPinAttempt,
+)
 
 __all__ = [
     "AllowanceBucket",
@@ -27,5 +33,6 @@ __all__ = [
     "VoucherAttempt",
     "VoucherBatch",
     "VoucherEvent",
+    "VoucherPinAttempt",
     "Wallet",
 ]

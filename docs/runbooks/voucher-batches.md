@@ -1,15 +1,30 @@
 # Runbook: voucher batches in RatelDesk
 
-- **Last verified:** 2026-11-27 by the tests only (first real batch still to be printed on bss-app)
+- **Last verified:** 2026-11-29 by the tests only (first 16 digit PIN batch still to be printed on bss-app)
 - **Owner:** RatelBSS money
 - **Runs on:** bss-app, inside ratel-app (`/v1/voucher-batches`, `/v1/vouchers/...`), RatelDesk Stock & Vouchers, Vouchers tab
 
 ## Service and purpose
 
 Admins make prepaid airtime cards in RatelDesk: request a batch, approve it, print its sheet (a
-branded A4 PDF, 24 cards a page), mark it in stock, put it on sale. Customers recharge a card with
-`CARD <card number> <PIN>` to 555, `*123*<card number>*<PIN>#`, or the RatelPay page. Decided by the
-project lead on 2026-11-27.
+branded A4 PDF, 24 cards a page), mark it in stock, put it on sale. Customers recharge a card by texting
+`CARD <PIN>` to 555 (the 16 digit PIN alone, spaces allowed) or on the RatelPay page. The 20 digit
+card number is printed small as the card's **serial**, for stock and customer care; nobody types it.
+Decided by the project lead on 2026-11-27, PIN alone on 2026-11-29 ([ADR 0015](../adr/0015-recharge-cards-have-one-16-digit-pin.md)).
+Cards printed before then (14 digit PIN) still work with `CARD <card number> <PIN>`.
+
+## Before the first print: VOUCHER_PIN_KEY
+
+Printing answers 503 until `/etc/ratel-app/ratel-app.env` has `VOUCHER_PIN_KEY` (on bss-app, as root,
+never printed to the screen):
+
+```bash
+sudo sh -c 'grep -q "^VOUCHER_PIN_KEY=[0-9a-f]\{64\}$" /etc/ratel-app/ratel-app.env || { sed -i "/^VOUCHER_PIN_KEY=/d" /etc/ratel-app/ratel-app.env; echo "VOUCHER_PIN_KEY=$(openssl rand -hex 32)" >> /etc/ratel-app/ratel-app.env; }' && sudo systemctl restart ratel-app
+```
+
+It is made once and **never changed**: cards are found by an HMAC of the PIN with this key, so a new
+key makes every unused card unusable. It is backed up with `/etc/ratel-app`. If it is ever lost, lock
+every batch with unused cards and print new ones.
 
 ## The steps
 
@@ -28,8 +43,8 @@ expire.
 
 ## The printed sheet
 
-- The PDF is the **only** place the PINs exist. The database keeps a scrypt hash of each PIN, so the
-  sheet can never be printed again: a second print answers "printed already".
+- The PDF is the **only** place the PINs exist. The database keeps a scrypt hash of each PIN and an HMAC
+  of it with `VOUCHER_PIN_KEY` (to find the card), so the sheet can never be printed again: a second print answers "printed already".
 - Download it on a trusted computer, print it, then delete the file and empty the bin. Keep the paper
   locked away until the cards are cut and handed out.
 - If the download failed or the file or paper is lost: **lock the batch** and request a new one. The
@@ -57,7 +72,9 @@ between the smallest top-up and the card maximum. They start as N100, N200, N500
 | ------- | ------------ | ---------- |
 | "Print sheet" answers that the batch was printed already | Someone printed it, or a download failed after the cards were made | Find the sheet. If it is lost, lock the batch and request a new one |
 | Printing takes long or times out | A big batch on a busy server (nginx waits 30 s) | Use smaller batches. Nothing is kept if the request fails: the batch is still `approved` |
-| A customer says a card is not accepted | The batch is not on sale yet, the card is locked or used, or 5 wrong tries this hour | Look the card up in the Vouchers tab: state, failed attempts, who used it |
+| A customer says a card is not accepted | The batch is not on sale yet, the card is locked or used, or 5 wrong tries this hour from that phone number | Look the card up by its serial in the Vouchers tab: state, who used it. The customer can try again in an hour |
+| "That PIN does not look right" | A digit mistyped (the last digit checks the others) | Read the PIN again from the card. Not counted as a failed try |
+| Printing answers 503 "VOUCHER_PIN_KEY is not set" | The key is missing or too short | See *Before the first print* above |
 | The face value is not in the list | It is not in the voucher face values | An admin adds it in Plans & Bundles first |
 
 Cards made with `voucher_cli` on bss-app still work and are redeemed the same way, but they do not

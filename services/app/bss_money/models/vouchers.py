@@ -47,6 +47,9 @@ class Voucher(Base, TimestampMixin):
     voucher_id: Mapped[int] = mapped_column(BIGINT_PK, primary_key=True, autoincrement=True)
     card_number: Mapped[str] = mapped_column(String(20), unique=True)
     pin_hash: Mapped[str] = mapped_column(String(200))
+    # ADR 0015: HMAC of a PIN typed alone (domain/pins.py pin_lookup), to find the card from the
+    # PIN. Null for cards whose PIN is typed with the card number.
+    pin_lookup: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     face_value_kobo: Mapped[int] = mapped_column(BigInteger)
     state: Mapped[str] = mapped_column(String(20))
     batch: Mapped[str] = mapped_column(String(40))
@@ -70,6 +73,23 @@ class VoucherAttempt(Base, TimestampMixin):
     attempt_id: Mapped[int] = mapped_column(BIGINT_PK, primary_key=True, autoincrement=True)
     # As typed, a well formed 20 digit number: it may belong to no card. Never the PIN.
     card_number: Mapped[str] = mapped_column(String(20))
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VoucherPinAttempt(Base, TimestampMixin):
+    """A failed attempt with a PIN typed alone (ADR 0015), for the phone number it came from.
+
+    With no card number to count against, the limit of five per hour is per phone number."""
+
+    __tablename__ = "voucher_pin_attempt"
+    __table_args__ = (
+        CheckConstraint("length(msisdn) BETWEEN 10 AND 15", name="msisdn_length"),
+        Index("ix_voucher_pin_attempt_msisdn_attempted_at", "msisdn", "attempted_at"),
+    )
+
+    attempt_id: Mapped[int] = mapped_column(BIGINT_PK, primary_key=True, autoincrement=True)
+    # The phone number that tried, as stored (digits only). Never the PIN.
+    msisdn: Mapped[str] = mapped_column(String(15))
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

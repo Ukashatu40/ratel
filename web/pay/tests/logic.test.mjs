@@ -86,6 +86,22 @@ test("a redemption sends the stored phone form, the card and the PIN, with a key
   assert.match(sent[0].key, /^[0-9a-f]{32}$/);
 });
 
+test("a 16 digit PIN is sent alone, and 34 digits are an older card's number and PIN", async () => {
+  const single = network({ status: 200, body: { amount_kobo: 50000, balance_kobo: 125000, replayed: false } });
+  const r = await L.redeem({ phone: PHONE, pin: "1234 5678 9012 3456", amount: "" }, single.post, fresh());
+  assert.equal(r.ok, true);
+  assert.deepEqual(plain(single.sent[0].body), { msisdn: "2348000000000", pin: "1234567890123456" });
+
+  const older = network({ status: 200, body: { amount_kobo: 50000, balance_kobo: 125000, replayed: false } });
+  await L.redeem({ phone: PHONE, pin: CARD + PIN, amount: "" }, older.post, fresh());
+  assert.deepEqual(plain(older.sent[0].body), { msisdn: "2348000000000", card_number: CARD, pin: PIN });
+
+  const { post, sent } = network({ status: 200, body: {} });
+  const bad = await L.redeem({ phone: PHONE, pin: "12345678901234567", amount: "" }, post, fresh());
+  assert.equal(bad.field, "pin");
+  assert.equal(sent.length, 0);
+});
+
 test("a card this line used already is never shown as added again", async () => {
   const { post } = network({ status: 200, body: { amount_kobo: 50000, balance_kobo: 125000, replayed: true } });
   const r = await L.redeem(fields, post, fresh());

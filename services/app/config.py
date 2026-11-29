@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     # The key the reverse proxy adds to the public voucher redemption route, which RatelPay's page
     # calls without one (a browser cannot keep a secret). Same rules as meter_api_key.
     pay_api_key: SecretStr | None = None
+    # ADR 0015: the key for finding a card from its PIN alone (domain/pins.py pin_lookup). Made
+    # once with `openssl rand -hex 32` and never changed: changing it makes every printed card that
+    # is not used yet unredeemable by PIN alone. Kept like the other keys, outside the database and
+    # its backups. Unset: RatelDesk cannot print cards, and a PIN alone is not accepted.
+    voucher_pin_key: SecretStr | None = None
     # Paystack, the first payment gateway (decision 6; OPay after the demo). Payments stay switched
     # off, and their routes answer 503, until the key, the page to return to and the email domain
     # are all set. The key is a secret: only ever in the env file, never in Git or a log.
@@ -89,6 +94,14 @@ class Settings(BaseSettings):
             if host in ("core-cp", "core-up", "voice") and key not in ("", "CHANGE_ME"):
                 keys[host] = key
         return keys
+
+    @property
+    def voucher_pin_key_value(self) -> bytes | None:
+        """The PIN lookup key, or None while unset or a placeholder (under 32 characters)."""
+        if self.voucher_pin_key is None:
+            return None
+        value = self.voucher_pin_key.get_secret_value().strip()
+        return value.encode() if len(value) >= 32 and value != "CHANGE_ME" else None
 
     @property
     def pay_api_key_value(self) -> str | None:

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bss_lines.api.deps import CSRF_HEADER
@@ -18,10 +19,17 @@ from app.main import create_app
 PASSWORD = "a fine long test password"  # synthetic: belongs to no real account
 
 
+# A synthetic key for finding cards by their PIN alone (ADR 0015), never a real one.
+# Low entropy on purpose, so it can never be mistaken for a real key (the secret scan agrees).
+TEST_VOUCHER_PIN_KEY = "x" * 40
+
+
 def make_app(
     factory: sessionmaker[Session], clock: Callable[[], datetime] | None = None
 ) -> FastAPI:
-    app = create_app(Settings(staff_cookie_secure=False))
+    app = create_app(
+        Settings(staff_cookie_secure=False, voucher_pin_key=SecretStr(TEST_VOUCHER_PIN_KEY))
+    )
     app.state.session_factory = factory
     if clock is not None:
         app.state.clock = clock

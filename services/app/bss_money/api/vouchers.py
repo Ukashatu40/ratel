@@ -21,9 +21,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.bss_money.api.dependencies import require_pay_key
-from app.bss_money.domain.vouchers import is_pin
+from app.bss_money.domain.vouchers import is_pin, is_single_pin
 from app.bss_money.repositories.ports import RedemptionScope
-from app.bss_money.services.vouchers import RedeemStatus, redeem_for_number
+from app.bss_money.services.vouchers import (
+    RedeemStatus,
+    redeem_for_number,
+    redeem_single_pin_for_number,
+)
 from common.errors import error_body
 
 router = APIRouter(prefix="/v1/pay", dependencies=[Depends(require_pay_key)])
@@ -33,11 +37,14 @@ _RETRY_AFTER_SECONDS = "3600"  # the window the limit is counted over
 
 
 class RedeemRequest(BaseModel):
+    """A PIN typed alone (16 digits, cards printed since 2026-11-29, ADR 0015), or a card number
+    and its 14 digit PIN (older cards)."""
+
     model_config = ConfigDict(extra="forbid")
 
     msisdn: str = Field(pattern=r"^[0-9]{10,15}$")
-    card_number: str = Field(pattern=r"^[0-9]{20}$")
-    pin: str = Field(pattern=r"^[0-9]{14}$", repr=False)
+    card_number: str | None = Field(default=None, pattern=r"^[0-9]{20}$")
+    pin: str = Field(pattern=r"^([0-9]{14}|[0-9]{16})$", repr=False)
 
 
 class RedeemResponse(BaseModel):
@@ -59,15 +66,27 @@ def _json(
 @router.post("/vouchers/redeem", response_model=RedeemResponse)
 def post_redeem(payload: RedeemRequest, request: Request) -> JSONResponse:
     scope: RedemptionScope = request.app.state.redemption_scope
-    if not is_pin(payload.pin):  # the check digit: a typo, told apart and not counted
-        return _json(422, error_body("validation_error", "Invalid request. Fields: body.pin"))
-    result = redeem_for_number(
-        scope,
-        msisdn=payload.msisdn,
-        card_number=payload.card_number,
-        pin=payload.pin,
-        now=datetime.now(UTC),
-    )
+    if payload.card_number is None:  # a PIN typed alone (ADR 0015)
+        if not is_single_pin(payload.pin):  # wrong length or check digit: a typo, not counted
+            return _json(422, error_body("validation_error", "Invalid request. Fields: body.pin"))
+        key = request.app.state.settings.voucher_pin_key_value
+        if key is None:
+            return _json(
+                503, error_body("service_unavailable", "Recharge by PIN is not available yet.")
+            )
+        result = redeem_single_pin_for_number(
+            scope, msisdn=payload.msisdn, pin=payload.pin, pin_key=key, now=datetime.now(UTC)
+        )
+    else:
+        if not is_pin(payload.pin):  # the check digit: a typo, told apart and not counted
+            return _json(422, error_body("validation_error", "Invalid request. Fields: body.pin"))
+        result = redeem_for_number(
+            scope,
+            msisdn=payload.msisdn,
+            card_number=payload.card_number,
+            pin=payload.pin,
+            now=datetime.now(UTC),
+        )
     if result.status is RedeemStatus.REDEEMED:
         body = RedeemResponse(
             amount_kobo=result.amount_kobo,

@@ -70,8 +70,10 @@ def test_the_page_is_in_english_zoomable_and_labelled() -> None:
     text = _text()
     assert '<html lang="en">' in text
     assert "user-scalable" not in text and "maximum-scale" not in text
-    for field in ("phone", "card", "pin", "amount"):
+    for field in ("phone", "pin", "amount"):
         assert f'<label for="{field}"' in text or f'for="{field}"' in text, field
+    # ADR 0015: the card number box is gone; the customer types the 16 digit PIN alone.
+    assert 'id="card"' not in text
 
 
 def test_the_logic_tests_pass() -> None:

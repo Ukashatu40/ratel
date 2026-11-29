@@ -25,6 +25,7 @@ BOUNDARY = "ratelboundary"
 
 
 class FakePay(BaseHTTPRequestHandler):
+    redeems: ClassVar[list] = []  # the bodies of the redeem calls
     calls: ClassVar[list] = []
 
     def log_message(self, *a):
@@ -119,8 +120,11 @@ class FakePay(BaseHTTPRequestHandler):
                 )
             return self._send(200, {"send": True, "reason": "charged", "charged_kobo": 200})
         if self.path == "/v1/pay/vouchers/redeem":
+            FakePay.redeems.append(body)
             if body["pin"] == "11111111111111":
                 return self._send(400, {})
+            if body["pin"] == "9999999999999999":  # a PIN alone whose check digit is wrong
+                return self._send(422, {})
             used = body["pin"] == "33333333333333"  # a card this number redeemed before
             return self._send(200, {"amount_kobo": 50000, "balance_kobo": 173450, "replayed": used})
         self._send(404, {})
@@ -493,7 +497,11 @@ def sms_tests():
             lambda a: a.startswith("Recharge of N500.00 successful"),
         ),
         ("*12345678901234567890*11111111111111#", lambda a: a == "This card cannot be used."),
-        ("card 123", lambda a: a.startswith("Send CARD")),
+        # ADR 0015: the 16 digit PIN alone, with or without the word CARD, spaces or not
+        ("CARD 1234 5678 9012 3452", lambda a: a.startswith("Recharge of N500.00 successful")),
+        ("1234567890123452", lambda a: a.startswith("Recharge of N500.00 successful")),
+        ("card 9999 9999 9999 9999", lambda a: a.startswith("That PIN does not look right")),
+        ("card 123", lambda a: a.startswith("Send CARD and the 16-digit PIN")),
         ("hello there & more = 100%", lambda a: a.startswith("Sorry, that is not a 555 command.")),
     ]
     try:
@@ -509,6 +517,10 @@ def sms_tests():
             )
             print(f"   {'ok ' if ok else 'FAIL'} {text!r} -> {sent and sent.get('text')!r}")
             failures += not ok
+        alone = [r for r in FakePay.redeems if r.get("pin") == "1234567890123452"]
+        ok = len(alone) == 2 and all("card_number" not in r for r in alone)
+        print(f"   {'ok ' if ok else 'FAIL'} a PIN alone is sent without a card number")
+        failures += not ok
         for path, want in [
             ("/sms?from=999&hex=6869", 400),
             ("/sms?from=" + me + "&hex=zz", 400),

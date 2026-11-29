@@ -25,9 +25,14 @@ from app.bss_money.repositories.sql import (
     SqlLineLookup,
     SqlVoucherRepository,
 )
-from app.bss_money.services.vouchers import RedeemStatus, redeem_for_number
+from app.bss_money.services.vouchers import RedeemStatus, redeem_single_pin_for_number
 from app.db import Base
-from tests.app.bss_lines.desk_helpers import add_staff, make_app, signed_in
+from tests.app.bss_lines.desk_helpers import (
+    TEST_VOUCHER_PIN_KEY,
+    add_staff,
+    make_app,
+    signed_in,
+)
 from tests.app.bss_money.rating_data import seed_line
 from tests.app.bss_money.sqlite_database import sqlite_engine
 
@@ -78,10 +83,10 @@ def sheet_text(pdf: bytes) -> str:
 
 
 def sheet_cards(pdf: bytes) -> list[tuple[str, str]]:
-    """(card number, PIN) pairs as printed, in order."""
+    """(card number, PIN) pairs as printed, in order: the 16 digit PIN, then the serial."""
     text = sheet_text(pdf)
-    pins = re.findall(r"\((\d{4} \d{4} \d{4} \d{2})\) Tj", text)
-    numbers = re.findall(r"\((\d{4} \d{4} \d{4} \d{4} \d{4})\) Tj", text)
+    pins = re.findall(r"\((\d{4} \d{4} \d{4} \d{4})\) Tj", text)
+    numbers = re.findall(r"\(SERIAL  (\d{4} \d{4} \d{4} \d{4} \d{4})\) Tj", text)
     return [(n.replace(" ", ""), p.replace(" ", "")) for n, p in zip(numbers, pins, strict=True)]
 
 
@@ -137,8 +142,11 @@ def test_a_batch_goes_from_request_to_sale_and_a_printed_pin_recharges_a_line(
                 lines=SqlLineLookup(session),
             )
 
-    number, pin = cards[0]
-    result = redeem_for_number(scope, msisdn="2348000000001", card_number=number, pin=pin, now=NOW)
+    _, pin = cards[0]
+    assert len(pin) == 16  # typed alone (ADR 0015); the card number is not needed
+    result = redeem_single_pin_for_number(
+        scope, msisdn="2348000000001", pin=pin, pin_key=TEST_VOUCHER_PIN_KEY.encode(), now=NOW
+    )
     assert (result.status, result.amount_kobo) == (RedeemStatus.REDEEMED, 50_000)
 
 

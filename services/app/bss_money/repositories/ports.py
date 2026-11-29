@@ -121,6 +121,7 @@ class NewVoucher:
     face_value_kobo: int
     batch: str
     expires_at: datetime | None
+    pin_lookup: str | None = None  # set for a PIN typed alone (ADR 0015)
 
 
 class VoucherNotRedeemable(Exception):
@@ -145,6 +146,18 @@ class VoucherRepository(Protocol):
     def failed_attempts_since(self, card_number: str, since: datetime) -> int: ...
 
     def record_failed_attempt(self, card_number: str, at: datetime) -> None: ...
+
+    # A PIN typed alone (ADR 0015): the limit is per phone number, and the card is found by the
+    # PIN's lookup value.
+    def lock_msisdn(self, msisdn: str) -> None:
+        """Serialise every PIN-alone attempt from this phone number until the transaction ends."""
+        ...
+
+    def lock_card_by_lookup(self, pin_lookup: str) -> StoredVoucher | None: ...
+
+    def pin_failures_since(self, msisdn: str, since: datetime) -> int: ...
+
+    def record_pin_failure(self, msisdn: str, at: datetime) -> None: ...
 
     def mark_used(self, voucher_id: int, line_id: int, at: datetime) -> None:
         """Move the card from `on_sale` to `used`. Raises `VoucherNotRedeemable` if it is not."""

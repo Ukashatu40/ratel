@@ -4,9 +4,10 @@ Written by hand (PDF 1.4: the standard Helvetica and Courier fonts, one embedded
 fills) so the app needs no PDF library and the PINs pass through no code we did not write. The
 naira sign is not in the standard fonts, so it is drawn: an N with two strokes across it.
 
-Each card shows, like other networks' printed e-PINs: the logo, the value, the PIN in groups of
-four, the card number (needed with the PIN to load it), how to load it, and the card's place in
-its batch. Cut along the dashed lines.
+Each card shows, like other networks' printed e-PINs: the logo, the value, the 16 digit PIN in
+groups of four (the customer texts it alone to 555, ADR 0015), the card's serial number in small
+print (for staff, not typed by the customer), how to load it, and the card's place in its batch.
+SMS only: there is no USSD instruction. Cut along the dashed lines.
 
 The bytes this returns hold live PINs. They are sent once, to the person who printed the batch,
 and never stored or logged.
@@ -264,8 +265,8 @@ def width(text: str, font: str, size: float, char_space: float = 0) -> float:
 @dataclass(frozen=True)
 class SheetCard:
     serial: int  # 1-based place in the batch
-    card_number: str  # 20 digits
-    pin: str  # 14 digits
+    card_number: str  # 20 digits: the serial, for staff
+    pin: str  # 16 digits, typed alone (ADR 0015)
 
 
 @dataclass(frozen=True)
@@ -389,15 +390,14 @@ def _card(
     page.text(
         right - width("AIRTIME", "HB", 5.5, 0.8), y + 21.0 * MM, "AIRTIME", "HB", 5.5, MUTED, 0.8
     )
-    # PIN, then the card number
+    # the PIN, which is all the customer types; then the serial, small, for staff
     page.text(left, y + 20.4 * MM, "PIN", "HB", 5.5, MUTED, 0.8)
-    page.text(left, y + 16.0 * MM, groups(card.pin), "CB", 12.5, NAVY)
-    page.text(left, y + 13.4 * MM, "CARD NO.", "HB", 5.5, MUTED, 0.8)
-    page.text(left, y + 10.5 * MM, groups(card.card_number), "C", 8.6, INK)
-    # how to load it
+    page.text(left, y + 15.6 * MM, groups(card.pin), "CB", 12.5, NAVY)
+    page.text(left, y + 11.4 * MM, f"SERIAL  {groups(card.card_number)}", "C", 5.6, MUTED)
+    # how to load it: by text message only (ADR 0015)
     page.line(left, y + 9.0 * MM, right, y + 9.0 * MM, LINE, 0.4)
-    page.text(left, y + 6.6 * MM, "Text CARD, the card no. and PIN to 555", "H", 5.8, INK)
-    page.text(left, y + 4.3 * MM, "or dial *123*card no.*PIN#", "H", 5.8, INK)
+    page.text(left, y + 6.6 * MM, "To load, text CARD and the PIN to 555", "HB", 6.0, INK)
+    page.text(left, y + 4.3 * MM, "Spaces between the digits are fine", "H", 5.6, MUTED)
     page.text(left, y + 1.9 * MM, f"{batch.name}   No. {card.serial:04d}", "H", 5.0, MUTED)
     site = "ratelplus.net.ng"
     page.text(right - width(site, "HB", 5.0), y + 1.9 * MM, site, "HB", 5.0, NAVY)

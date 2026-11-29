@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from app.bss_money.domain.pins import hash_pin
+from app.bss_money.domain.pins import hash_pin, pin_lookup
 from app.bss_money.domain.voucher_batches import (
     BatchState,
     BatchStepRefused,
@@ -28,7 +28,7 @@ from app.bss_money.domain.vouchers import (
     VoucherState,
     check_transition,
     new_card_number,
-    new_pin,
+    new_single_pin,
 )
 from app.bss_money.repositories.ports import (
     BatchView,
@@ -125,21 +125,36 @@ def advance_batch(
     return moved
 
 
-def print_batch(scope: VoucherAdminScope, *, batch_id: int, actor: str, now: datetime) -> bytes:
-    """Make the batch's cards and PINs and return the sheet (PDF). Once per batch."""
+class PinKeyMissing(Exception):
+    """VOUCHER_PIN_KEY is not set: a card whose PIN is typed alone cannot be made (ADR 0015)."""
+
+
+def print_batch(
+    scope: VoucherAdminScope, *, batch_id: int, actor: str, now: datetime, pin_key: bytes | None
+) -> bytes:
+    """Make the batch's cards and PINs and return the sheet (PDF). Once per batch.
+
+    The PINs are 16 digits, typed alone by the customer (ADR 0015); the card number is the serial,
+    for staff. Refused with PinKeyMissing, before anything is made, while VOUCHER_PIN_KEY is unset.
+    """
+    if not pin_key:
+        raise PinKeyMissing
     with scope() as repositories:
         batch = repositories.admin.batch(batch_id, lock=True)
         if batch is None:
             raise BatchNotFound
         check_print(BatchState(batch.state))
-        pins = [new_pin() for _ in range(batch.card_count)]
+        pins = [new_single_pin() for _ in range(batch.card_count)]
+        lookups = [pin_lookup(pin, pin_key) for pin in pins]
+        if len(set(lookups)) != len(lookups):  # 10^15 PINs: practically never; then print again
+            raise BatchStepRefused("two PINs came out the same: print again")
         numbers = [new_card_number() for _ in range(batch.card_count)]
         with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
             hashes = list(pool.map(hash_pin, pins))  # scrypt lets other threads run
         repositories.admin.add_cards(
             [
-                NewVoucher(number, pin_hash, batch.face_value_kobo, batch.name, None)
-                for number, pin_hash in zip(numbers, hashes, strict=True)
+                NewVoucher(number, pin_hash, batch.face_value_kobo, batch.name, None, lookup)
+                for number, pin_hash, lookup in zip(numbers, hashes, lookups, strict=True)
             ],
             VoucherState.SENT_TO_PRINTER,
         )

@@ -552,12 +552,12 @@ class PayApi:
             return f"Pay N{naira} at {url}"
         return "Airtime purchase is not available right now. Please try again later."
 
-    def recharge_text(self, msisdn: str | None, card: str, pin: str) -> str:
+    def recharge_text(self, msisdn: str | None, card: str | None, pin: str) -> str:
+        """`card` None: a 16 digit PIN typed alone (cards printed since 2026-11-29, ADR 0015)."""
         if not (self.ready and msisdn):
             return "Recharge is not available yet. Please try again later."
-        status, body = self._call(
-            "POST", "/v1/pay/vouchers/redeem", {"msisdn": msisdn, "card_number": card, "pin": pin}
-        )
+        request = {"msisdn": msisdn, "pin": pin} | ({} if card is None else {"card_number": card})
+        status, body = self._call("POST", "/v1/pay/vouchers/redeem", request)
         if status == 200 and body.get("replayed"):
             # This number used the card before: nothing was added now (bss-app's replayed).
             return (
@@ -571,8 +571,12 @@ class PayApi:
             )
         if status == 429:
             return "Too many attempts. Please try again later."
-        if status in (400, 422):
+        if status == 422:
+            return "That PIN does not look right. Check the digits on the card and send it again."
+        if status == 400:
             return "This card cannot be used."
+        if status == 503:
+            return "Recharge is not available yet. Please try again later."
         return "Recharge is not available right now. Please try again later."
 
 
@@ -583,7 +587,7 @@ class PayApi:
 SMS_SHORT = "555"
 SMS_HELP = (
     "Ratelplus 555\nBAL - your balance\nBUY 500 - buy N500 airtime\n"
-    "BUNDLES - list, BUNDLE 2 - buy\nCARD cardnumber pin - recharge card"
+    "BUNDLES - list, BUNDLE 2 - buy\nCARD and the PIN - load a recharge card"
 )
 MSISDN_RE = re.compile(r"^234[0-9]{10}$")
 
@@ -651,14 +655,18 @@ class SmsCommands:
             if not low <= naira <= high:
                 return f"The amount must be between N{low:,} and N{high:,}."
             return self.pay.payment_text(msisdn, naira)
-        if word in ("CARD", "RECHARGE", "LOAD") or re.fullmatch(r"\*?[0-9]{20}\*[0-9]{14}#?", t):
+        bare_pin = re.fullmatch(r"[0-9][0-9 ]{14,22}[0-9]", t) and len(re.sub(r"\D", "", t)) == 16
+        if (
+            word in ("CARD", "RECHARGE", "LOAD")
+            or bare_pin
+            or re.fullmatch(r"\*?[0-9]{20}\*[0-9]{14}#?", t)
+        ):
             digits = re.sub(r"[^0-9]", "", t)
-            if len(digits) != 34:
-                return (
-                    "Send CARD, the 20-digit card number and the 14-digit PIN, "
-                    "for example CARD 1234... 5678..."
-                )
-            return self.pay.recharge_text(msisdn, digits[:20], digits[20:])
+            if len(digits) == 16:  # the PIN alone (ADR 0015), with or without the word CARD
+                return self.pay.recharge_text(msisdn, None, digits)
+            if len(digits) == 34:  # an older card: its number and its 14 digit PIN
+                return self.pay.recharge_text(msisdn, digits[:20], digits[20:])
+            return "Send CARD and the 16-digit PIN on the card, for example CARD 1234 5678 ..."
         return "Sorry, that is not a 555 command.\n" + SMS_HELP
 
 
