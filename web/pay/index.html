@@ -155,6 +155,8 @@ button:disabled{opacity:.6;cursor:wait}
       var b = r.body;
       if (r.status === 200 && b && Number.isInteger(b.amount_kobo) && Number.isInteger(b.balance_kobo)) {
         forget(attempt);
+        // replayed: this line had used the card already (an earlier try whose answer was lost, or a second go).
+        if (b.replayed === true) return { ok: true, clear: true, message: "This card was already added to your line. Nothing more was added. Balance: " + formatNaira(b.balance_kobo) + "." };
         return { ok: true, clear: true, message: formatNaira(b.amount_kobo) + " added to your line. Balance: " + formatNaira(b.balance_kobo) + "." };
       }
       if (r.status === 400) { forget(attempt); return { ok: false, message: MSG.refused }; }

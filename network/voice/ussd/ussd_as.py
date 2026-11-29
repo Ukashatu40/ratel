@@ -558,6 +558,12 @@ class PayApi:
         status, body = self._call(
             "POST", "/v1/pay/vouchers/redeem", {"msisdn": msisdn, "card_number": card, "pin": pin}
         )
+        if status == 200 and body.get("replayed"):
+            # This number used the card before: nothing was added now (bss-app's replayed).
+            return (
+                "This card was already used on your number. Nothing more was added. "
+                f"Balance {self.naira(body['balance_kobo'])}"
+            )
         if status == 200:
             return (
                 f"Recharge of {self.naira(body['amount_kobo'])} successful. "

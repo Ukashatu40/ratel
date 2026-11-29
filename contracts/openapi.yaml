@@ -3704,7 +3704,7 @@ components:
             response and in no log. TODO(PRD): confirm the check digit belongs to the PIN.
     RedeemVoucherResponse:
       type: object
-      required: [amount_kobo, balance_kobo]
+      required: [amount_kobo, balance_kobo, replayed]
       additionalProperties: false
       properties:
         amount_kobo:
@@ -3714,6 +3714,11 @@ components:
         balance_kobo:
           type: integer
           description: The line's wallet balance after this redemption, in whole kobo.
+        replayed:
+          type: boolean
+          description: |
+            True when this line had redeemed this card already, by this request's earlier try or a
+            second attempt: nothing was credited this time. Say so; never "added".
     Bundle:
       type: object
       required: [bundle_id, name, price_kobo, data_bytes, validity_days]
