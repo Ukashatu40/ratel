@@ -37,7 +37,7 @@ LAUNCH = T0 - timedelta(hours=1)
 CALLER = "2348000010010"  # line 1
 FRIEND = "2348000010011"  # line 2: on-net
 BARRED = "2348000010012"  # line 3: suspended
-LAPSED = "2348000010013"  # line 4: expired, on the network to receive only
+LAPSED = "2348000010013"  # line 4: expired: no internet, calls and texts from airtime
 OUTSIDE = "2348031234567"  # another network
 LAB = "2342064730433"  # a Ratelplus SIM put straight into the HSS: no line in RatelBSS
 OWN = ("2342064730",)  # Ratelplus's own range (RATEL_NUMBER_PREFIXES)
@@ -265,15 +265,24 @@ def test_a_suspended_line_cannot_call(factory: sessionmaker[Session], scope: Sco
     assert (decision.allowed, decision.reason) == (False, CallReason.LINE_NOT_IN_SERVICE)
 
 
-@pytest.mark.parametrize("charge_from", [LAUNCH, None], ids=["charging", "before-charging"])
-def test_an_expired_line_cannot_call_even_with_airtime(
-    factory: sessionmaker[Session], scope: Scope, charge_from: datetime | None
+def test_an_expired_line_calls_from_its_airtime(
+    factory: sessionmaker[Session], scope: Scope
 ) -> None:
-    """Decided 2026-11-30: an expired line stays on the network to receive, not to call."""
+    """Decided 2026-12-01: a plan ending stops browsing, never calls. Limited by airtime."""
     _top_up(factory, 10_000, line_id=4)
-    decision = _authorize(scope, caller=LAPSED, charge_from=charge_from)
-    assert (decision.allowed, decision.reason) == (False, CallReason.LINE_NOT_IN_SERVICE)
-    assert _balance(factory, line_id=4) == 10_000
+    decision = _authorize(scope, caller=LAPSED)
+    assert (decision.allowed, decision.reason) == (True, CallReason.LIMITED)
+    assert decision.max_seconds > 0
+
+
+def test_an_expired_line_without_airtime_is_refused_for_balance(scope: Scope) -> None:
+    decision = _authorize(scope, caller=LAPSED)
+    assert (decision.allowed, decision.reason) == (False, CallReason.INSUFFICIENT_BALANCE)
+
+
+def test_an_expired_line_calls_freely_before_charging_starts(scope: Scope) -> None:
+    decision = _authorize(scope, caller=LAPSED, charge_from=None)
+    assert (decision.allowed, decision.reason) == (True, CallReason.CHARGING_OFF)
 
 
 def test_an_expired_line_can_still_call_the_free_numbers(scope: Scope) -> None:
@@ -438,17 +447,19 @@ def test_a_suspended_line_cannot_text(factory: sessionmaker[Session], scope: Sco
     assert _sms(scope, sender=BARRED) == (SmsOutcome.REFUSED_NOT_IN_SERVICE, 0)
 
 
-@pytest.mark.parametrize("charge_from", [LAUNCH, None], ids=["charging", "before-charging"])
-def test_an_expired_line_can_text_only_555(
-    factory: sessionmaker[Session], scope: Scope, charge_from: datetime | None
+def test_an_expired_line_texts_from_its_airtime(
+    factory: sessionmaker[Session], scope: Scope
 ) -> None:
-    """555 is how an expired customer loads a voucher (ADR 0015); every other text is refused."""
+    """Decided 2026-12-01: an expired line texts like an active one, and 555 stays free."""
     _top_up(factory, 1_000, line_id=4)
-    got = _sms(scope, "m1", sender=LAPSED, to=FRIEND, charge_from=charge_from)
-    assert got == (SmsOutcome.REFUSED_NOT_IN_SERVICE, 0)
-    got = _sms(scope, "m2", sender=LAPSED, to="555", charge_from=charge_from)
-    assert got == (SmsOutcome.FREE_SELF_CARE, 0)
-    assert _balance(factory, line_id=4) == 1_000
+    assert _sms(scope, "m1", sender=LAPSED, to=FRIEND) == (SmsOutcome.CHARGED, SMS_PRICE)
+    assert _sms(scope, "m2", sender=LAPSED, to="555") == (SmsOutcome.FREE_SELF_CARE, 0)
+    assert _balance(factory, line_id=4) == 1_000 - SMS_PRICE
+
+
+def test_an_expired_line_without_airtime_cannot_text_but_reaches_555(scope: Scope) -> None:
+    assert _sms(scope, "m1", sender=LAPSED, to=FRIEND) == (SmsOutcome.REFUSED_BALANCE, 0)
+    assert _sms(scope, "m2", sender=LAPSED, to="555") == (SmsOutcome.FREE_SELF_CARE, 0)
 
 
 def test_a_text_to_an_expired_line_is_sent(factory: sessionmaker[Session], scope: Scope) -> None:

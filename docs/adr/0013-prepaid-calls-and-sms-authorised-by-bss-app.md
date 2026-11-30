@@ -89,3 +89,10 @@ recharge through 555 and USSD. bss-app refuses every other call (`line_not_in_se
 (`refused_not_in_service`) from an expired line, before `CALL_CHARGING_FROM` too, since the line
 had no service at all before this change. Free numbers and texts to 555 stay allowed. See
 PRODUCT_RULES.md, line lifecycle.
+
+## Amendment, 2026-12-01: an expired line calls and texts from airtime
+
+Decided by the project lead. A plan ending (expired) or its data running out (out of data) stops
+browsing only. Calls and texts, in and out, go on and are paid from airtime exactly as for an
+active line, so the 2026-11-30 refusals of calls (`line_not_in_service`) and texts
+(`refused_not_in_service`) from an expired line are removed. Only a suspended line is refused.

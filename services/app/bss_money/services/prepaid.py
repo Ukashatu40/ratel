@@ -9,9 +9,9 @@
 
 Charging of both starts at CALL_CHARGING_FROM (unset: calls unlimited, texts free).
 
-An expired line only receives (decided by the project lead 2026-11-30, PRODUCT_RULES.md): it may
-call the free numbers and text 555, and nothing else, whether charging has started or not. USSD
-codes are never asked about, so *555# still works.
+An expired line has no internet but calls and texts from airtime like an active one (decided by the
+project lead 2026-12-01, PRODUCT_RULES.md): only browsing stops when a plan ends or its data runs
+out. Only a suspended line (off the network) may not spend.
 """
 
 from __future__ import annotations
@@ -41,9 +41,9 @@ from common.logging import log_event
 
 log = logging.getLogger("ratel.bss.money.prepaid")
 
-# A line in one of these states may call and text from airtime; any other (expired, suspended) may
-# not. Suspended lines are off the network anyway; expired ones stay on it to receive.
-_CAN_SPEND = (LineState.ACTIVE, LineState.OUT_OF_DATA)
+# A line in one of these states may call and text from airtime; any other (suspended) may not.
+# Expired is here on purpose (decided 2026-12-01): a plan ending stops browsing, never calls.
+_CAN_SPEND = (LineState.ACTIVE, LineState.OUT_OF_DATA, LineState.EXPIRED)
 
 
 def _charging(charge_from: datetime | None, now: datetime) -> bool:
@@ -79,9 +79,6 @@ def authorize_call(
     caller_msisdn = national_msisdn(digits(caller))
     with scope() as repositories:
         line = repositories.prepaid.lock_line(caller_msisdn) if caller_msisdn else None
-        # An expired line only receives, before charging starts too.
-        if line is not None and line.state == LineState.EXPIRED:
-            return _logged(CallDecision(False, 0, CallReason.LINE_NOT_IN_SERVICE), line.line_id)
         if not _charging(charge_from, now):
             return _logged(CallDecision(True, 0, CallReason.CHARGING_OFF), None)
         if line is None:
@@ -150,8 +147,6 @@ def charge_sms(
         # SMS centre behaves as it did before prepaid control.
         if to == SELF_CARE_NUMBER:
             outcome = SmsOutcome.FREE_SELF_CARE
-        elif line is not None and line.state == LineState.EXPIRED:
-            outcome = SmsOutcome.REFUSED_NOT_IN_SERVICE  # only receives, before charging too
         elif not _charging(charge_from, now):
             outcome = SmsOutcome.FREE_CHARGING_OFF
         elif line is None:
