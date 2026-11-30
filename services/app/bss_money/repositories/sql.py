@@ -48,6 +48,7 @@ from app.bss_money.models.vouchers import (
     VoucherPinAttempt,
 )
 from app.bss_money.repositories.ports import (
+    AllowanceRow,
     AuditRow,
     BalanceOutOfRange,
     BatchView,
@@ -808,6 +809,46 @@ class SqlMoneyReadRepository:
 
     def line_imsi(self, line_id: int) -> str | None:
         return self._session.scalar(select(Line.imsi).where(Line.line_id == line_id))
+
+    def line_allowance(self, line_id: int) -> list[AllowanceRow]:
+        name = case(
+            (AllowanceBucket.source_kind == "plan", PlanRow.name),
+            else_=BundleRow.name,
+        )
+        rows = self._session.execute(
+            select(AllowanceBucket, name)
+            .outerjoin(
+                PlanRow,
+                and_(
+                    AllowanceBucket.source_kind == "plan",
+                    PlanRow.plan_id == AllowanceBucket.source_id,
+                ),
+            )
+            .outerjoin(
+                BundleRow,
+                and_(
+                    AllowanceBucket.source_kind == "bundle",
+                    BundleRow.bundle_id == AllowanceBucket.source_id,
+                ),
+            )
+            .where(AllowanceBucket.line_id == line_id)
+            .order_by(AllowanceBucket.valid_to, AllowanceBucket.bucket_id)
+        )
+        return [
+            AllowanceRow(
+                bucket=Bucket(
+                    bucket_id=row.bucket_id,
+                    source_kind=row.source_kind,  # validated by Bucket
+                    source_id=row.source_id,
+                    data_bytes_total=row.data_bytes_total,
+                    data_bytes_used=row.data_bytes_used,
+                    valid_from=_utc(row.valid_from),
+                    valid_to=_utc(row.valid_to),
+                ),
+                name=label,
+            )
+            for row, label in rows.all()
+        ]
 
     def line_msisdn(self, line_id: int) -> str | None:
         return self._session.scalar(select(Line.msisdn).where(Line.line_id == line_id))

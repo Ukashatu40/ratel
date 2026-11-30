@@ -1,0 +1,28 @@
+{
+  "line_id": 7,
+  "data_bytes_total": 3000000000,
+  "data_bytes_used": 1250000000,
+  "data_bytes_left": 1750000000,
+  "valid_to": 1795000000,
+  "last_ended_at": 1794395200,
+  "buckets": [
+    {
+      "bucket_id": 11,
+      "source_kind": "plan",
+      "name": "Demo Weekly",
+      "data_bytes_total": 2000000000,
+      "data_bytes_used": 1250000000,
+      "valid_from": 1794395200,
+      "valid_to": 1795000000
+    },
+    {
+      "bucket_id": 12,
+      "source_kind": "bundle",
+      "name": null,
+      "data_bytes_total": 1000000000,
+      "data_bytes_used": 0,
+      "valid_from": 1794600000,
+      "valid_to": 1794900000
+    }
+  ]
+}

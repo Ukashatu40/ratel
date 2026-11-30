@@ -401,7 +401,11 @@ def expire_line(
     idempotency_key: str,
     idempotency: IdempotencyStore | None = None,
 ) -> LifecycleResult:
-    """active or out_of_data -> expired, the validity ended without a renewal. Calls /deactivate."""
+    """active or out_of_data -> expired, the validity ended without a renewal. Calls /data off.
+
+    The line stays on the network without internet: it can still receive calls and texts and
+    reach 555 and USSD to recharge (PRODUCT_RULES.md, decided 2026-11-30).
+    """
     return _run(
         lines,
         client,

@@ -81,7 +81,7 @@ export default function LineDetailScreen() {
 
       {line.state === "awaiting_activation" && can("activate_line") && <ContinueSale line={line} />}
 
-      {tab === "overview" && <OverviewTab line={line} />}
+      {tab === "overview" && <OverviewTab line={line} lineKey={lineId} />}
       {tab === "usage" && <UsageTab lineKey={lineId} />}
       {tab === "calls" && <CallsTab lineKey={lineId} msisdn={line.msisdn} />}
       {tab === "history" && <HistoryTab lineKey={lineId} />}

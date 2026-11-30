@@ -1119,6 +1119,83 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/allowance:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_allowance
+      security:
+        - StaffSession: []
+      summary: A line's data allowance, from its allowance buckets, as the rating job uses it.
+      description: |
+        The totals count the buckets valid now (started and not yet ended), used-up ones
+        included; `data_bytes_left` is their total less their used. `valid_to` is the latest end
+        among them, or null when none is valid now. `last_ended_at` is the latest end of a bucket
+        that has ended, or null, so an expired line can show when its data ended. `buckets` lists
+        the ones valid now or still to come, soonest end first, each named after the plan or
+        bundle it came from. Used bytes are what the rating job has taken so far: usage not rated
+        yet is not in them. A line that never had an allowance answers zeros and nulls.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: The allowance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineAllowance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/network:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_network
+      security:
+        - StaffSession: []
+      summary: RatelLink's view of a line, next to what RatelBSS expects of it. Changes nothing.
+      description: |
+        bss-app asks RatelLink (`link_get_line`) and compares the answer with the line's state and
+        plan. `status` is RatelLink's (`unknown`: RatelLink has never heard of the SIM). Each
+        state expects (PRODUCT_RULES.md, line lifecycle): awaiting activation, suspended and
+        terminated, no service; active, service with the ims APN and the internet APN at the
+        plan's speeds; out of data, the ims APN and the internet APN at the slow speeds, or no
+        internet APN on a plan that stops; expired, the ims APN and no internet APN.
+        `differences` names what does not agree: `not_in_service`, `in_service`, `number`,
+        `no_calls` (no ims APN), `internet_on`, `internet_off`, `speeds`; empty when `matches`.
+        RatelLink reports what it last wrote; a change reaches the phone at its next attach. Never
+        returns keys. RatelLink not answering is a 503.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: The check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineNetworkCheck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          description: RatelLink did not answer, or RatelLink's API key is not configured on bss-app.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/purchases:
     post:
       tags: [RatelBSS]
@@ -1955,7 +2032,9 @@ paths:
         than ten seconds of airtime refuses the call (`insufficient_balance`). Calls to the free
         numbers (FREE_CALL_NUMBERS: emergency 112, 199, customer care) are never refused or
         limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor callers that are
-        not a line in RatelBSS (`not_billed`). `max_seconds` 0 means no limit. Asked again with
+        not a line in RatelBSS (`not_billed`). An expired line only receives: any call from it but
+        to a free number is refused (`line_not_in_service`), before CALL_CHARGING_FROM too
+        (PRODUCT_RULES.md, decided 2026-11-30). `max_seconds` 0 means no limit. Asked again with
         the same `call_id`, the answer is the same and nothing more is held, so no
         `Idempotency-Key` is needed (one is accepted). Not public: voice VM only, through the
         reverse proxy, which adds the key.
@@ -2025,7 +2104,9 @@ paths:
         else (another network, another short code) is refused and not charged
         (`refused_off_net`): there is no SMS interconnect. Before CALL_CHARGING_FROM nothing is
         refused or charged (`free_charging_off`), and senders that are not a line in RatelBSS
-        never are (`not_billed`). Charged once per `message_id`: asked again, the first answer
+        never are (`not_billed`). An expired line may only text 555: anything else from it is
+        refused (`refused_not_in_service`), before CALL_CHARGING_FROM too (PRODUCT_RULES.md,
+        decided 2026-11-30). Charged once per `message_id`: asked again, the first answer
         comes back and nothing more is charged. Not public: voice VM only, through the reverse
         proxy.
       parameters:
@@ -4076,6 +4157,98 @@ components:
         ledger_sum_kobo:
           type: integer
           description: Whole kobo. The sum of the line's ledger entries.
+    LineNetworkCheck:
+      type: object
+      required: [line_id, status, msisdn, apns, ue_ip, speed_ul_mbps, speed_dl_mbps, matches, differences, checked_at]
+      additionalProperties: false
+      properties:
+        line_id:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [provisioned, active, barred, unknown]
+        msisdn:
+          type: [string, "null"]
+        apns:
+          type: array
+          items:
+            type: string
+        ue_ip:
+          type: [string, "null"]
+          description: The line's fixed address from the 10.45.0.0/16 pool, as RatelLink holds it.
+        speed_ul_mbps:
+          type: [number, "null"]
+        speed_dl_mbps:
+          type: [number, "null"]
+        matches:
+          type: boolean
+        differences:
+          type: array
+          items:
+            type: string
+            enum: [not_in_service, in_service, number, no_calls, internet_on, internet_off, speeds]
+        checked_at:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+    LineAllowance:
+      type: object
+      required: [line_id, data_bytes_total, data_bytes_used, data_bytes_left, valid_to, last_ended_at, buckets]
+      additionalProperties: false
+      properties:
+        line_id:
+          type: integer
+          minimum: 1
+        data_bytes_total:
+          type: integer
+          minimum: 0
+        data_bytes_used:
+          type: integer
+          minimum: 0
+        data_bytes_left:
+          type: integer
+          minimum: 0
+        valid_to:
+          type: [integer, "null"]
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+        last_ended_at:
+          type: [integer, "null"]
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+        buckets:
+          type: array
+          items:
+            $ref: "#/components/schemas/AllowanceBucket"
+    AllowanceBucket:
+      type: object
+      required: [bucket_id, source_kind, name, data_bytes_total, data_bytes_used, valid_from, valid_to]
+      additionalProperties: false
+      properties:
+        bucket_id:
+          type: integer
+          minimum: 1
+        source_kind:
+          type: string
+          enum: [plan, bundle]
+        name:
+          type: [string, "null"]
+          description: The plan's or bundle's name; null if that row is gone.
+        data_bytes_total:
+          type: integer
+          minimum: 0
+        data_bytes_used:
+          type: integer
+          minimum: 0
+        valid_from:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+        valid_to:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
     LedgerEntry:
       type: object
       required: [entry_id, line_id, msisdn, amount_kobo, kind, reference, created_at]

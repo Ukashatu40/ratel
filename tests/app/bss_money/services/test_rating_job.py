@@ -263,7 +263,9 @@ def test_a_change_that_failed_is_tried_again_on_the_next_run_even_without_new_us
     assert len(job.client.calls) == 1
 
 
-def test_a_line_whose_validity_ended_expires_and_loses_service(job: Job) -> None:
+def test_a_line_whose_validity_ended_expires_and_loses_its_internet_only(job: Job) -> None:
+    """Decided 2026-11-30: the internet goes off and the line stays on the network to receive."""
+
     def build(s: Session) -> SeededLine:
         line = seed_line(s)
         add_bucket(s, line, 1_000, starts=T0 - 31 * DAY, expires=T0 - DAY)
@@ -274,7 +276,7 @@ def test_a_line_whose_validity_ended_expires_and_loses_service(job: Job) -> None
 
     assert run.lines_expired == 1
     assert _state(job, line) == "expired"
-    assert [c.endpoint for c in job.client.calls] == ["/deactivate"]
+    assert [(c.endpoint, getattr(c, "mode", None)) for c in job.client.calls] == [("/data", "off")]
     assert job.run().lines_expired == 0
 
 

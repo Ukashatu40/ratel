@@ -1,12 +1,14 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthContext, type AuthUser } from "../src/lib/authContext";
 import LineDetailScreen from "../src/screens/line-detail/LineDetailScreen";
 import { OverviewTab } from "../src/screens/line-detail/OverviewTab";
-import type { LineDetail } from "../src/screens/line-detail/types";
+import * as api from "../src/screens/line-detail/api";
+import type { LineDetail, NetworkCheck } from "../src/screens/line-detail/types";
+import { ApiError } from "../src/lib/api";
 
 // Mock lines are numbered from 100. 100 is active, 128 awaits activation. Each care test uses its own line.
 const ACTIVE = "100";
@@ -107,37 +109,76 @@ describe("Line detail page (mock mode)", () => {
   });
 });
 
-describe("Overview when RatelBSS does not say when the plan started", () => {
+describe("Overview: the allowance from RatelBSS and the network check from RatelLink", () => {
+  const PLAN_END = 1795000000;
   const base: LineDetail = {
     lineId: 7, planId: "1", imsi: "621000000000150", iccid: "8923400000000000150", msisdn: "2347000000150", state: "active",
-    customerId: "1", customerName: "Demo Customer Three", planName: "Lab weekly", planEndsEpoch: null,
-    allowanceTotalBytes: 2147483648, allowanceUsedBytes: null, speedUlMbps: 10, speedDlMbps: 20,
-    staticIp: null, provisioning: "unknown", networkCheck: "unknown",
-    dailyUsage: [{ date: "2026-11-23", bytes: 30000000 }],
+    customerId: "1", customerName: "Demo Customer Three", planName: "Lab weekly",
+    planEndsEpoch: PLAN_END, allowanceEndedEpoch: null, allowanceTotalBytes: 2e9, allowanceUsedBytes: 5e8,
+    buckets: [{ bucketId: 1, kind: "plan", name: "Lab weekly", totalBytes: 2e9, usedBytes: 5e8, validFrom: PLAN_END - 7 * 86400, validTo: PLAN_END }],
+    speedUlMbps: 10, speedDlMbps: 20, dailyUsage: [{ date: "2026-11-23", bytes: 30000000 }],
+  };
+  const inService: NetworkCheck = {
+    status: "active", ueIp: "10.45.0.2", apns: ["internet", "ims"], speedUlMbps: 10, speedDlMbps: 20, matches: true, differences: [], checkedAt: 1794700000,
   };
 
-  it("says the figure is not available instead of showing 0% used", () => {
-    render(<OverviewTab line={base} />);
-    expect(screen.getByRole("img", { name: /not available yet/ })).toBeInTheDocument();
-    expect(screen.getByText("2.1 GB plan")).toBeInTheDocument();
-    expect(screen.getByText("Valid until: not available yet")).toBeInTheDocument();
-    expect(screen.queryByText(/0%/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Not started")).not.toBeInTheDocument();
+  function renderOverview(line: LineDetail, network: () => Promise<NetworkCheck>) {
+    vi.spyOn(api, "getNetwork").mockImplementation(network);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(<QueryClientProvider client={queryClient}><OverviewTab line={line} lineKey="7" /></QueryClientProvider>);
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows what is used of the buckets valid now and until when", async () => {
+    renderOverview(base, async () => inService);
+    expect(screen.getByRole("img", { name: /25% used/ })).toBeInTheDocument();
+    expect(screen.getByText("500.0 MB of 2.0 GB used")).toBeInTheDocument();
+    expect(screen.getByText(/^Valid until /)).toBeInTheDocument();
+    expect(await screen.findByText("Matches RatelLink")).toBeInTheDocument();
+    expect(screen.getByText("10.45.0.2")).toBeInTheDocument();
+    expect(screen.getByText("In service")).toBeInTheDocument();
+    expect(screen.getByText("On, 10 up / 20 down Mbps")).toBeInTheDocument();
   });
 
-  it("shows a line that is out of data as used up", () => {
-    render(<OverviewTab line={{ ...base, state: "out_of_data" }} />);
+  it("shows a small plan in MB, not as 0.0 GB", () => {
+    renderOverview({ ...base, allowanceTotalBytes: 5e6, allowanceUsedBytes: 5e6, buckets: [] }, async () => inService);
+    expect(screen.getByText("5.0 MB of 5.0 MB used")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /100% used/ })).toBeInTheDocument();
-    expect(screen.getByText("2.1 GB plan, used up")).toBeInTheDocument();
+  });
+
+  it("lists the buckets when there is more than one", () => {
+    const bundle = { bucketId: 2, kind: "bundle" as const, name: null, totalBytes: 1e9, usedBytes: 0, validFrom: PLAN_END - 86400, validTo: PLAN_END + 86400 };
+    renderOverview({ ...base, buckets: [...base.buckets, bundle] }, async () => inService);
+    expect(screen.getByLabelText("Allowance buckets")).toHaveTextContent(/Lab weekly: 1\.5 GB left.*Bundle: 1\.0 GB left/);
+  });
+
+  it("says when an expired line's data ended and that it can still receive", async () => {
+    const expired = { ...base, state: "expired" as const, planEndsEpoch: null, allowanceEndedEpoch: PLAN_END, allowanceTotalBytes: 0, allowanceUsedBytes: 0, buckets: [] };
+    renderOverview(expired, async () => ({ ...inService, apns: ["ims"] }));
+    expect(screen.getByText("No data allowance")).toBeInTheDocument();
+    expect(screen.getByText(/^Ended /)).toBeInTheDocument();
+    expect(screen.getByText(/stays on the network without internet/)).toBeInTheDocument();
+    expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 
   it("keeps \"Not started\" for a line that is not activated yet", () => {
-    render(<OverviewTab line={{ ...base, state: "awaiting_activation" }} />);
+    renderOverview({ ...base, state: "awaiting_activation", planEndsEpoch: null, allowanceTotalBytes: 0, allowanceUsedBytes: 0, buckets: [] }, async () => inService);
     expect(screen.getByText("Not started")).toBeInTheDocument();
   });
 
-  it("shows the used share when the plan's start is known", () => {
-    render(<OverviewTab line={{ ...base, planEndsEpoch: 1795000000, allowanceUsedBytes: 1073741824 }} />);
-    expect(screen.getByRole("img", { name: /50% used/ })).toBeInTheDocument();
+  it("lists what does not match RatelLink", async () => {
+    renderOverview(base, async () => ({ ...inService, apns: ["ims"], matches: false, differences: ["internet_off"] }));
+    expect(await screen.findByText("Does not match")).toBeInTheDocument();
+    expect(screen.getByLabelText("Differences from RatelLink")).toHaveTextContent(/internet is off/);
+  });
+
+  it("says the check was not made when RatelLink does not answer, and offers to try again", async () => {
+    const user = userEvent.setup();
+    const network = vi.fn().mockRejectedValueOnce(new ApiError(503, "unavailable", "RatelLink did not answer.")).mockResolvedValueOnce(inService);
+    renderOverview(base, network);
+    expect(await screen.findByText(/Not checked: RatelLink did not answer/)).toBeInTheDocument();
+    expect(screen.getByText("500.0 MB of 2.0 GB used")).toBeInTheDocument(); // the rest of the page still works
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+    expect(await screen.findByText("Matches RatelLink")).toBeInTheDocument();
   });
 });

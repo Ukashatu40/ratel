@@ -12,8 +12,8 @@ Source: Build Plan, RatelBSS: lines, "Line states" table and rules.
   1.  awaiting_activation -> active              /activate
   2.  active              -> out_of_data         /data (slow or off, per on_exhaustion)
   3.  out_of_data         -> active              /data (full)
-  4.  active              -> expired             /deactivate
-  5.  out_of_data         -> expired             /deactivate
+  4.  active              -> expired             /data (off)
+  5.  out_of_data         -> expired             /data (off)
   6.  expired             -> active              /activate
   7.  active              -> suspended           /deactivate
   8.  out_of_data         -> suspended           /deactivate
@@ -31,6 +31,11 @@ Everything else is refused. In particular:
   - awaiting_activation -> out_of_data (and any other skip) is refused.
   - suspended -> X is allowed only if X equals the stored previous state, and
     that previous state must be active or out_of_data.
+
+An expired line keeps its place on the network with the internet off (decided by the project
+lead 2026-11-30, PRODUCT_RULES.md): the ims APN stays, so it can still receive calls and texts and
+reach 555 and USSD to recharge. What it may send is bss-app's prepaid control (ADR 0013). Renewing
+it is /activate, which rewrites the whole subscriber document, internet APN included.
 """
 
 from __future__ import annotations
@@ -141,8 +146,8 @@ _DEACTIVATE = RatelLinkCall("/deactivate")
 _STATIC_TRANSITIONS: dict[tuple[LineState, LineState], tuple[RatelLinkCall, ...]] = {
     (LineState.AWAITING_ACTIVATION, LineState.ACTIVE): (_ACTIVATE,),
     (LineState.OUT_OF_DATA, LineState.ACTIVE): (RatelLinkCall("/data", DataMode.FULL),),
-    (LineState.ACTIVE, LineState.EXPIRED): (_DEACTIVATE,),
-    (LineState.OUT_OF_DATA, LineState.EXPIRED): (_DEACTIVATE,),
+    (LineState.ACTIVE, LineState.EXPIRED): (RatelLinkCall("/data", DataMode.OFF),),
+    (LineState.OUT_OF_DATA, LineState.EXPIRED): (RatelLinkCall("/data", DataMode.OFF),),
     (LineState.EXPIRED, LineState.ACTIVE): (_ACTIVATE,),
     (LineState.ACTIVE, LineState.SUSPENDED): (_DEACTIVATE,),
     (LineState.OUT_OF_DATA, LineState.SUSPENDED): (_DEACTIVATE,),

@@ -15,7 +15,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.bss_lines.models.lines import Customer, Line, LineAudit, Number, Plan, Sim
+from app.bss_lines.models.lines import Bundle, Customer, Line, LineAudit, Number, Plan, Sim
+from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.rating import UsageRating
 from app.db import Base
@@ -312,6 +313,109 @@ def test_usage_of_an_unknown_line_is_404(care: TestClient) -> None:
     assert care.get("/v1/lines/99/usage", params={"from": 0, "to": 1}).status_code == 404
 
 
+# --- a line's allowance ------------------------------------------------------------------------
+
+
+def _buckets(factory: sessionmaker[Session]) -> None:
+    """Line 1: its plan (half used, 3 days left), a bundle used up today and still valid, an old
+    plan period that ended 2 days ago, and a bundle bought to start tomorrow. Line 2: one bucket."""
+    with factory() as s, s.begin():
+        bundle = Bundle(
+            name="1 GB",
+            price_kobo=50_000,
+            validity_days=7,
+            data_bytes=1_000,
+            channels="desk",
+            state="retired",
+        )
+        s.add(bundle)
+        s.flush()
+        day = timedelta(days=1)
+        rows = [
+            (1, "plan", 1, 1_000_000, 500_000, NOW - 4 * day, NOW + 3 * day),
+            (1, "bundle", bundle.bundle_id, 1_000, 1_000, NOW - day, NOW + 6 * day),
+            (1, "plan", 1, 1_000_000, 10, NOW - 9 * day, NOW - 2 * day),
+            (1, "bundle", bundle.bundle_id, 1_000, 0, NOW + day, NOW + 8 * day),
+            (2, "plan", 1, 7, 7, NOW - day, NOW + day),
+        ]
+        for line_id, kind, source, total, used, start, end in rows:
+            s.add(
+                AllowanceBucket(
+                    line_id=line_id,
+                    source_kind=kind,
+                    source_id=source,
+                    data_bytes_total=total,
+                    data_bytes_used=used,
+                    valid_from=start,
+                    valid_to=end,
+                )
+            )
+
+
+def epoch(moment: datetime) -> int:
+    return int(moment.timestamp())
+
+
+def test_the_allowance_counts_the_buckets_valid_now_and_lists_what_is_left_to_use(
+    factory: sessionmaker[Session], care: TestClient
+) -> None:
+    _buckets(factory)
+    body = care.get("/v1/lines/1/allowance").json()
+    day = timedelta(days=1)
+    assert {k: v for k, v in body.items() if k != "buckets"} == {
+        "line_id": 1,
+        "data_bytes_total": 1_001_000,
+        "data_bytes_used": 501_000,
+        "data_bytes_left": 500_000,
+        "valid_to": epoch(NOW + 6 * day),
+        "last_ended_at": epoch(NOW - 2 * day),
+    }
+    # Valid now or still to come, soonest end first, named after the plan or bundle (retired too).
+    assert [(b["source_kind"], b["name"], b["valid_to"]) for b in body["buckets"]] == [
+        ("plan", "Weekly", epoch(NOW + 3 * day)),
+        ("bundle", "1 GB", epoch(NOW + 6 * day)),
+        ("bundle", "1 GB", epoch(NOW + 8 * day)),
+    ]
+
+
+def test_a_line_whose_buckets_all_ended_shows_when_the_last_one_did(
+    factory: sessionmaker[Session], care: TestClient
+) -> None:
+    with factory() as s, s.begin():
+        s.add(
+            AllowanceBucket(
+                line_id=2,
+                source_kind="plan",
+                source_id=1,
+                data_bytes_total=7,
+                data_bytes_used=3,
+                valid_from=NOW - timedelta(days=8),
+                valid_to=NOW - timedelta(days=1),
+            )
+        )
+    body = care.get("/v1/lines/2/allowance").json()
+    assert body["data_bytes_total"] == body["data_bytes_left"] == 0
+    assert body["valid_to"] is None and body["buckets"] == []
+    assert body["last_ended_at"] == int((NOW - timedelta(days=1)).timestamp())
+
+
+def test_a_line_that_never_had_an_allowance_has_zeros_and_no_dates(care: TestClient) -> None:
+    body = care.get("/v1/lines/1/allowance").json()
+    assert body == {
+        "line_id": 1,
+        "data_bytes_total": 0,
+        "data_bytes_used": 0,
+        "data_bytes_left": 0,
+        "valid_to": None,
+        "last_ended_at": None,
+        "buckets": [],
+    }
+
+
+def test_the_allowance_of_an_unknown_line_is_404(care: TestClient) -> None:
+    assert care.get("/v1/lines/99/allowance").status_code == 404
+
+
 # --- a line's calls ----------------------------------------------------------------------------
 
 LINE_1, LINE_2, OTHER = "2348000010010", "2348000010020", "2348000999999"
@@ -537,6 +641,7 @@ def test_a_pending_customer_with_a_line_points_at_it(
         "/v1/lines/1/wallet",
         "/v1/lines/1/usage?from=0&to=1",
         "/v1/lines/1/calls?from=0&to=1",
+        "/v1/lines/1/allowance",
         "/v1/ledger",
         "/v1/wallet/summary",
         "/v1/dashboard",

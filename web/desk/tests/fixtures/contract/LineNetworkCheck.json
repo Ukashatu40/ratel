@@ -1,0 +1,12 @@
+{
+  "line_id": 7,
+  "status": "active",
+  "msisdn": "2347000000150",
+  "apns": ["ims"],
+  "ue_ip": "10.45.0.2",
+  "speed_ul_mbps": 10,
+  "speed_dl_mbps": 20,
+  "matches": false,
+  "differences": ["internet_off"],
+  "checked_at": 1794700000
+}

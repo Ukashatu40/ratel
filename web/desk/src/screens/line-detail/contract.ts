@@ -1,6 +1,6 @@
 import type { LineState } from "../dashboard/types";
 import type { WireLine, WirePlan } from "../sell-sim/contract";
-import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, UsagePage, UsageRecord } from "./types";
+import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, NetworkDifference, UsagePage, UsageRecord } from "./types";
 
 // The wire shapes of the line page (contracts/openapi.yaml) and their mappers. The fixtures in
 // tests/fixtures/contract (LineHistory, LineUsageList) are checked against the contract and against these.
@@ -35,25 +35,35 @@ const DAY = 86400;
 const WAT_OFFSET = 3600; // West Africa Time is UTC+1 all year: a day for the page is a WAT day
 const watDate = (epoch: number) => new Date((epoch + WAT_OFFSET) * 1000).toISOString().slice(0, 10);
 
-// When the plan started: its end less its length. null before the line is activated.
-export const planStartOf = (line: WireLine, plan: WirePlan | undefined): number | null =>
-  line.expires_at != null && plan ? line.expires_at - plan.validity_days * DAY : null;
+export interface WireAllowanceBucket { bucket_id: number; source_kind: "plan" | "bundle"; name: string | null; data_bytes_total: number; data_bytes_used: number; valid_from: number; valid_to: number }
+export interface WireLineAllowance {
+  line_id: number; data_bytes_total: number; data_bytes_used: number; data_bytes_left: number;
+  valid_to: number | null; last_ended_at: number | null; buckets: WireAllowanceBucket[];
+}
+export interface WireLineNetworkCheck {
+  line_id: number; status: NetworkCheck["status"]; msisdn: string | null; apns: string[]; ue_ip: string | null;
+  speed_ul_mbps: number | null; speed_dl_mbps: number | null; matches: boolean; differences: NetworkDifference[]; checked_at: number;
+}
 
-// The line page from what the API gives: the line, its customer's name, its plan and its usage records.
-// The contract has no "allowance left", so "used" is the usage since the plan started (an estimate; TODO(contract)).
-// RatelBSS does not fill the line's expires_at yet (found 2026-11-23), so the start is often unknown: "used" is then null, not 0.
-// RatelLink's view of the line (static address, provisioning, network check) is not readable from RatelBSS yet.
-export function buildLineDetail(line: WireLine, customerName: string, plan: WirePlan | undefined, usage: WireUsageRecord[], now: number): LineDetail {
-  const start = planStartOf(line, plan);
-  const used = start === null ? null : usage.filter((r) => r.period_start >= start).reduce((sum, r) => sum + r.bytes_up + r.bytes_down, 0);
+export const networkFromWire = (n: WireLineNetworkCheck): NetworkCheck => ({
+  status: n.status, ueIp: n.ue_ip, apns: n.apns, speedUlMbps: n.speed_ul_mbps, speedDlMbps: n.speed_dl_mbps,
+  matches: n.matches, differences: n.differences, checkedAt: n.checked_at,
+});
+
+// The line page from what the API gives: the line, its customer's name, its plan, its allowance and its usage records.
+// The allowance is RatelBSS's own (its buckets), so "used" is what the rating job has taken, not an estimate.
+export function buildLineDetail(line: WireLine, customerName: string, plan: WirePlan | undefined, allowance: WireLineAllowance, usage: WireUsageRecord[], now: number): LineDetail {
   const perDay = new Map<string, number>();
   usage.forEach((r) => perDay.set(watDate(r.period_start), (perDay.get(watDate(r.period_start)) ?? 0) + r.bytes_up + r.bytes_down));
   return {
     lineId: line.line_id, planId: String(line.plan_id), imsi: line.imsi, iccid: line.iccid, msisdn: line.msisdn, state: line.state,
-    customerId: String(line.customer_id), customerName, planName: plan?.name ?? `Plan ${line.plan_id}`, planEndsEpoch: line.expires_at ?? null,
-    allowanceTotalBytes: plan?.data_bytes ?? 0, allowanceUsedBytes: used,
+    customerId: String(line.customer_id), customerName, planName: plan?.name ?? `Plan ${line.plan_id}`,
+    planEndsEpoch: allowance.valid_to, allowanceEndedEpoch: allowance.last_ended_at,
+    allowanceTotalBytes: allowance.data_bytes_total, allowanceUsedBytes: allowance.data_bytes_used,
+    buckets: allowance.buckets.map((b) => ({
+      bucketId: b.bucket_id, kind: b.source_kind, name: b.name, totalBytes: b.data_bytes_total, usedBytes: b.data_bytes_used, validFrom: b.valid_from, validTo: b.valid_to,
+    })),
     speedUlMbps: plan?.speed_ul_mbps ?? 0, speedDlMbps: plan?.speed_dl_mbps ?? 0,
-    staticIp: null, provisioning: "unknown", networkCheck: "unknown",
     dailyUsage: Array.from({ length: 7 }, (_, i) => {
       const date = watDate(now - (6 - i) * DAY);
       return { date, bytes: perDay.get(date) ?? 0 };

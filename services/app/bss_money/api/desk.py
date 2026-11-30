@@ -68,6 +68,26 @@ class WalletSummaryOut(BaseModel):
     daily: list[DailyMoneyOut]
 
 
+class AllowanceBucketOut(BaseModel):
+    bucket_id: int
+    source_kind: str
+    name: str | None
+    data_bytes_total: int
+    data_bytes_used: int
+    valid_from: int
+    valid_to: int
+
+
+class LineAllowanceOut(BaseModel):
+    line_id: int
+    data_bytes_total: int
+    data_bytes_used: int
+    data_bytes_left: int
+    valid_to: int | None
+    last_ended_at: int | None
+    buckets: list[AllowanceBucketOut]
+
+
 class LineUsageRecordOut(BaseModel):
     period_start: int
     period_end: int
@@ -157,6 +177,39 @@ def get_line_wallet(request: Request, line_id: LineId, _staff: LineReader) -> Li
             raise _no_such_line()
         balance, ledger_sum = reads.money.wallet_figures(line_id)
     return LineWalletOut(line_id=line_id, balance_kobo=balance, ledger_sum_kobo=ledger_sum)
+
+
+@router.get("/lines/{line_id}/allowance", response_model=LineAllowanceOut)
+def get_line_allowance(
+    request: Request,
+    line_id: LineId,
+    _staff: LineReader,
+) -> LineAllowanceOut:
+    now = now_utc(request)
+    with _scope(request)() as reads:
+        if reads.money.line_imsi(line_id) is None:
+            raise _no_such_line()
+        allowance = desk_reads.line_allowance(reads.money.line_allowance(line_id), now)
+    return LineAllowanceOut(
+        line_id=line_id,
+        data_bytes_total=allowance.data_bytes_total,
+        data_bytes_used=allowance.data_bytes_used,
+        data_bytes_left=allowance.data_bytes_left,
+        valid_to=None if allowance.valid_to is None else to_epoch(allowance.valid_to),
+        last_ended_at=None if allowance.last_ended is None else to_epoch(allowance.last_ended),
+        buckets=[
+            AllowanceBucketOut(
+                bucket_id=r.bucket.bucket_id,
+                source_kind=r.bucket.source_kind.value,
+                name=r.name,
+                data_bytes_total=r.bucket.data_bytes_total,
+                data_bytes_used=r.bucket.data_bytes_used,
+                valid_from=to_epoch(r.bucket.valid_from),
+                valid_to=to_epoch(r.bucket.valid_to),
+            )
+            for r in allowance.buckets
+        ],
+    )
 
 
 @router.get("/lines/{line_id}/usage", response_model=LineUsageListOut)

@@ -58,8 +58,8 @@ returns to whichever of `active` or `out_of_data` it was in (stored as `state_be
 | awaiting_activation | active | First plan paid for and KYC verified | `/activate` with the plan's speeds, voice true |
 | active | out_of_data | Allowance used up before the plan expires | `/data` mode slow with the plan's slow speeds, or mode off, per the plan's `on_exhaustion` |
 | out_of_data | active | Customer buys a bundle or a new plan | `/data` mode full with the plan's speeds |
-| active or out_of_data | expired | Plan validity ends without renewal | `/deactivate` |
-| expired | active | Customer buys a plan | `/activate` |
+| active or out_of_data | expired | Plan validity ends without renewal | `/data` mode off: the line stays on the network to receive (decided 2026-11-30, below) |
+| expired | active | Customer buys a plan | `/activate` (rewrites the subscriber, internet included) |
 | active or out_of_data | suspended | Customer care action, with a reason | `/deactivate` |
 | suspended | the state it had before | Customer care action, with a reason | `/activate`, then `/data` if it was `out_of_data` |
 | any other state | terminated | Care action or end of contract | `/deactivate`; SIM retired, number quarantined |
@@ -70,6 +70,13 @@ Rules:
 - No line activates until the customer's KYC is verified.
 - A transition not in the table is refused, and tests prove it.
 - Until live changes (CHG-6) land, a slowed or cut line may keep its old service until its phone next reattaches.
+- **Decided 2026-11-30 (project lead), an expired line only receives.** Before, expiry called `/deactivate`, which took the
+  line off the network: no calls, no texts, no USSD, so the customer could not text a recharge PIN to 555 or dial
+  `*555#`, and only an agent could bring the line back. Now the internet APN is removed and the ims APN stays. The line
+  can receive calls and texts, call the free numbers (112, 199, customer care), text 555 and use USSD. bss-app's
+  prepaid control (ADR 0013) refuses every other call and text from it, before `CALL_CHARGING_FROM` too. Renewing
+  (auto-renew from the wallet, or a purchase) brings the internet back. Lines that expired before this change were
+  deactivated and stay off the network until renewed; moving them is a separate, written decision.
 - A number taken back from a terminated line is quarantined for a period compliance sets. **No value is decided**, so none is written here and code must not default one (decision 4). Any value used to run the demo is a setting labelled demo only, never a built-in default.
 - **Decided 2026-10-23, reasons:** every care action (suspend, reinstate, terminate) carries a reason from a short fixed list plus free text. Starting list: `fraud`, `non_payment`, `customer_request`, `lost_sim`, `other`. @capitanaserdel and @ml-lawarn edit the list before RatelDesk is built.
 - **Decided 2026-10-23, failure in the middle of a transition:** if RatelLink fails, the line's state does not change, the call is retried with the same `Idempotency-Key`, and an alert fires after repeated failure. **Decided 2026-10-28, the retry:** there is no retry loop inside a request. The caller (RatelDesk, "try again") repeats the call with the same `Idempotency-Key`, and an alert fires after 3 failures in 10 minutes.

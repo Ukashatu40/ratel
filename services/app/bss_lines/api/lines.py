@@ -19,7 +19,9 @@ from sqlalchemy.orm import Session
 
 from app.bss_lines.api.deps import get_db, get_settings, now_utc, require
 from app.bss_lines.api.desk import LineOut, line_out
+from app.bss_lines.domain.network_check import NetworkView, PlanSpeeds, differences
 from app.bss_lines.domain.staff import Permission
+from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.models.lines import Line
 from app.bss_lines.repositories.desk_ports import StaffRecord
 from app.bss_lines.repositories.desk_sql import SqlLineSalesRepository
@@ -368,3 +370,98 @@ def get_line_by_id(
     if line is None:
         raise HTTPException(status_code=404, detail=f"No line with id {line_id}")
     return _line_lookup_response(line)
+
+
+class LineNetworkResponse(BaseModel):
+    """RatelLink's view of a line next to what RatelBSS expects (`bss_get_line_network`)."""
+
+    line_id: int
+    status: Literal["provisioned", "active", "barred", "unknown"]
+    msisdn: str | None
+    apns: list[str]
+    ue_ip: str | None
+    speed_ul_mbps: float | None
+    speed_dl_mbps: float | None
+    matches: bool
+    differences: list[str]
+    checked_at: int
+
+
+def _str_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _speed(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _network_view(body: dict[str, object]) -> NetworkView:
+    """RatelLink's `LineStatus`, read defensively: an unexpected field type is treated as absent."""
+    status = body.get("status")
+    apns = body.get("apns")
+    return NetworkView(
+        status=status if status in ("provisioned", "active", "barred") else "provisioned",
+        msisdn=_str_or_none(body.get("msisdn")),
+        apns=tuple(a for a in apns if isinstance(a, str)) if isinstance(apns, list) else (),
+        ue_ip=_str_or_none(body.get("ue_ip")),
+        speed_ul_mbps=_speed(body.get("speed_ul_mbps")),
+        speed_dl_mbps=_speed(body.get("speed_dl_mbps")),
+    )
+
+
+@router.get("/lines/{line_id}/network", response_model=LineNetworkResponse)
+def get_line_network(
+    request: Request,
+    line_id: Annotated[int, Path(ge=1)],
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_LINES))],
+    session: Annotated[Session, Depends(get_db)],
+    client: Annotated[RatelLinkClient, Depends(get_client)],
+) -> LineNetworkResponse:
+    """Ask RatelLink for the line (read only) and compare it with the line's state and plan.
+
+    Nothing is changed on either side: a difference is for a person to look at. RatelLink not
+    answering is a 503, so the page says "not checked" instead of guessing.
+    """
+    sales = SqlLineSalesRepository(session)
+    line = sales.get_line(line_id)
+    if line is None:
+        raise ApiError(404, "not_found", "No such line.")
+    plan = sales.get_plan(line.plan_id)
+    if plan is None:  # a line's plan is never deleted (foreign key)
+        raise ApiError(500, "internal_error", "The line's plan is missing.")
+    try:
+        view = _network_view(client.get_line(line.imsi))
+    except RatelLinkError as exc:
+        if exc.status != 404:
+            raise ApiError(
+                503, "unavailable", "RatelLink did not answer. Try again later."
+            ) from None
+        view = NetworkView(None, None, (), None, None, None)
+    except ValueError:  # not JSON
+        raise ApiError(503, "unavailable", "RatelLink did not answer. Try again later.") from None
+    found = differences(
+        LineState(line.state),
+        line.msisdn,
+        PlanSpeeds(
+            speed_ul_mbps=plan.speed_ul_mbps,
+            speed_dl_mbps=plan.speed_dl_mbps,
+            slow_ul_mbps=plan.slow_ul_mbps,
+            slow_dl_mbps=plan.slow_dl_mbps,
+            on_exhaustion=plan.on_exhaustion,
+        ),
+        view,
+    )
+    return LineNetworkResponse(
+        line_id=line.line_id,
+        status="unknown" if view.status is None else view.status,  # type: ignore[arg-type]
+        msisdn=view.msisdn,
+        apns=list(view.apns),
+        ue_ip=view.ue_ip,
+        speed_ul_mbps=view.speed_ul_mbps,
+        speed_dl_mbps=view.speed_dl_mbps,
+        matches=not found,
+        differences=[d.value for d in found],
+        checked_at=int(now_utc(request).timestamp()),
+    )
