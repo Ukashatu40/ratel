@@ -1,43 +1,126 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Badge, type Tone } from "../../components/ui";
 import { BarChart, RingChart } from "../../components/charts/charts";
-import { formatGB1, formatWAT, weekdayShort } from "../../lib/format";
-import type { LineDetail } from "./types";
+import { formatBytesAuto, formatWAT, weekdayShort } from "../../lib/format";
+import { getNetwork } from "./api";
+import type { LineDetail, NetworkCheck, NetworkDifference } from "./types";
 
-const PROVISIONING: Record<LineDetail["provisioning"], [Tone, string]> = { active: ["green", "Active"], provisioned: ["amber", "Not in service"], barred: ["red", "Barred"], unknown: ["grey", "Not available yet"] };
-const NETWORK: Record<LineDetail["networkCheck"], [Tone, string]> = { matches: ["green", "Matches RatelLink"], mismatch: ["red", "Does not match"], unknown: ["grey", "Not checked"] };
+const STATUS: Record<NetworkCheck["status"], [Tone, string]> = {
+  active: ["green", "In service"], provisioned: ["amber", "Not in service"], barred: ["red", "Barred"], unknown: ["grey", "Not known to RatelLink"],
+};
+const DIFFERENCE: Record<NetworkDifference, string> = {
+  not_in_service: "RatelLink gives the line no service, but its state says it should have it.",
+  in_service: "RatelLink still gives the line service, but its state says it should have none.",
+  number: "RatelLink has another number for this SIM.",
+  no_calls: "No ims APN: the line cannot make or receive calls.",
+  internet_on: "The internet is on, but the line's state says it should be off.",
+  internet_off: "The internet is off, but the line's state says it should be on.",
+  speeds: "The internet speeds are not the ones the line's state calls for.",
+};
 
-// How much of the allowance is used. When RatelBSS does not say (no plan start yet), out of data still means all of it, and an
-// active line shows that the figure is not available instead of a false 0%.
-function allowanceView(line: LineDetail): { fraction: number; label: string; sub: string; text: string } {
-  const total = formatGB1(line.allowanceTotalBytes);
-  if (line.allowanceUsedBytes === null) {
-    return line.state === "out_of_data"
-      ? { fraction: 1, label: "100%", sub: "used", text: `${total} plan, used up` }
-      : { fraction: 0, label: "–", sub: "not available yet", text: `${total} plan` };
+// The ring and its two lines of text, from RatelBSS's allowance buckets.
+function allowanceView(line: LineDetail): { fraction: number; label: string; sub: string; text: string; validity: string } {
+  if (line.state === "awaiting_activation") return { fraction: 0, label: "–", sub: "not started", text: line.planName, validity: "Not started" };
+  const total = line.allowanceTotalBytes;
+  if (total > 0) {
+    const fraction = line.allowanceUsedBytes / total;
+    return {
+      fraction, label: `${Math.round(fraction * 100)}%`, sub: "used",
+      text: `${formatBytesAuto(line.allowanceUsedBytes)} of ${formatBytesAuto(total)} used`,
+      validity: line.planEndsEpoch ? `Valid until ${formatWAT(line.planEndsEpoch)}` : "",
+    };
   }
-  const fraction = line.allowanceTotalBytes ? line.allowanceUsedBytes / line.allowanceTotalBytes : 0;
-  return { fraction, label: `${Math.round(fraction * 100)}%`, sub: "used", text: `${formatGB1(line.allowanceUsedBytes)} of ${total}` };
+  // Nothing valid now: the plan ended (expired), or the line never had an allowance.
+  return {
+    fraction: 0, label: "–", sub: "no allowance", text: "No data allowance",
+    validity: line.allowanceEndedEpoch ? `Ended ${formatWAT(line.allowanceEndedEpoch)}` : "No plan bought yet",
+  };
 }
 
-const validityText = (planEndsEpoch: number | null, state: LineDetail["state"]): string =>
-  planEndsEpoch ? `Valid until ${formatWAT(planEndsEpoch)}` : state === "awaiting_activation" ? "Not started" : "Valid until: not available yet";
+const internetText = (n: NetworkCheck): string =>
+  n.status !== "active" ? "None" : !n.apns.includes("internet") ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `On, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "On";
 
-export function OverviewTab({ line }: { line: LineDetail }) {
+function NetworkRows({ lineKey }: { lineKey: string }) {
+  // Its own query: RatelLink not answering leaves the rest of the page working. Under ["line", key], so a care action refreshes it.
+  const { data, isPending, isError, refetch, isFetching } = useQuery({
+    queryKey: ["line", lineKey, "network"],
+    queryFn: () => getNetwork(lineKey),
+    retry: false,
+    staleTime: 30_000,
+  });
+  if (isPending) {
+    return (
+      <>
+        <div className="ld-kv"><span>Static IP address</span><span className="muted">Checking…</span></div>
+        <div className="ld-kv"><span>Provisioning</span><Badge tone="grey">Checking…</Badge></div>
+        <div className="ld-kv"><span>Network check</span><Badge tone="grey">Checking…</Badge></div>
+      </>
+    );
+  }
+  if (isError) {
+    return (
+      <>
+        <div className="ld-kv"><span>Static IP address</span><span className="muted">Not known</span></div>
+        <div className="ld-kv"><span>Provisioning</span><Badge tone="grey">Not known</Badge></div>
+        <div className="ld-kv">
+          <span>Network check</span>
+          <span>
+            <Badge tone="grey">Not checked: RatelLink did not answer</Badge>{" "}
+            <button type="button" className="btn btn--sm btn--outline" disabled={isFetching} onClick={() => refetch()}>Try again</button>
+          </span>
+        </div>
+      </>
+    );
+  }
+  const [sTone, sText] = STATUS[data.status];
+  return (
+    <>
+      <div className="ld-kv"><span>Internet</span><span>{internetText(data)}</span></div>
+      <div className="ld-kv"><span>Static IP address</span><span>{data.ueIp ?? "Not assigned"}</span></div>
+      <div className="ld-kv"><span>Provisioning</span><Badge tone={sTone}>{sText}</Badge></div>
+      <div className="ld-kv"><span>Network check</span><Badge tone={data.matches ? "green" : "red"}>{data.matches ? "Matches RatelLink" : "Does not match"}</Badge></div>
+      {!data.matches && (
+        <ul className="ld-diffs" aria-label="Differences from RatelLink">
+          {data.differences.map((d) => <li key={d}>{DIFFERENCE[d]}</li>)}
+        </ul>
+      )}
+      <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Checked {formatWAT(data.checkedAt)}. RatelLink shows what it last wrote; the phone gets it at its next attach.</div>
+    </>
+  );
+}
+
+export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: string }) {
   const allowance = allowanceView(line);
   const used = allowance.fraction >= 1;
-  const [pTone, pText] = PROVISIONING[line.provisioning];
-  const [nTone, nText] = NETWORK[line.networkCheck];
+  const [now] = useState(() => Math.floor(Date.now() / 1000)); // when the page opened: tells a bucket still to come
   return (
     <>
       {line.state === "out_of_data" && (
         <div className="ld-info">The data allowance is used up, so the internet is slowed or off. Calls still work. Buying a bundle or a new plan returns the line to active.</div>
+      )}
+      {line.state === "expired" && (
+        <div className="ld-info">
+          The plan has ended. The line stays on the network without internet: it can receive calls and texts, call 112 and 199, text 555 and dial
+          USSD to recharge. Other calls and texts wait until the plan is renewed. (A line that expired before 30 Nov 2026 is off the network until then.)
+        </div>
       )}
       <div className="ld-grid">
         <section className="card ld-ring">
           <div className="muted ld-left">Data allowance</div>
           <RingChart fraction={allowance.fraction} label={allowance.label} sub={allowance.sub} color={used ? "#e4002b" : "#00338d"} />
           <b>{allowance.text}</b>
-          <div className="muted">{validityText(line.planEndsEpoch, line.state)}</div>
+          {allowance.validity && <div className="muted">{allowance.validity}</div>}
+          {line.buckets.length > 1 && (
+            <div className="ld-buckets" aria-label="Allowance buckets">
+              {line.buckets.map((b) => (
+                <div key={b.bucketId}>
+                  <span>{b.name ?? (b.kind === "plan" ? "Plan" : "Bundle")}: {formatBytesAuto(b.totalBytes - b.usedBytes)} left</span>
+                  <span>{b.validFrom > now ? `from ${formatWAT(b.validFrom)}` : `to ${formatWAT(b.validTo)}`}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
         <section className="card">
           <h3>Data used per day (GB)</h3>
@@ -45,10 +128,8 @@ export function OverviewTab({ line }: { line: LineDetail }) {
         </section>
         <section className="card">
           <h3>Line profile</h3>
-          <div className="ld-kv"><span>Speed profile</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
-          <div className="ld-kv"><span>Static IP address</span><span>{line.staticIp ?? "Not assigned yet"}</span></div>
-          <div className="ld-kv"><span>Provisioning</span><Badge tone={pTone}>{pText}</Badge></div>
-          <div className="ld-kv"><span>Network check</span><Badge tone={nTone}>{nText}</Badge></div>
+          <div className="ld-kv"><span>Speed profile (plan)</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
+          <NetworkRows lineKey={lineKey} />
         </section>
       </div>
     </>

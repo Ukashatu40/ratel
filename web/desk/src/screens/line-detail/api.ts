@@ -1,6 +1,6 @@
 import * as mock from "./mock";
 import * as real from "./realApi";
-import type { CallsPage, HistoryEntry, LineDetail, UsagePage } from "./types";
+import type { CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 // With VITE_USE_MOCK=true these return fixture data. Otherwise they call the API (realApi.ts, contract.ts).
 // `key` is the line's id from the address. (The mock also accepts an IMSI, for the screens that still link by IMSI.)
@@ -8,6 +8,7 @@ export const isMock = () => import.meta.env.MODE === "test" || import.meta.env.V
 
 export const getLine = (key: string): Promise<LineDetail> => (isMock() ? mock.mockGetLine(key) : real.getLine(key));
 export const getUsage = (key: string, cursor: string | null): Promise<UsagePage> => (isMock() ? mock.mockGetUsage(key, cursor) : real.getUsage(key, cursor));
+export const getNetwork = (key: string): Promise<NetworkCheck> => (isMock() ? mock.mockGetNetwork(key) : real.getNetwork(key));
 export const getHistory = (key: string): Promise<HistoryEntry[]> => (isMock() ? mock.mockGetHistory(key) : real.getHistory(key));
 
 // `msisdn` is the line's own number (the page has it already), so the mapper can tell outgoing from incoming.

@@ -2,8 +2,8 @@ import { ApiError, apiGet } from "../../lib/api";
 
 export const HIDDEN_CUSTOMER = "Customer (not shown to your role)";
 import { wireId, type WireCustomer, type WireLine, type WirePlan } from "../sell-sim/contract";
-import { buildLineDetail, callsFromWire, historyFromWire, planStartOf, usageFromWire, type WireCallList, type WireLineHistory, type WireLineUsageList, type WireUsageRecord } from "./contract";
-import type { CallsPage, HistoryEntry, LineDetail, UsagePage } from "./types";
+import { buildLineDetail, callsFromWire, historyFromWire, networkFromWire, usageFromWire, type WireCallList, type WireLineAllowance, type WireLineHistory, type WireLineNetworkCheck, type WireLineUsageList, type WireUsageRecord } from "./contract";
+import type { CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 // The real calls of the line page, to the paths and shapes of contracts/openapi.yaml. `key` is the line's id.
 const DAY = 86400;
@@ -25,26 +25,30 @@ async function allUsage(id: number, from: number, to: number): Promise<WireUsage
   return out;
 }
 
-// The line page needs four things the API keeps apart: the line, its customer's name, its plan, and its usage.
+// The line page needs five things the API keeps apart: the line, its customer's name, its plan, its allowance and its usage.
 export async function getLine(key: string): Promise<LineDetail> {
   const id = wireId(key);
   const now = Math.floor(Date.now() / 1000);
   const line = await apiGet<WireLine>(`/v1/lines/${id}`);
   // A role without read_customers (network operations, ADR 0014) gets 403 for the customer: show the line without a name.
-  const [customer, plans] = await Promise.all([
+  const [customer, plans, allowance, usage] = await Promise.all([
     apiGet<WireCustomer>(`/v1/customers/${line.customer_id}`).catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 403) return { name: HIDDEN_CUSTOMER } as Pick<WireCustomer, "name">;
       throw e;
     }),
     apiGet<{ plans: WirePlan[] }>("/v1/plans"),
+    apiGet<WireLineAllowance>(`/v1/lines/${id}/allowance`),
+    // Before activation there is no usage. After it, the last seven days for the chart.
+    line.state === "awaiting_activation" ? Promise.resolve([]) : allUsage(id, now - 7 * DAY, now),
   ]);
+  // TODO(contract): /v1/plans lists plans on sale only, so a retired plan's name and speeds are not found here.
   const plan = plans.plans.find((p) => p.plan_id === line.plan_id);
-  const planStart = planStartOf(line, plan);
-  // Before activation there is no usage. After it: the plan's whole life when its start is known, and always the last seven days for the chart.
-  const weekAgo = now - 7 * DAY;
-  const usage = line.state === "awaiting_activation" ? [] : await allUsage(id, planStart === null ? weekAgo : Math.min(planStart, weekAgo), now);
-  return buildLineDetail(line, customer.name, plan, usage, now);
+  return buildLineDetail(line, customer.name, plan, allowance, usage, now);
 }
+
+// RatelLink's view of the line, compared by bss-app with what the line should have. 503 when RatelLink does not answer.
+export const getNetwork = (key: string): Promise<NetworkCheck> =>
+  apiGet<WireLineNetworkCheck>(`/v1/lines/${wireId(key)}/network`).then(networkFromWire);
 
 // The last 24 hours of 5-minute records, newest first; a cursor asks for the next older page.
 export const getUsage = (key: string, cursor: string | null): Promise<UsagePage> => {

@@ -1,5 +1,8 @@
 import type { LineState } from "../dashboard/types";
 
+// One allowance bucket (a plan period or a bundle), valid now or still to come.
+export interface AllowanceBucket { bucketId: number; kind: "plan" | "bundle"; name: string | null; totalBytes: number; usedBytes: number; validFrom: number; validTo: number }
+
 export interface LineDetail {
   lineId: number;
   planId: string;
@@ -10,15 +13,31 @@ export interface LineDetail {
   customerId: string;
   customerName: string;
   planName: string;
-  planEndsEpoch: number | null;       // Unix seconds, UTC
-  allowanceTotalBytes: number;
-  allowanceUsedBytes: number | null; // null when RatelBSS does not say when the plan started (no expires_at yet: TODO(contract))
-  speedUlMbps: number;
+  // The allowance, from RatelBSS's buckets (GET /v1/lines/{id}/allowance): what the rating job uses.
+  planEndsEpoch: number | null;       // Unix seconds, UTC: the latest end among buckets valid now; null when none is
+  allowanceEndedEpoch: number | null; // when the last bucket that has ended did, for a line with nothing valid now
+  allowanceTotalBytes: number;        // buckets valid now, used-up ones included
+  allowanceUsedBytes: number;         // rated so far: usage not rated yet is not in it
+  buckets: AllowanceBucket[];         // valid now or still to come, soonest end first
+  speedUlMbps: number;                // the plan's speeds, as sold
   speedDlMbps: number;
-  staticIp: string | null;            // null until the line is activated
-  provisioning: "provisioned" | "active" | "barred" | "unknown"; // what RatelLink reports; "unknown" until RatelBSS can read it (TODO(contract))
-  networkCheck: "matches" | "mismatch" | "unknown";   // does the BSS view match the network? TODO(contract): no operation gives it yet
   dailyUsage: { date: string; bytes: number }[];       // last 7 days, oldest first, date as YYYY-MM-DD
+}
+
+// What does not agree between RatelBSS and RatelLink (contract `LineNetworkCheck`).
+export type NetworkDifference = "not_in_service" | "in_service" | "number" | "no_calls" | "internet_on" | "internet_off" | "speeds";
+
+// RatelLink's view of the line next to what RatelBSS expects (GET /v1/lines/{id}/network). Read on its own, so a
+// RatelLink that does not answer leaves the rest of the page working.
+export interface NetworkCheck {
+  status: "provisioned" | "active" | "barred" | "unknown"; // unknown: RatelLink has never heard of the SIM
+  ueIp: string | null;
+  apns: string[];
+  speedUlMbps: number | null;
+  speedDlMbps: number | null;
+  matches: boolean;
+  differences: NetworkDifference[];
+  checkedAt: number;
 }
 
 export interface UsageRecord { periodStart: number; periodEnd: number; bytesUp: number; bytesDown: number; rated: boolean }

@@ -37,6 +37,7 @@ LAUNCH = T0 - timedelta(hours=1)
 CALLER = "2348000010010"  # line 1
 FRIEND = "2348000010011"  # line 2: on-net
 BARRED = "2348000010012"  # line 3: suspended
+LAPSED = "2348000010013"  # line 4: expired, on the network to receive only
 OUTSIDE = "2348031234567"  # another network
 LAB = "2342064730433"  # a Ratelplus SIM put straight into the HSS: no line in RatelBSS
 OWN = ("2342064730",)  # Ratelplus's own range (RATEL_NUMBER_PREFIXES)
@@ -54,7 +55,7 @@ def factory(tmp_path: Path) -> Iterator[sessionmaker[Session]]:
     engine = sqlite_engine(str(tmp_path / "prepaid.db"))
     Base.metadata.create_all(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
-    lines = ((CALLER, "active"), (FRIEND, "active"), (BARRED, "suspended"))
+    lines = ((CALLER, "active"), (FRIEND, "active"), (BARRED, "suspended"), (LAPSED, "expired"))
     with factory() as s, s.begin():
         customer = Customer(
             name="Ada Test",
@@ -264,6 +265,27 @@ def test_a_suspended_line_cannot_call(factory: sessionmaker[Session], scope: Sco
     assert (decision.allowed, decision.reason) == (False, CallReason.LINE_NOT_IN_SERVICE)
 
 
+@pytest.mark.parametrize("charge_from", [LAUNCH, None], ids=["charging", "before-charging"])
+def test_an_expired_line_cannot_call_even_with_airtime(
+    factory: sessionmaker[Session], scope: Scope, charge_from: datetime | None
+) -> None:
+    """Decided 2026-11-30: an expired line stays on the network to receive, not to call."""
+    _top_up(factory, 10_000, line_id=4)
+    decision = _authorize(scope, caller=LAPSED, charge_from=charge_from)
+    assert (decision.allowed, decision.reason) == (False, CallReason.LINE_NOT_IN_SERVICE)
+    assert _balance(factory, line_id=4) == 10_000
+
+
+def test_an_expired_line_can_still_call_the_free_numbers(scope: Scope) -> None:
+    assert _authorize(scope, dialled="112", caller=LAPSED).allowed
+    assert _authorize(scope, "c2", dialled="199", caller=LAPSED, charge_from=None).allowed
+
+
+def test_a_call_to_an_expired_line_is_allowed(factory: sessionmaker[Session], scope: Scope) -> None:
+    _top_up(factory, 10_000)
+    assert _authorize(scope, dialled=LAPSED).allowed
+
+
 def test_a_huge_balance_is_still_capped(factory: sessionmaker[Session], scope: Scope) -> None:
     _top_up(factory, 100_000_000)
     assert _authorize(scope).max_seconds == MAX_CALL_SECONDS
@@ -414,6 +436,24 @@ def test_a_sender_that_is_not_a_line_is_not_billed(scope: Scope) -> None:
 def test_a_suspended_line_cannot_text(factory: sessionmaker[Session], scope: Scope) -> None:
     _top_up(factory, 1_000, line_id=3)
     assert _sms(scope, sender=BARRED) == (SmsOutcome.REFUSED_NOT_IN_SERVICE, 0)
+
+
+@pytest.mark.parametrize("charge_from", [LAUNCH, None], ids=["charging", "before-charging"])
+def test_an_expired_line_can_text_only_555(
+    factory: sessionmaker[Session], scope: Scope, charge_from: datetime | None
+) -> None:
+    """555 is how an expired customer loads a voucher (ADR 0015); every other text is refused."""
+    _top_up(factory, 1_000, line_id=4)
+    got = _sms(scope, "m1", sender=LAPSED, to=FRIEND, charge_from=charge_from)
+    assert got == (SmsOutcome.REFUSED_NOT_IN_SERVICE, 0)
+    got = _sms(scope, "m2", sender=LAPSED, to="555", charge_from=charge_from)
+    assert got == (SmsOutcome.FREE_SELF_CARE, 0)
+    assert _balance(factory, line_id=4) == 1_000
+
+
+def test_a_text_to_an_expired_line_is_sent(factory: sessionmaker[Session], scope: Scope) -> None:
+    _top_up(factory, 1_000)
+    assert _sms(scope, to=LAPSED) == (SmsOutcome.CHARGED, SMS_PRICE)
 
 
 def test_every_answer_is_recorded_once(factory: sessionmaker[Session], scope: Scope) -> None:

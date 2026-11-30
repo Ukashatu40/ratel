@@ -1,6 +1,6 @@
 import { ApiError } from "../../lib/api";
 import { mockFindLine } from "../lines/mock";
-import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, UsagePage } from "./types";
+import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // small deterministic random numbers, so the same line always shows the same data
@@ -26,13 +26,30 @@ export async function mockGetLine(key: string): Promise<LineDetail> {
   await wait(250);
   const l = need(key), n = num(l.imsi), r = rng(n), p = PLANS[l.planName] ?? PLANS["Starter 5GB"];
   const used = l.state === "out_of_data" ? p.total : l.state === "awaiting_activation" ? 0 : Math.round(p.total * (0.1 + r() * 0.75));
+  // Buckets valid now: an active or out-of-data line has its plan period; expired, suspended and the rest have none.
+  const current = (l.state === "active" || l.state === "out_of_data") && l.planEndsEpoch !== null;
+  const ends = l.planEndsEpoch;
   return {
-    lineId: l.lineId, planId: l.planId, imsi: l.imsi, iccid: l.iccid, msisdn: l.msisdn, state: l.state, customerId: `c-${n}`, customerName: l.customerName, planName: l.planName, planEndsEpoch: l.planEndsEpoch,
-    allowanceTotalBytes: p.total, allowanceUsedBytes: used, speedUlMbps: p.ul, speedDlMbps: p.dl,
-    staticIp: l.state === "awaiting_activation" ? null : `10.45.${Math.floor(n / 250)}.${(n % 250) + 2}`,
-    provisioning: l.state === "active" || l.state === "out_of_data" ? "active" : l.state === "suspended" ? "barred" : "provisioned",
-    networkCheck: l.state === "awaiting_activation" ? "unknown" : "matches",
+    lineId: l.lineId, planId: l.planId, imsi: l.imsi, iccid: l.iccid, msisdn: l.msisdn, state: l.state, customerId: `c-${n}`, customerName: l.customerName, planName: l.planName,
+    planEndsEpoch: current ? ends : null, allowanceEndedEpoch: !current && ends !== null && l.state !== "awaiting_activation" ? ends : null,
+    allowanceTotalBytes: current ? p.total : 0, allowanceUsedBytes: current ? used : 0,
+    buckets: current && ends !== null ? [{ bucketId: n, kind: "plan", name: l.planName, totalBytes: p.total, usedBytes: used, validFrom: ends - 7 * 86400, validTo: ends }] : [],
+    speedUlMbps: p.ul, speedDlMbps: p.dl,
     dailyUsage: Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10), bytes: Math.round((used / 7) * (0.4 + r() * 1.2)) })),
+  };
+}
+
+// What RatelLink would say for each state: in service with the internet as the state wants it, or not in service.
+export async function mockGetNetwork(key: string): Promise<NetworkCheck> {
+  await wait(300);
+  const l = need(key), n = num(l.imsi), p = PLANS[l.planName] ?? PLANS["Starter 5GB"];
+  const onNetwork = l.state === "active" || l.state === "out_of_data" || l.state === "expired";
+  return {
+    status: onNetwork ? "active" : "provisioned",
+    ueIp: onNetwork ? `10.45.${Math.floor(n / 250)}.${(n % 250) + 2}` : null,
+    apns: !onNetwork ? [] : l.state === "active" ? ["internet", "ims"] : ["ims"],
+    speedUlMbps: onNetwork ? p.ul : null, speedDlMbps: onNetwork ? p.dl : null,
+    matches: true, differences: [], checkedAt: nowSec(),
   };
 }
 

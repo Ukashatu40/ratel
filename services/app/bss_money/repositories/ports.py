@@ -461,8 +461,20 @@ class MoneyMoved:
     entries: int
 
 
+@dataclass(frozen=True)
+class AllowanceRow:
+    """One allowance bucket as RatelDesk shows it, named after the plan or bundle it came from."""
+
+    bucket: Bucket
+    name: str | None  # None when the plan or bundle row is gone (never deleted today)
+
+
 class MoneyReadRepository(Protocol):
     """Read-only views of the wallets, the ledger and usage, for RatelDesk. Never writes."""
+
+    def line_allowance(self, line_id: int) -> list[AllowanceRow]:
+        """Every bucket the line ever had, soonest end first. Read only: no row lock."""
+        ...
 
     def line_msisdn(self, line_id: int) -> str | None:
         """The line's number, or None if there is no such line."""

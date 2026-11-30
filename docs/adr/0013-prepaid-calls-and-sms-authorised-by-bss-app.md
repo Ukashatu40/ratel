@@ -80,3 +80,12 @@ Kamailio needs no certificate and talks plain HTTP inside the `ratel_ims` networ
 - A bundle bought from airtime during a call can take money the call has reserved; the call then
   ends with an unpaid remainder, as today. Rare; to close later by making purchases respect open
   reservations.
+
+## Amendment, 2026-11-30: an expired line only receives
+
+Decided by the project lead. Expiry no longer takes a line off the network (`/deactivate`): the
+internet is turned off and the ims APN stays, so the customer can still receive calls and texts and
+recharge through 555 and USSD. bss-app refuses every other call (`line_not_in_service`) and text
+(`refused_not_in_service`) from an expired line, before `CALL_CHARGING_FROM` too, since the line
+had no service at all before this change. Free numbers and texts to 555 stay allowed. See
+PRODUCT_RULES.md, line lifecycle.

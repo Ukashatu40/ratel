@@ -70,14 +70,15 @@ def test_out_of_data_to_active_uses_full_mode() -> None:
     assert t.calls == (data(DataMode.FULL),)
 
 
-def test_active_to_expired_calls_deactivate() -> None:
+def test_active_to_expired_turns_the_internet_off_and_keeps_the_line() -> None:
+    # Decided 2026-11-30: an expired line stays on the network (calls in, 555, USSD), no internet.
     t = validate_transition(LineState.ACTIVE, LineState.EXPIRED)
-    assert t.calls == (deactivate(),)
+    assert t.calls == (data(DataMode.OFF),)
 
 
-def test_out_of_data_to_expired_calls_deactivate() -> None:
+def test_out_of_data_to_expired_turns_the_internet_off_and_keeps_the_line() -> None:
     t = validate_transition(LineState.OUT_OF_DATA, LineState.EXPIRED)
-    assert t.calls == (deactivate(),)
+    assert t.calls == (data(DataMode.OFF),)
 
 
 def test_expired_to_active_calls_activate() -> None:

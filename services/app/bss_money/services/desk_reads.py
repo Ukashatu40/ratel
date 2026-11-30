@@ -13,6 +13,7 @@ from app.bss_lines.repositories.desk_ports import AttentionRow, DeskReadReposito
 from app.bss_lines.services.desk_reads import KYC_STATUSES, offset_of, with_all  # noqa: F401
 from app.bss_money.domain.days import last_days
 from app.bss_money.repositories.ports import (
+    AllowanceRow,
     LedgerRow,
     LineCallRow,
     LineUsageRow,
@@ -119,6 +120,39 @@ def _decode(cursor: str) -> datetime:
         return datetime.fromtimestamp(int(cursor), tz=UTC)
     except (ValueError, OverflowError, OSError):
         raise BadCursor from None
+
+
+@dataclass(frozen=True)
+class LineAllowance:
+    """A line's data as the rating job sees it, from its allowance buckets.
+
+    The totals count the buckets valid now (started, not yet ended), as the rating job uses them,
+    including ones already used up. `valid_to` is the latest end among them. `last_ended` is the
+    latest end of a bucket that has ended, for a line with nothing valid now ("ended 26 Nov").
+    `buckets` are the ones valid now or still to come, soonest end first.
+    """
+
+    data_bytes_total: int
+    data_bytes_used: int
+    valid_to: datetime | None
+    last_ended: datetime | None
+    buckets: list[AllowanceRow]
+
+    @property
+    def data_bytes_left(self) -> int:
+        return self.data_bytes_total - self.data_bytes_used
+
+
+def line_allowance(rows: list[AllowanceRow], now: datetime) -> LineAllowance:
+    current = [r for r in rows if r.bucket.is_valid_at(now)]
+    ended = [r.bucket.valid_to for r in rows if r.bucket.valid_to <= now]
+    return LineAllowance(
+        data_bytes_total=sum(r.bucket.data_bytes_total for r in current),
+        data_bytes_used=sum(r.bucket.data_bytes_used for r in current),
+        valid_to=max((r.bucket.valid_to for r in current), default=None),
+        last_ended=max(ended, default=None),
+        buckets=[r for r in rows if r.bucket.valid_to > now],
+    )
 
 
 def line_usage(
