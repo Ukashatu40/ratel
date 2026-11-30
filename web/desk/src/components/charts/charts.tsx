@@ -79,7 +79,7 @@ export function RingChart({ fraction, label, sub, color = "#00338d", size = 150,
   return (
     <svg width={size} height={size} role="img" aria-label={`${label} ${sub}`}>
       <circle cx={m} cy={m} r={r} fill="none" stroke="#e8effc" strokeWidth={thickness} />
-      <circle cx={m} cy={m} r={r} fill="none" stroke={color} strokeWidth={thickness} strokeLinecap="round" strokeDasharray={`${c * f} ${c}`} transform={`rotate(-90 ${m} ${m})`} />
+      {f > 0 && <circle cx={m} cy={m} r={r} fill="none" stroke={color} strokeWidth={thickness} strokeLinecap="round" strokeDasharray={`${c * f} ${c}`} transform={`rotate(-90 ${m} ${m})`} />}
       <text x={m} y={m + 8} textAnchor="middle" fontSize="28" fontWeight="700" fill="#0f2038">{label}</text>
       <text x={m} y={m + 28} textAnchor="middle" fontSize="12" fill="#64748b">{sub}</text>
     </svg>
