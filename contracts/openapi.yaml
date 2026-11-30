@@ -298,6 +298,30 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/data-blocks:
+    get:
+      tags: [RatelMeter]
+      operationId: meter_get_data_blocks
+      summary: The lines whose internet core-up must stop.
+      description: |
+        The IMSIs of every line whose data is stopped (ADR 0016): the plan ended (`expired`), or the
+        allowance is used up on a plan that stops data (`out_of_data`, `on_exhaustion` `stop`). The
+        RatelMeter agent on core-up reads it every 30 seconds in gate mode, turns the IMSIs into
+        addresses with `link_list_assignments`, and drops those addresses' internet traffic, except
+        DNS and HTTPS to the RatelPay page. Calls and texts are never affected. `version` changes
+        exactly when the list does. Sorted, each IMSI once. Same key as `meter_ingest_usage`; the
+        proxy lets only core-up and the office reach it. Not cached (`Cache-Control: no-store`).
+      responses:
+        "200":
+          description: The lines whose data is stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataBlockList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/calls:
     post:
       tags: [RatelMeter]
@@ -3637,6 +3661,23 @@ components:
               period_end: 1791821100
               bytes_up: 1048576
               bytes_down: 5242880
+    DataBlockList:
+      type: object
+      required: [version, count, imsis]
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+          description: A fingerprint of the list. The same list always has the same version.
+        count:
+          type: integer
+          minimum: 0
+        imsis:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Imsi"
     UsageList:
       type: object
       required: [records, next_cursor]

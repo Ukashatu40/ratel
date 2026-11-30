@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,4 +55,33 @@ class CallSettings(BaseSettings):
     call_settle_seconds: int = 10
     # An answered call with no BYE after this long is dropped and counted (default: 6 hours).
     call_open_max_seconds: int = 21_600
+    log_level: str = "INFO"
+
+
+class GateSettings(BaseSettings):
+    """Settings for gate mode on core-up (ADR 0016): stop the internet of the lines bss-app lists.
+
+    It reads the same env file as data mode: the same two keys and base URLs, plus its own GATE_
+    settings. `off` is the default, so installing the service blocks nobody until it is set."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="METER_AGENT_", case_sensitive=False, extra="ignore"
+    )
+
+    ratel_link_base_url: str = "http://127.0.0.1:4010"
+    ratel_link_api_key: SecretStr
+    meter_api_base_url: str = "http://127.0.0.1:18082"
+    api_key: SecretStr
+    gate_mode: Literal["off", "report", "enforce"] = "off"
+    gate_interval_seconds: int = Field(default=30, ge=10, le=3600)
+    # The RatelPay host's IPv4 addresses, comma separated: a blocked phone may still reach them on
+    # HTTPS to buy a bundle. Real addresses only in /etc/ratel-meter/ratel-meter.env.
+    gate_allow_addresses: str = ""
+    # The table that deploy/core-up/ratel-gate.nft loads.
+    nft_path: Path = Path("/usr/sbin/nft")
+    nft_timeout_seconds: float = 10.0
+    gate_family: str = "inet"
+    gate_table: str = "ratel_gate"
+    gate_blocked_set: str = "blocked"
+    gate_allowed_set: str = "allowed"
     log_level: str = "INFO"
