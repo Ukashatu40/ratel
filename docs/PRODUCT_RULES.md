@@ -58,7 +58,7 @@ returns to whichever of `active` or `out_of_data` it was in (stored as `state_be
 | awaiting_activation | active | First plan paid for and KYC verified | `/activate` with the plan's speeds, voice true |
 | active | out_of_data | Allowance used up before the plan expires | `/data` mode slow with the plan's slow speeds, or mode off, per the plan's `on_exhaustion` |
 | out_of_data | active | Customer buys a bundle or a new plan | `/data` mode full with the plan's speeds |
-| active or out_of_data | expired | Plan validity ends without renewal | `/data` mode off: the line stays on the network to receive (decided 2026-11-30, below) |
+| active or out_of_data | expired | Plan validity ends without renewal | `/data` mode off: no internet; calls and texts go on from airtime (decided 2026-11-30 and 2026-12-01, below) |
 | expired | active | Customer buys a plan | `/activate` (rewrites the subscriber, internet included) |
 | active or out_of_data | suspended | Customer care action, with a reason | `/deactivate` |
 | suspended | the state it had before | Customer care action, with a reason | `/activate`, then `/data` if it was `out_of_data` |
@@ -70,7 +70,13 @@ Rules:
 - No line activates until the customer's KYC is verified.
 - A transition not in the table is refused, and tests prove it.
 - Until live changes (CHG-6) land, a slowed or cut line may keep its old service until its phone next reattaches.
-- **Decided 2026-11-30 (project lead), an expired line only receives.** Before, expiry called `/deactivate`, which took the
+- **Decided 2026-12-01 (project lead), a plan ending stops browsing, never calls.** An expired line, like an
+  out-of-data one, has no internet but makes and receives calls and texts paid from its airtime, as other
+  operators do. Only a suspended or terminated line is refused. This replaces the "only receives" rule of
+  2026-11-30 below for what the line may send; the network side (internet APN removed, ims APN kept) is
+  unchanged. Still to prove in the lab: that phones attach with only the ims APN (Open5GS 2.8 rejects an
+  attach that names an APN the subscriber lacks).
+- **Decided 2026-11-30 (project lead), an expired line only receives** (what it may send replaced on 2026-12-01, above). Before, expiry called `/deactivate`, which took the
   line off the network: no calls, no texts, no USSD, so the customer could not text a recharge PIN to 555 or dial
   `*555#`, and only an agent could bring the line back. Now the internet APN is removed and the ims APN stays. The line
   can receive calls and texts, call the free numbers (112, 199, customer care), text 555 and use USSD. bss-app's

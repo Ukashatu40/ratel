@@ -2032,9 +2032,9 @@ paths:
         than ten seconds of airtime refuses the call (`insufficient_balance`). Calls to the free
         numbers (FREE_CALL_NUMBERS: emergency 112, 199, customer care) are never refused or
         limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor callers that are
-        not a line in RatelBSS (`not_billed`). An expired line only receives: any call from it but
-        to a free number is refused (`line_not_in_service`), before CALL_CHARGING_FROM too
-        (PRODUCT_RULES.md, decided 2026-11-30). `max_seconds` 0 means no limit. Asked again with
+        not a line in RatelBSS (`not_billed`). An expired line calls from its airtime like an
+        active one; only a suspended line is refused (`line_not_in_service`) (PRODUCT_RULES.md,
+        decided 2026-12-01). `max_seconds` 0 means no limit. Asked again with
         the same `call_id`, the answer is the same and nothing more is held, so no
         `Idempotency-Key` is needed (one is accepted). Not public: voice VM only, through the
         reverse proxy, which adds the key.
@@ -2104,9 +2104,9 @@ paths:
         else (another network, another short code) is refused and not charged
         (`refused_off_net`): there is no SMS interconnect. Before CALL_CHARGING_FROM nothing is
         refused or charged (`free_charging_off`), and senders that are not a line in RatelBSS
-        never are (`not_billed`). An expired line may only text 555: anything else from it is
-        refused (`refused_not_in_service`), before CALL_CHARGING_FROM too (PRODUCT_RULES.md,
-        decided 2026-11-30). Charged once per `message_id`: asked again, the first answer
+        never are (`not_billed`). An expired line texts from its airtime like an active one; only
+        a suspended line is refused (`refused_not_in_service`) (PRODUCT_RULES.md, decided
+        2026-12-01). Charged once per `message_id`: asked again, the first answer
         comes back and nothing more is charged. Not public: voice VM only, through the reverse
         proxy.
       parameters:

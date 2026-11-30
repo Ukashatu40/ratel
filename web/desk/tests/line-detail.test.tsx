@@ -152,12 +152,12 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     expect(screen.getByLabelText("Allowance buckets")).toHaveTextContent(/Lab weekly: 1\.5 GB left.*Bundle: 1\.0 GB left/);
   });
 
-  it("says when an expired line's data ended and that it can still receive", async () => {
+  it("says when an expired line's data ended and that calls and texts still work", async () => {
     const expired = { ...base, state: "expired" as const, planEndsEpoch: null, allowanceEndedEpoch: PLAN_END, allowanceTotalBytes: 0, allowanceUsedBytes: 0, buckets: [] };
     renderOverview(expired, async () => ({ ...inService, apns: ["ims"] }));
     expect(screen.getByText("No data allowance")).toBeInTheDocument();
     expect(screen.getByText(/^Ended /)).toBeInTheDocument();
-    expect(screen.getByText(/stays on the network without internet/)).toBeInTheDocument();
+    expect(screen.getByText(/stays on the network without internet: calls and texts still work/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /no allowance/ }).querySelectorAll("circle")).toHaveLength(1); // no dot for an empty ring
     expect(await screen.findByText("Off")).toBeInTheDocument();
   });

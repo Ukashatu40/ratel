@@ -79,8 +79,8 @@ What it does, and does not do:
   transaction, so a crash rates nothing twice. Running it twice in a row changes nothing.
 - A line whose allowance is used up goes `active` to `out_of_data` through the state machine, once. RatelLink gets
   `/data` (slow speeds or off, as the plan says); calls are not touched. A line whose validity ended with no
-  renewal goes to `expired` (`/data` off: no internet, but it stays on the network to receive calls and texts and to
-  reach 555 and USSD; decided 2026-11-30). If RatelLink is down, the change is tried again on the next run.
+  renewal goes to `expired` (`/data` off: no internet; it stays on the network and calls and texts from airtime;
+  decided 2026-11-30 and 2026-12-01). If RatelLink is down, the change is tried again on the next run.
 - A line that has **never had an allowance** is rated but never cut, so a line made by hand in the lab does not
   lose service. A SIM with no line keeps its records unrated until a line exists.
 - **A line gets its data back when it has allowance again.** A purchase (a bundle, or a plan) creates the bucket;
