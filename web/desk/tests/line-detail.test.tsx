@@ -158,6 +158,7 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     expect(screen.getByText("No data allowance")).toBeInTheDocument();
     expect(screen.getByText(/^Ended /)).toBeInTheDocument();
     expect(screen.getByText(/stays on the network without internet/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /no allowance/ }).querySelectorAll("circle")).toHaveLength(1); // no dot for an empty ring
     expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 

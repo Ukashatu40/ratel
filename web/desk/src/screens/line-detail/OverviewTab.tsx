@@ -102,7 +102,8 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
       {line.state === "expired" && (
         <div className="ld-info">
           The plan has ended. The line stays on the network without internet: it can receive calls and texts, call 112 and 199, text 555 and dial
-          USSD to recharge. Other calls and texts wait until the plan is renewed. (A line that expired before 30 Nov 2026 is off the network until then.)
+          USSD to recharge. Other calls and texts wait until the plan is renewed. If the network check below says RatelLink gives it no service,
+          it expired before this rule was deployed and stays off the network until it is renewed.
         </div>
       )}
       <div className="ld-grid">
