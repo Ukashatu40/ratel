@@ -198,7 +198,7 @@ The data APN is `ratelplus.net` from the release that carries ADR 0017. Subscrib
 it still have `internet`. After installing that release on core-cp:
 
 1. Dry run, as the service user with the service's own settings (counts only, changes nothing):
-   `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli rename-data-apn`
+   `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p Environment=PYTHONPATH=/opt/ratel-link/current/services -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli rename-data-apn`
 2. Change the phones still set to APN `internet` to `ratelplus.net` (type `default,supl`).
 3. Run it again with `--apply`. It prints how many subscribers and line records it renamed.
 4. Each phone picks it up at its next attach (airplane mode off and on). The MME log must show
