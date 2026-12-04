@@ -1,3 +1,4 @@
+import dataclasses
 import io
 import logging
 import re
@@ -190,7 +191,7 @@ def test_no_option_accepts_a_key_or_a_secret() -> None:
                     walk(child)
 
     walk(build_parser())
-    assert options == {"--help", "--id", "--name", "--generation", "--out"}
+    assert options == {"--help", "--id", "--name", "--generation", "--out", "--apply"}
 
 
 # --- key generate (needs no database) -----------------------------------------------------------
@@ -295,3 +296,35 @@ def test_stdout_carries_only_the_key_even_with_real_logging(
     assert captured.out.count("\n") == 1
     assert "api_key.created" in captured.err
     assert captured.out.strip() not in captured.err
+
+
+# --- rename-data-apn (ADR 0017) -------------------------------------------------------------------
+
+
+def test_rename_data_apn_is_a_dry_run_unless_apply_is_given() -> None:
+    from ratel_link.services.data_apn_rename import RenameReport
+
+    calls: list[bool] = []
+
+    def rename(apply: bool) -> RenameReport:
+        calls.append(apply)
+        return RenameReport(3, 3 if apply else 0, 2, 2 if apply else 0)
+
+    h = Harness()
+    h.services = dataclasses.replace(h.services, rename_data_apn=rename)
+    assert h.cli("rename-data-apn") == 0
+    assert calls == [False]
+    assert (
+        "dry run, nothing changed" in h.out.getvalue()
+        and "subscribers to rename: 3" in h.out.getvalue()
+    )
+    assert h.cli("rename-data-apn", "--apply") == 0
+    assert calls == [False, True]
+    assert "subscribers renamed: 3 of 3" in h.out.getvalue()
+    assert "line records renamed: 2 of 2" in h.out.getvalue()
+
+
+def test_rename_data_apn_without_the_service_fails_cleanly() -> None:
+    h = Harness()
+    assert h.cli("rename-data-apn") == 1
+    assert "not available" in h.err.getvalue()

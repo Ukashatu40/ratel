@@ -21,6 +21,7 @@ from ratel_link.domain.audit import AuditEntry
 from ratel_link.domain.ip_pool import IpAllocation
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.sim_keys import SimKeyDocument
+from ratel_link.domain.subscriber import DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
 
 SIM_KEY = "sim_key"
 API_KEY = "api_key"
@@ -195,6 +196,15 @@ class MongoLineStateRepository:
     def put(self, state: LineState) -> None:
         self._collection.replace_one({"imsi": state.imsi}, state.to_document(), upsert=True)
 
+    def count_with_apn(self, name: str) -> int:
+        return self._collection.count_documents({"apns": name})
+
+    def rename_apn(self, old: str, new: str) -> int:
+        result = self._collection.update_many(
+            {"apns": old}, {"$set": {"apns.$[a]": new}}, array_filters=[{"a": old}]
+        )
+        return result.modified_count
+
 
 SUBSCRIBERS = "subscribers"
 _SESSIONS = "slice.0.session"
@@ -241,21 +251,38 @@ class MongoSubscriberRepository:
         )
         return result.upserted_id is not None
 
+    def _drop_hand_added_copy(self, imsi: str) -> None:
+        # A document that has both names got a hand-added `ratelplus.net` copy of the data session
+        # before the rename (the 2026-12-04 test). RatelLink's own session is the old one, at
+        # position 0, so the copy goes and the old one is renamed where it stands.
+        self._collection.update_one(
+            {"imsi": imsi, f"{_SESSIONS}.name": {"$all": list(DATA_APN_NAMES)}},
+            {"$pull": {_SESSIONS: {"name": DATA_APN}}},
+        )
+
     def set_internet_speeds(
         self, imsi: str, ambr: Mapping[str, Any], session_if_absent: Mapping[str, Any]
     ) -> bool:
-        has_internet = {"imsi": imsi, f"{_SESSIONS}.name": "internet"}
-        no_internet = {"imsi": imsi, f"{_SESSIONS}.name": {"$ne": "internet"}}
+        names = list(DATA_APN_NAMES)
+        has_data = {"imsi": imsi, f"{_SESSIONS}.name": {"$in": names}}
+        no_data = {"imsi": imsi, f"{_SESSIONS}.name": {"$nin": names}}
         for _ in range(3):  # a second caller may add or remove the session between the two steps
+            self._drop_hand_added_copy(imsi)
             changed = self._collection.update_one(
-                has_internet,
-                {"$set": {"ambr": dict(ambr), f"{_SESSIONS}.$[s].ambr": dict(ambr)}},
-                array_filters=[{"s.name": "internet"}],
+                has_data,
+                {
+                    "$set": {
+                        "ambr": dict(ambr),
+                        f"{_SESSIONS}.$[s].ambr": dict(ambr),
+                        f"{_SESSIONS}.$[s].name": DATA_APN,  # renames an old `internet` session
+                    }
+                },
+                array_filters=[{"s.name": {"$in": names}}],
             )
             if changed.matched_count:
                 return True
             added = self._collection.update_one(
-                no_internet,
+                no_data,
                 {
                     "$set": {"ambr": dict(ambr)},
                     "$push": {_SESSIONS: {"$each": [dict(session_if_absent)], "$position": 0}},
@@ -269,9 +296,22 @@ class MongoSubscriberRepository:
 
     def remove_internet(self, imsi: str) -> bool:
         result = self._collection.update_one(
-            {"imsi": imsi}, {"$pull": {_SESSIONS: {"name": "internet"}}}
+            {"imsi": imsi}, {"$pull": {_SESSIONS: {"name": {"$in": list(DATA_APN_NAMES)}}}}
         )
         return result.matched_count == 1
+
+    def imsis_with_old_data_apn(self) -> list[str]:
+        cursor = self._collection.find({f"{_SESSIONS}.name": OLD_DATA_APN}, {"imsi": 1, "_id": 0})
+        return [doc["imsi"] for doc in cursor]
+
+    def rename_data_session(self, imsi: str) -> bool:
+        self._drop_hand_added_copy(imsi)
+        result = self._collection.update_one(
+            {"imsi": imsi, f"{_SESSIONS}.name": OLD_DATA_APN},
+            {"$set": {f"{_SESSIONS}.$[s].name": DATA_APN}},
+            array_filters=[{"s.name": OLD_DATA_APN}],
+        )
+        return result.modified_count == 1
 
     def remove_line(self, imsi: str) -> bool:
         return self._collection.delete_one({"imsi": imsi}).deleted_count == 1

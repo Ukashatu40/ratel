@@ -24,8 +24,8 @@ from common.logging import log_event
 from common.timeutil import utc_now
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.subscriber import (
+    DATA_APN,
     IMS,
-    INTERNET,
     activation_fields,
     speed_from_mbps,
 )
@@ -114,7 +114,7 @@ class LineActivationService:
             status="active",
             updated_at=self._now(),
             msisdn=msisdn,
-            apns=(INTERNET, IMS) if voice else (INTERNET,),
+            apns=(DATA_APN, IMS) if voice else (DATA_APN,),
             ue_ip=ue_ip,
             speed_ul_mbps=speed_ul_mbps,
             speed_dl_mbps=speed_dl_mbps,

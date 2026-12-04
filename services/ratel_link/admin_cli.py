@@ -8,6 +8,8 @@
     python -m ratel_link.admin_cli api-key disable --id bss-app
     python -m ratel_link.admin_cli api-key list
     python -m ratel_link.admin_cli api-key check-expiry
+    python -m ratel_link.admin_cli rename-data-apn            (dry run: counts only)
+    python -m ratel_link.admin_cli rename-data-apn --apply
 
 A new API key is printed once, to stdout, and never goes through the logging system. No option
 accepts a key. Nothing here prints a hash or the encryption key.
@@ -30,11 +32,18 @@ from common.logging import configure_logging
 from common.timeutil import utc_now
 from ratel_link.config import Settings
 from ratel_link.domain.api_keys import ApiKeyGeneration
-from ratel_link.repositories.mongo import MongoApiKeyRepository, ensure_indexes, open_database
+from ratel_link.repositories.mongo import (
+    MongoApiKeyRepository,
+    MongoLineStateRepository,
+    MongoSubscriberRepository,
+    ensure_indexes,
+    open_database,
+)
 from ratel_link.repositories.ports import ApiKeyRepository
 from ratel_link.security.key_provider import write_new_key_file
 from ratel_link.services import api_key_admin
 from ratel_link.services.api_key_admin import ApiKeyError, KeyPolicy
+from ratel_link.services.data_apn_rename import RenameReport, rename_data_apn
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,8 @@ class Services:
     create_indexes: Callable[[], list[str]]
     out: TextIO
     err: TextIO
+    # apply -> report. Built only when this command runs: the other commands never open RatelCore.
+    rename_data_apn: Callable[[bool], RenameReport] | None = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -74,6 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
     disable.add_argument("--id", required=True)
     api.add_parser("list", help="show systems and key lifetimes (never keys or hashes)")
     api.add_parser("check-expiry", help="log api_key.expiring for keys close to expiry")
+
+    rename = commands.add_parser(
+        "rename-data-apn",
+        help="rename the data APN from internet to ratelplus.net (dry run unless --apply)",
+    )
+    rename.add_argument("--apply", action="store_true", help="make the change (default: count)")
     return parser
 
 
@@ -103,6 +120,21 @@ def run(args: argparse.Namespace, svc: Services) -> int:
         if args.command == "init-db":
             for name in svc.create_indexes():
                 svc.out.write(f"index ready: {name}\n")
+        elif args.command == "rename-data-apn":
+            if svc.rename_data_apn is None:
+                svc.err.write("error: rename-data-apn is not available\n")
+                return 1
+            r = svc.rename_data_apn(args.apply)
+            if args.apply:
+                svc.out.write(
+                    f"subscribers renamed: {r.subscribers_renamed} of {r.subscribers_found}\n"
+                    f"line records renamed: {r.lines_renamed} of {r.lines_found}\n"
+                )
+            else:
+                svc.out.write(
+                    f"dry run, nothing changed. subscribers to rename: {r.subscribers_found}, "
+                    f"line records to rename: {r.lines_found}. Run again with --apply.\n"
+                )
         elif args.action == "create":
             token = api_key_admin.create_system(svc.api_keys, args.id, args.name, now, svc.policy)
             _show_new_key(svc, token, args.id, 1)
@@ -173,6 +205,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         create_indexes=lambda: ensure_indexes(database),
         out=sys.stdout,
         err=sys.stderr,
+        rename_data_apn=lambda apply: rename_data_apn(
+            MongoSubscriberRepository(database.client[settings.open5gs_db_name]),
+            MongoLineStateRepository(database),
+            apply,
+        ),
     )
     try:
         return run(args, services)

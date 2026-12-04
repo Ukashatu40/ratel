@@ -119,7 +119,7 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     speedUlMbps: 10, speedDlMbps: 20, dailyUsage: [{ date: "2026-11-23", bytes: 30000000 }],
   };
   const inService: NetworkCheck = {
-    status: "active", ueIp: "10.45.0.2", apns: ["internet", "ims"], speedUlMbps: 10, speedDlMbps: 20, matches: true, differences: [], checkedAt: 1794700000,
+    status: "active", ueIp: "10.45.0.2", apns: ["ratelplus.net", "ims"], speedUlMbps: 10, speedDlMbps: 20, matches: true, differences: [], checkedAt: 1794700000,
   };
 
   function renderOverview(line: LineDetail, network: () => Promise<NetworkCheck>) {
@@ -160,6 +160,11 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     expect(screen.getByText(/stays on the network without internet: calls and texts still work/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /no allowance/ }).querySelectorAll("circle")).toHaveLength(1); // no dot for an empty ring
     expect(await screen.findByText("Off")).toBeInTheDocument();
+  });
+
+  it("counts the data APN under its old name too while the rename runs", async () => {
+    renderOverview(base, async () => ({ ...inService, apns: ["internet", "ims"] }));
+    expect(await screen.findByText("On, 10 up / 20 down Mbps")).toBeInTheDocument();
   });
 
   it("keeps \"Not started\" for a line that is not activated yet", () => {

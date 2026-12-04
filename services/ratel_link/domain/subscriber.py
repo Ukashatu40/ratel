@@ -7,7 +7,7 @@ summarised without addresses in docs/RATELCORE_INTEGRATION_FACTS.md. The rules t
   writes `sqn`, `imeisv`, `mme_host`, `mme_realm`, `mme_timestamp` and `purge_flag` into it;
 - `security.sqn` is never written;
 - every integer is a Python `int` (stored as int32), never a float, and keys are strings;
-- the `internet` session is always first in the session list;
+- the data session is always first in the session list;
 - the voice (`ims`) session comes from a template exported from the lab, never from this file.
 
 The documents built here hold Ki and OPc. They are wrapped so that printing them shows nothing.
@@ -24,7 +24,15 @@ from typing import Any
 
 from pydantic import SecretStr
 
-INTERNET = "internet"
+# The data APN. It was `internet` until 2026-12-04, when it became `ratelplus.net`, the APN the
+# network's earlier core used and that customers' phones already carry (ADR 0017). A phone that
+# names an APN its subscriber does not have is refused at attach, so the name matters.
+DATA_APN = "ratelplus.net"
+# The old name. Documents written before the rename carry it until `rename-data-apn` has run, so
+# every data operation treats a session with either name as the one data session and writes the
+# new name. Remove once no document carries it.
+OLD_DATA_APN = "internet"
+DATA_APN_NAMES = (DATA_APN, OLD_DATA_APN)
 IMS = "ims"
 
 # Speed units in the subscriber document: 0 bps, 1 Kbps, 2 Mbps, 3 Gbps, 4 Tbps.
@@ -75,7 +83,7 @@ def ambr_document(upload: Speed, download: Speed) -> dict[str, dict[str, int]]:
     return {"downlink": download.to_document(), "uplink": upload.to_document()}
 
 
-# The internet session is IPv4 only (Open5GS session type 1). Usage is counted per IPv4 address
+# The data session is IPv4 only (Open5GS session type 1). Usage is counted per IPv4 address
 # on core-up (deploy/core-up/ratel-meter.nft); an IPv4v6 session (type 3) would let IPv6 traffic
 # through uncounted. The core was changed to IPv4 only on 2026-10-22 (SMF, UPF, ogstun). Do not
 # change this without counting IPv6 first.
@@ -83,9 +91,9 @@ INTERNET_SESSION_TYPE = 1
 
 
 def internet_session(ambr: Mapping[str, Any], ue_ip: str) -> dict[str, Any]:
-    """The data session: QCI 9, ARP 8, the plan speeds, and the line's fixed address."""
+    """The data session, named DATA_APN: QCI 9, ARP 8, the plan speeds, the fixed address."""
     return {
-        "name": INTERNET,
+        "name": DATA_APN,
         "type": INTERNET_SESSION_TYPE,
         "qos": {
             "index": 9,

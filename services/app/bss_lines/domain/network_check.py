@@ -17,6 +17,9 @@ What each RatelBSS state expects of RatelLink (PRODUCT_RULES.md, line lifecycle)
 Speeds are compared only where the internet APN is expected: RatelLink keeps the last speeds it
 wrote when the internet is turned off. RatelLink reports what it last wrote, not what the phone
 has now: a change reaches the phone at its next attach (CHG-6).
+
+"The internet APN" here is the data APN. It was named `internet` until 2026-12-04 and is now
+`ratelplus.net` (ADR 0017); RatelLink may report either name while the rename is under way.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from enum import StrEnum
 
 from app.bss_lines.domain.state_machine import LineState
 
-INTERNET = "internet"
+DATA_APNS = ("ratelplus.net", "internet")  # the data APN, new name first (ADR 0017)
 IMS = "ims"
 
 
@@ -93,7 +96,7 @@ def differences(
     else:  # out of data on a plan that stops, or expired
         speeds = None
 
-    has_internet = INTERNET in view.apns
+    has_internet = any(apn in DATA_APNS for apn in view.apns)
     if speeds is None:
         if has_internet:
             found.append(Difference.INTERNET_ON)

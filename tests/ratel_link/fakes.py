@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -17,6 +18,7 @@ from ratel_link.domain.audit import AuditEntry
 from ratel_link.domain.ip_pool import IpAllocation
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.sim_keys import SimKeyDocument
+from ratel_link.domain.subscriber import DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
 from ratel_link.security.key_provider import KEY_BYTES, KeyUnavailableError
 
 
@@ -168,6 +170,18 @@ class InMemoryLineStateRepository:
     def put(self, state: LineState) -> None:
         self.states[state.imsi] = state
 
+    def count_with_apn(self, name: str) -> int:
+        return sum(1 for st in self.states.values() if name in st.apns)
+
+    def rename_apn(self, old: str, new: str) -> int:
+        changed = 0
+        for imsi, st in self.states.items():
+            if old in st.apns:
+                apns = tuple(new if a == old else a for a in st.apns)
+                self.states[imsi] = replace(st, apns=apns)
+                changed += 1
+        return changed
+
 
 def _set_path(document: dict[str, Any], dotted: str, value: Any) -> None:
     """Set `a.b.c` inside nested dicts the way MongoDB's $set does, creating parents."""
@@ -209,18 +223,43 @@ class InMemorySubscriberRepository:
         if sessions is None:
             return False
         self.documents[imsi]["ambr"] = copy.deepcopy(dict(ambr))
+        self._drop_hand_added_copy(sessions)
         for session in sessions:
-            if session["name"] == "internet":
+            if session["name"] in DATA_APN_NAMES:
                 session["ambr"] = copy.deepcopy(dict(ambr))
+                session["name"] = DATA_APN
                 return True
         sessions.insert(0, copy.deepcopy(dict(session_if_absent)))
         return True
+
+    @staticmethod
+    def _drop_hand_added_copy(sessions: list[dict[str, Any]]) -> None:
+        names = {s["name"] for s in sessions}
+        if set(DATA_APN_NAMES) <= names:
+            sessions[:] = [s for s in sessions if s["name"] != DATA_APN]
 
     def remove_internet(self, imsi: str) -> bool:
         sessions = self._sessions(imsi)
         if sessions is None:
             return False
-        sessions[:] = [s for s in sessions if s["name"] != "internet"]
+        sessions[:] = [s for s in sessions if s["name"] not in DATA_APN_NAMES]
+        return True
+
+    def imsis_with_old_data_apn(self) -> list[str]:
+        return [
+            imsi
+            for imsi in self.documents
+            if any(s["name"] == OLD_DATA_APN for s in self._sessions(imsi) or [])
+        ]
+
+    def rename_data_session(self, imsi: str) -> bool:
+        sessions = self._sessions(imsi)
+        if sessions is None or not any(s["name"] == OLD_DATA_APN for s in sessions):
+            return False
+        self._drop_hand_added_copy(sessions)
+        for session in sessions:
+            if session["name"] == OLD_DATA_APN:
+                session["name"] = DATA_APN
         return True
 
     def remove_line(self, imsi: str) -> bool:

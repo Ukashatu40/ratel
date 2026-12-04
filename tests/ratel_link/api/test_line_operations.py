@@ -129,7 +129,7 @@ def test_the_line_then_reports_as_active_with_its_address_and_speeds(env: Env) -
     assert r.json() == {
         "status": "active",
         "msisdn": SYNTHETIC_MSISDN,
-        "apns": ["internet", "ims"],
+        "apns": ["ratelplus.net", "ims"],
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 10.0,
@@ -178,7 +178,7 @@ def test_a_line_without_voice_works_with_no_template() -> None:
     env = Env(voice_template=False)
     env.import_sim()
     assert env.post(ACTIVATE, good(voice=False)).status_code == 200
-    assert env.line().json()["apns"] == ["internet"]
+    assert env.line().json()["apns"] == ["ratelplus.net"]
 
 
 def test_a_full_pool_is_503_for_the_next_line() -> None:
@@ -274,7 +274,7 @@ def test_data_slow_off_and_full_round_trip(env: Env) -> None:
     assert (
         env.post(DATA, {"mode": "full", "speed_ul_mbps": 5, "speed_dl_mbps": 10}).status_code == 200
     )
-    assert env.line().json()["apns"] == ["internet", "ims"]
+    assert env.line().json()["apns"] == ["ratelplus.net", "ims"]
 
 
 def test_calling_survives_every_data_change(env: Env) -> None:

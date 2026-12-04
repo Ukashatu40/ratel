@@ -37,7 +37,7 @@ def test_stored_keys_without_service_are_provisioned() -> None:
 def test_a_stored_state_wins_over_the_provisioned_default() -> None:
     service, lines, sims = _env()
     sims.insert_if_absent(_keys(SYNTHETIC_IMSI))
-    lines.put(LineState(SYNTHETIC_IMSI, "active", NOW, ue_ip="10.45.0.2", apns=("internet",)))
+    lines.put(LineState(SYNTHETIC_IMSI, "active", NOW, ue_ip="10.45.0.2", apns=("ratelplus.net",)))
     view = service.get(SYNTHETIC_IMSI)
     assert view is not None and (view.status, view.ue_ip) == ("active", "10.45.0.2")
 

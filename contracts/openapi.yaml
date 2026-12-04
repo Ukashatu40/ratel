@@ -209,7 +209,7 @@ paths:
               example:
                 status: active
                 msisdn: "2340000000001"
-                apns: [internet, ims]
+                apns: [ratelplus.net, ims]
                 ue_ip: "10.45.0.2"
                 speed_ul_mbps: 5
                 speed_dl_mbps: 10
@@ -3378,8 +3378,8 @@ components:
           type: array
           items:
             type: string
-          examples: [[internet, ims]]
-          x-todo: Item shape is not specified. Strings (`internet`, `ims`) are a placeholder.
+          examples: [[ratelplus.net, ims]]
+          x-todo: Item shape is not specified. Strings (`ratelplus.net`, `ims`) are a placeholder.
         ue_ip:
           type: [string, "null"]
           description: Fixed IPv4 address from the 10.45.0.0/16 pool.

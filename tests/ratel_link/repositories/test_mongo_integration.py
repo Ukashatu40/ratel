@@ -50,6 +50,7 @@ from ratel_link.services.api_key_admin import KeyPolicy, create_system, revoke, 
 from ratel_link.services.assignments import AssignmentService
 from ratel_link.services.audit_log import AuditLog
 from ratel_link.services.authentication import ApiPrincipal, authenticate
+from ratel_link.services.data_apn_rename import RenameReport, rename_data_apn
 from ratel_link.services.ip_allocation import IpAllocator
 from ratel_link.services.sim_keys import SimKeyStore
 from tests.ratel_link.fakes import StaticKeyProvider
@@ -387,7 +388,7 @@ def _line(imsi: str = SYNTHETIC_IMSI, **changes: Any) -> LineState:
         "status": "active",
         "updated_at": utc_now(),
         "msisdn": "2340000000001",
-        "apns": ("internet", "ims"),
+        "apns": ("ratelplus.net", "ims"),
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 20.0,
@@ -494,7 +495,7 @@ def test_lines_and_assignments_over_http_against_mongodb(database: Database[Any]
 
     MongoLineStateRepository(database).put(_line())
     r = client.get(line, headers=headers)
-    assert r.json()["status"] == "active" and r.json()["apns"] == ["internet", "ims"]
+    assert r.json()["status"] == "active" and r.json()["apns"] == ["ratelplus.net", "ims"]
     assert HEX_KI not in r.text and HEX_OPC not in r.text
 
     allocator, _ = _allocator(database)
@@ -590,7 +591,7 @@ def test_activation_creates_the_document_with_the_types_the_core_reads(core: Dat
         "amf": "8000",
     }
     assert "sqn" not in doc["security"]
-    assert [s["name"] for s in doc["slice"][0]["session"]] == ["internet", "ims"]
+    assert [s["name"] for s in doc["slice"][0]["session"]] == ["ratelplus.net", "ims"]
     # BSON types, not Python types: the core wants int32 where the guide says so.
     for path in (
         "schema_version",
@@ -640,7 +641,7 @@ def test_reactivating_never_touches_what_the_hss_wrote(core: Database[Any]) -> N
     assert _count(core, {"imsi": SYNTHETIC_IMSI, "mme_timestamp": {"$type": "long"}}) == 1
     # ... while the fields RatelLink owns did change
     assert doc["ambr"]["downlink"] == {"value": 25, "unit": 2}
-    assert [s["name"] for s in doc["slice"][0]["session"]] == ["internet"]
+    assert [s["name"] for s in doc["slice"][0]["session"]] == ["ratelplus.net"]
 
 
 def test_fields_nobody_asked_about_are_left_alone(core: Database[Any]) -> None:
@@ -671,7 +672,9 @@ def test_two_lines_do_not_affect_each_other(core: Database[Any]) -> None:
     _activate(repo, SYNTHETIC_IMSI_2, voice=False)
     repo.remove_internet(SYNTHETIC_IMSI)
     other = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI_2})
-    assert other is not None and [s["name"] for s in other["slice"][0]["session"]] == ["internet"]
+    assert other is not None and [s["name"] for s in other["slice"][0]["session"]] == [
+        "ratelplus.net"
+    ]
 
 
 def test_removing_a_line_deletes_its_document_and_only_its_document(core: Database[Any]) -> None:
@@ -699,7 +702,7 @@ def test_a_line_activated_again_after_removal_gets_a_fresh_document(core: Databa
     assert doc is not None
     # What the HSS had written is gone with the old document (see line_deactivation.py).
     assert "sqn" not in doc["security"] and doc["imeisv"] == []
-    assert _names(core) == ["internet", "ims"]
+    assert _names(core) == ["ratelplus.net", "ims"]
 
 
 def _names(core: Database[Any], imsi: str = SYNTHETIC_IMSI) -> list[str]:
@@ -719,7 +722,7 @@ def test_data_off_removes_only_internet_and_on_puts_it_back_first(core: Database
 
     ambr = ambr_document(speed_from_mbps(2), speed_from_mbps(4))
     assert repo.set_internet_speeds(SYNTHETIC_IMSI, ambr, internet_session(ambr, "10.45.0.2"))
-    assert _names(core) == ["internet", "ims"]
+    assert _names(core) == ["ratelplus.net", "ims"]
     doc = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})
     assert doc is not None
     assert doc["slice"][0]["session"][1] == voice_before  # calling untouched throughout
@@ -739,7 +742,7 @@ def test_changing_the_speed_changes_only_the_internet_session_and_the_top_level(
     assert after is not None
     assert after["slice"][0]["session"][0]["ambr"] == ambr and after["ambr"] == ambr
     assert after["slice"][0]["session"][1] == before["slice"][0]["session"][1]
-    assert _names(core) == ["internet", "ims"]  # no second internet session was added
+    assert _names(core) == ["ratelplus.net", "ims"]  # no second internet session was added
     assert _count(core, {"imsi": SYNTHETIC_IMSI, "slice.0.session.0.ambr.downlink.unit": 1}) == 1
 
 
@@ -768,8 +771,95 @@ def test_simultaneous_speed_changes_never_duplicate_the_internet_session(
 
     with ThreadPoolExecutor(max_workers=16) as pool:
         assert all(pool.map(change, range(48)))
-    assert _names(core).count("internet") == 1
-    assert _names(core)[0] == "internet"
+    assert _names(core).count("ratelplus.net") == 1
+    assert _names(core)[0] == "ratelplus.net"
+
+
+# --- the data APN renamed from internet to ratelplus.net (ADR 0017) ------------------------------
+
+
+def _as_before_the_rename(core: Database[Any], imsi: str = SYNTHETIC_IMSI) -> None:
+    core["subscribers"].update_one({"imsi": imsi}, {"$set": {"slice.0.session.0.name": "internet"}})
+
+
+def test_a_speed_change_renames_an_old_data_session_and_adds_no_second_one(
+    core: Database[Any],
+) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    _as_before_the_rename(core)
+    ambr = ambr_document(speed_from_mbps(1), speed_from_mbps(2))
+    assert repo.set_internet_speeds(SYNTHETIC_IMSI, ambr, internet_session(ambr, "10.45.0.2"))
+    assert _names(core) == ["ratelplus.net", "ims"]
+    doc = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})
+    assert doc is not None and doc["slice"][0]["session"][0]["ambr"] == ambr
+
+
+def test_data_off_removes_an_old_data_session_too(core: Database[Any]) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    _as_before_the_rename(core)
+    assert repo.remove_internet(SYNTHETIC_IMSI) is True
+    assert _names(core) == ["ims"]
+
+
+def test_rename_keeps_the_session_where_it_is_and_changes_only_its_name(
+    core: Database[Any],
+) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    _activate(repo, SYNTHETIC_IMSI_2)
+    _as_before_the_rename(core)
+    before = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})
+    assert before is not None
+    assert repo.imsis_with_old_data_apn() == [SYNTHETIC_IMSI]
+    assert repo.rename_data_session(SYNTHETIC_IMSI) is True
+    assert repo.rename_data_session(SYNTHETIC_IMSI) is False  # again: nothing to do
+    after = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})
+    assert after is not None
+    old, new = before["slice"][0]["session"], after["slice"][0]["session"]
+    assert [s["name"] for s in new] == ["ratelplus.net", "ims"]
+    assert {**new[0], "name": "internet"} == old[0] and new[1] == old[1]
+    assert {k: v for k, v in after.items() if k != "slice"} == {
+        k: v for k, v in before.items() if k != "slice"
+    }
+    assert repo.imsis_with_old_data_apn() == []
+
+
+def test_rename_drops_a_hand_added_copy_and_keeps_the_first_session(core: Database[Any]) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    _as_before_the_rename(core)
+    copy_of_data = dict(
+        core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})["slice"][0]["session"][0]
+    )
+    copy_of_data["name"] = "ratelplus.net"
+    core["subscribers"].update_one(
+        {"imsi": SYNTHETIC_IMSI}, {"$push": {"slice.0.session": copy_of_data}}
+    )
+    assert _names(core) == ["internet", "ims", "ratelplus.net"]
+    assert repo.rename_data_session(SYNTHETIC_IMSI) is True
+    assert _names(core) == ["ratelplus.net", "ims"]
+
+
+def test_rename_data_apn_end_to_end_with_line_records(
+    database: Database[Any], core: Database[Any]
+) -> None:
+    subs = MongoSubscriberRepository(core)
+    lines = MongoLineStateRepository(database)
+    _activate(subs)
+    _as_before_the_rename(core)
+    lines.put(_line(apns=("internet", "ims")))
+    lines.put(_line(SYNTHETIC_IMSI_2, apns=("ims",)))
+    assert rename_data_apn(subs, lines, apply=False) == RenameReport(1, 0, 1, 0)
+    assert _names(core) == ["internet", "ims"]  # the dry run changed nothing
+    assert rename_data_apn(subs, lines, apply=True) == RenameReport(1, 1, 1, 1)
+    assert _names(core) == ["ratelplus.net", "ims"]
+    state = lines.get(SYNTHETIC_IMSI)
+    other = lines.get(SYNTHETIC_IMSI_2)
+    assert state is not None and state.apns == ("ratelplus.net", "ims")
+    assert other is not None and other.apns == ("ims",)
+    assert rename_data_apn(subs, lines, apply=True) == RenameReport(0, 0, 0, 0)
 
 
 # --- activate and data over HTTP against real MongoDB -----------------------------------------
@@ -806,7 +896,7 @@ def test_activate_and_data_over_http_against_mongodb(
     assert client.post("/v1/sims", json=imported, headers=headers).status_code == 200
     assert client.post(activate, json=body, headers=headers).status_code == 200
     assert client.post(activate, json=body, headers=headers).status_code == 200  # repeat
-    assert _count(core, {}) == 1 and _names(core) == ["internet", "ims"]
+    assert _count(core, {}) == 1 and _names(core) == ["ratelplus.net", "ims"]
 
     line = client.get(f"/v1/lines/{SYNTHETIC_IMSI}", headers=headers).json()
     assert (
@@ -814,7 +904,7 @@ def test_activate_and_data_over_http_against_mongodb(
         and line["ue_ip"] == "10.45.0.2"
         and line["apns"]
         == [
-            "internet",
+            "ratelplus.net",
             "ims",
         ]
     )
@@ -823,7 +913,7 @@ def test_activate_and_data_over_http_against_mongodb(
     assert _names(core) == ["ims"]
     on = {"mode": "full", "speed_ul_mbps": 5, "speed_dl_mbps": 10}
     assert client.post(data, json=on, headers=headers).status_code == 200
-    assert _names(core) == ["internet", "ims"]
+    assert _names(core) == ["ratelplus.net", "ims"]
     assigned = client.get("/v1/assignments", headers=headers).json()["assignments"]
     assert assigned == [{"ue_ip": "10.45.0.2", "imsi": SYNTHETIC_IMSI}]
 
