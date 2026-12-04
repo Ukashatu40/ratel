@@ -1,9 +1,11 @@
 """Change a line's data (POST /v1/lines/{imsi}/data): `full`, `slow` or `off`.
 
-Only the `internet` session is touched; calling (the `ims` session) never is, so running out of
-data never stops calls. `full` and `slow` set the internet speed (the session is put back at
-position 0 if it was removed), `off` removes it. Every change is a targeted update, never a
-replace, and the keys are not needed. The change reaches the phone at its next attach.
+Only the data session (DATA_APN, `ratelplus.net`; ADR 0017) is touched; calling (the `ims`
+session) never is, so running out of data never stops calls. `full` and `slow` set the data
+speed (the session is put back at position 0 if it was removed), `off` removes it. A data session
+still named `internet` is treated as the same session and given the new name. Every change is a
+targeted update, never a replace, and the keys are not needed. The change reaches the phone at its
+next attach.
 
 The operation is repeated on every call, even when the line's recorded state already matches, so
 a call also repairs a subscriber document that drifted. Only a real change is recorded and audited.
@@ -20,7 +22,8 @@ from common.logging import log_event
 from common.timeutil import utc_now
 from ratel_link.domain.line_state import DataMode
 from ratel_link.domain.subscriber import (
-    INTERNET,
+    DATA_APN,
+    DATA_APN_NAMES,
     SpeedError,
     ambr_document,
     internet_session,
@@ -68,7 +71,7 @@ class DataModeService:
         if state is None or state.status != "active" or state.ue_ip is None:
             raise NoActiveLineError
 
-        others = tuple(apn for apn in state.apns if apn != INTERNET)
+        others = tuple(apn for apn in state.apns if apn not in DATA_APN_NAMES)
         if mode == "off":
             if not self._subscribers.remove_internet(imsi):
                 raise SubscriberMissingError
@@ -83,7 +86,7 @@ class DataModeService:
             new = replace(
                 state,
                 data_mode=mode,
-                apns=(INTERNET, *others),
+                apns=(DATA_APN, *others),
                 speed_ul_mbps=speed_ul_mbps,
                 speed_dl_mbps=speed_dl_mbps,
                 updated_at=self._now(),

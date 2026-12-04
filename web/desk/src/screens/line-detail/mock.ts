@@ -47,7 +47,7 @@ export async function mockGetNetwork(key: string): Promise<NetworkCheck> {
   return {
     status: onNetwork ? "active" : "provisioned",
     ueIp: onNetwork ? `10.45.${Math.floor(n / 250)}.${(n % 250) + 2}` : null,
-    apns: !onNetwork ? [] : l.state === "active" ? ["internet", "ims"] : ["ims"],
+    apns: !onNetwork ? [] : l.state === "active" ? ["ratelplus.net", "ims"] : ["ims"],
     speedUlMbps: onNetwork ? p.ul : null, speedDlMbps: onNetwork ? p.dl : null,
     matches: true, differences: [], checkedAt: nowSec(),
   };

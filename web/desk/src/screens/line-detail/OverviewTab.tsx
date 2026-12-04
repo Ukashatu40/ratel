@@ -38,8 +38,10 @@ function allowanceView(line: LineDetail): { fraction: number; label: string; sub
   };
 }
 
+// The data APN is "ratelplus.net" (ADR 0017); RatelLink may still report the old name "internet" during the rename.
+const DATA_APNS = ["ratelplus.net", "internet"];
 const internetText = (n: NetworkCheck): string =>
-  n.status !== "active" ? "None" : !n.apns.includes("internet") ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `On, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "On";
+  n.status !== "active" ? "None" : !n.apns.some((a) => DATA_APNS.includes(a)) ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `On, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "On";
 
 function NetworkRows({ lineKey }: { lineKey: string }) {
   // Its own query: RatelLink not answering leaves the rest of the page working. Under ["line", key], so a care action refreshes it.

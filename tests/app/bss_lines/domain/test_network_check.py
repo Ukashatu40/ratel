@@ -20,7 +20,7 @@ PROVISIONED = NetworkView("provisioned", None, (), None, None, None)
 
 
 def _view(
-    apns: tuple[str, ...] = ("internet", "ims"),
+    apns: tuple[str, ...] = ("ratelplus.net", "ims"),
     ul: float | None = 10,
     dl: float | None = 20,
     msisdn: str | None = NUMBER,
@@ -74,3 +74,14 @@ def test_another_number_and_no_ims_apn_are_both_reported() -> None:
 
 def test_ratellink_not_giving_a_number_is_not_a_difference() -> None:
     assert differences(LineState.ACTIVE, NUMBER, STOPS, _view(msisdn=None)) == []
+
+
+def test_the_data_apn_counts_under_its_new_name_and_its_old_one() -> None:
+    # ADR 0017: the data APN is `ratelplus.net`; RatelLink may report `internet` during the rename.
+    for data_apn in ("ratelplus.net", "internet"):
+        view = _view(apns=(data_apn, "ims"))
+        assert differences(LineState.ACTIVE, NUMBER, STOPS, view) == []
+        assert differences(LineState.EXPIRED, NUMBER, STOPS, view) == [Difference.INTERNET_ON]
+    assert differences(LineState.ACTIVE, NUMBER, STOPS, _view(apns=("ims",))) == [
+        Difference.INTERNET_OFF
+    ]

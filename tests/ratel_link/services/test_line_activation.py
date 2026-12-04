@@ -94,14 +94,14 @@ def test_activation_writes_the_document_the_state_the_address_and_one_audit_entr
     doc = env.document()
     assert doc["msisdn"] == [SYNTHETIC_MSISDN]
     assert doc["security"]["k"] == SYNTHETIC_KI_HEX.upper()
-    assert [s["name"] for s in doc["slice"][0]["session"]] == ["internet", "ims"]
+    assert [s["name"] for s in doc["slice"][0]["session"]] == ["ratelplus.net", "ims"]
     assert doc["slice"][0]["session"][0]["ue"] == {"ipv4": "10.45.0.2"}
 
     state = env.lines.states[SYNTHETIC_IMSI]
     assert (state.status, state.ue_ip, state.apns, state.data_mode) == (
         "active",
         "10.45.0.2",
-        ("internet", "ims"),
+        ("ratelplus.net", "ims"),
         "full",
     )
     assert (state.speed_ul_mbps, state.speed_dl_mbps) == (5, 10)
@@ -159,8 +159,8 @@ def test_an_unusable_template_file_counts_as_no_voice() -> None:
 def test_a_line_without_voice_never_needs_the_template() -> None:
     env = Env(voice=False)
     env.activate(voice=False)
-    assert [s["name"] for s in env.document()["slice"][0]["session"]] == ["internet"]
-    assert env.lines.states[SYNTHETIC_IMSI].apns == ("internet",)
+    assert [s["name"] for s in env.document()["slice"][0]["session"]] == ["ratelplus.net"]
+    assert env.lines.states[SYNTHETIC_IMSI].apns == ("ratelplus.net",)
 
 
 def test_the_voice_session_is_the_template_without_a_fixed_address() -> None:
@@ -220,7 +220,7 @@ def test_different_settings_update_the_owned_fields_and_audit_the_change() -> No
     env.activate(msisdn=SYNTHETIC_MSISDN_2, speed_dl_mbps=20, voice=False)
     doc = env.document()
     assert doc["msisdn"] == [SYNTHETIC_MSISDN_2]
-    assert [s["name"] for s in doc["slice"][0]["session"]] == ["internet"]
+    assert [s["name"] for s in doc["slice"][0]["session"]] == ["ratelplus.net"]
     assert doc["slice"][0]["session"][0]["ambr"]["downlink"] == {"value": 20, "unit": 2}
     first, second = env.audit.entries
     assert first["after"]["msisdn"] == second["before"]["msisdn"] == SYNTHETIC_MSISDN
@@ -265,7 +265,7 @@ def test_reactivating_after_data_was_removed_puts_the_internet_session_back_firs
     env.activate()
     env.subscribers.remove_internet(SYNTHETIC_IMSI)
     env.activate()
-    assert [s["name"] for s in env.document()["slice"][0]["session"]] == ["internet", "ims"]
+    assert [s["name"] for s in env.document()["slice"][0]["session"]] == ["ratelplus.net", "ims"]
 
 
 # --- logging ----------------------------------------------------------------------------------

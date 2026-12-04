@@ -123,6 +123,7 @@ environment loaded (the same file the unit uses). `PYTHONPATH=services` is assum
 | Stop a whole system | `python -m ratel_link.admin_cli api-key disable --id bss-app` |
 | Show systems and key lifetimes (never keys) | `python -m ratel_link.admin_cli api-key list` |
 | Log keys close to expiry | `python -m ratel_link.admin_cli api-key check-expiry` |
+| Rename the data APN to `ratelplus.net` (once; dry run unless `--apply`) | `python -m ratel_link.admin_cli rename-data-apn` (see below) |
 
 Calling systems today: `bss-app` (RatelBSS) and `meter-agent` (the RatelMeter agent).
 
@@ -190,6 +191,21 @@ Do not paste the exposed value anywhere to "check" it. Say which kind it was and
    `startup.checks.failed` lines.
 4. `GET /healthz`, then `GET /readyz` (must be 200), then one authenticated call from a caller.
 5. If keys expired while it was down, `api-key rotate` and redistribute.
+
+## Renaming the data APN (once, ADR 0017)
+
+The data APN is `ratelplus.net` from the release that carries ADR 0017. Subscribers written before
+it still have `internet`. After installing that release on core-cp:
+
+1. Dry run, as the service user with the service's own settings (counts only, changes nothing):
+   `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli rename-data-apn`
+2. Change the phones still set to APN `internet` to `ratelplus.net` (type `default,supl`).
+3. Run it again with `--apply`. It prints how many subscribers and line records it renamed.
+4. Each phone picks it up at its next attach (airplane mode off and on). The MME log must show
+   `APN[ratelplus.net]` for it and no `Invalid APN`.
+
+Running it again finds nothing and changes nothing. Do not roll RatelLink back to an older release
+after step 3 without renaming back first (ADR 0017, Consequences).
 
 ## Proving a line works (the gate)
 

@@ -95,6 +95,14 @@ class LineStateRepository(Protocol):
         """Insert or replace the line's record."""
         ...
 
+    def count_with_apn(self, name: str) -> int:
+        """How many records list the APN `name`."""
+        ...
+
+    def rename_apn(self, old: str, new: str) -> int:
+        """Rename the APN `old` to `new` in every record. Returns how many changed."""
+        ...
+
 
 class SubscriberRepository(Protocol):
     """RatelCore's `subscribers` collection (Open5GS). RatelLink is its only writer.
@@ -113,14 +121,25 @@ class SubscriberRepository(Protocol):
     def set_internet_speeds(
         self, imsi: str, ambr: Mapping[str, Any], session_if_absent: Mapping[str, Any]
     ) -> bool:
-        """Set the speed of the internet session, or insert it at position 0 if it is not there.
+        """Set the speed of the data session, or insert it at position 0 if it is not there.
 
-        False if the line has no subscriber document.
+        A data session still named `internet` (OLD_DATA_APN) is renamed to DATA_APN in the same
+        step. False if the line has no subscriber document.
         """
         ...
 
     def remove_internet(self, imsi: str) -> bool:
-        """Remove the internet session and leave the ims session. False if there is no document."""
+        """Remove the data session, under either name, and leave the ims session. False if there
+        is no document."""
+        ...
+
+    def imsis_with_old_data_apn(self) -> list[str]:
+        """Every subscriber whose data session is still named `internet` (OLD_DATA_APN)."""
+        ...
+
+    def rename_data_session(self, imsi: str) -> bool:
+        """Rename the `internet` session to DATA_APN where it stands: same position, address,
+        speeds and rules. A hand-added DATA_APN copy is removed first. True if it was renamed."""
         ...
 
     def remove_line(self, imsi: str) -> bool:

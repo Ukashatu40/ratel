@@ -104,7 +104,7 @@ def test_a_stored_line_state_is_reported(env: Env) -> None:
             "active",
             datetime(2026, 10, 11, tzinfo=UTC),
             msisdn="2340000000001",
-            apns=("internet", "ims"),
+            apns=("ratelplus.net", "ims"),
             ue_ip="10.45.0.2",
             speed_ul_mbps=5.0,
             speed_dl_mbps=20.0,
@@ -115,7 +115,7 @@ def test_a_stored_line_state_is_reported(env: Env) -> None:
     assert body == {
         "status": "active",
         "msisdn": "2340000000001",
-        "apns": ["internet", "ims"],
+        "apns": ["ratelplus.net", "ims"],
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 20.0,

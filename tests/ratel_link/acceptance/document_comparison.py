@@ -151,7 +151,7 @@ def synthetic_template() -> dict[str, Any]:
                 "default_indicator": True,
                 "session": [
                     {
-                        "name": "internet",
+                        "name": "ratelplus.net",  # the data APN since 2026-12-04 (ADR 0017)
                         "type": 1,
                         "qos": {
                             "index": 9,
