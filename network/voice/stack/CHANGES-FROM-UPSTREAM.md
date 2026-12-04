@@ -41,6 +41,8 @@ This tree was taken from upstream around **2026-09-05** (nearest upstream commit
 | `smsc/kamailio_smsc.cfg` | the self-care short number 555 ("RATEL SHORT"): texts to 555 go to the ussd container, its HTTP entry point takes texts from that container only, and short-number senders go out with address type 0x81 so phones show 555 (25 and 26 Nov 2026; recorded here 27 Nov) | [`../ussd/`](../ussd/) (`apply-smsc-shortcode.py`) |
 | `pcscf/kamailio_pcscf.cfg`, `pcscf/route/mo.cfg`, new `pcscf/route/ratel_prepaid.cfg`, `smsc/kamailio_smsc.cfg` | prepaid control ("RATEL PREPAID", ADR 0013): the P-CSCF asks bss-app, through the ussd container, before each call, refuses it with 402 or limits it with the dialog timeout, keeps the limit through session refreshes and reports the end; the SMS centre asks before queueing a text and drops a refused one | [`../prepaid/`](../prepaid/) |
 | `ratel-ims.yaml`, `env.example` | ours, no upstream equivalent | [README.md](README.md) |
+| `scscf/dispatcher.list`, `scscf/kamailio_scscf.cfg` | the trunk gateway as dispatcher set 1, and `route[FINAL_ORIG]` sends calls to Nigerian numbers outside our IMS block to it (ADR 0018, 5 Dec 2026) | [`../interconnect/`](../interconnect/) |
+| new `trunk/`, new `rtpengine-trunk/`, two services in `ratel-ims.yaml` | ours: the trunk gateway to the interconnect carrier and its rtpengine with AMR encoding (ADR 0018) | [`../interconnect/`](../interconnect/) |
 
 ## The Diameter change is the one that matters most
 
