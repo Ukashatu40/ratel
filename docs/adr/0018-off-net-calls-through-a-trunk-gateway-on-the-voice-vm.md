@@ -78,6 +78,11 @@ reports AMR and AMR-WB "fully supported" (tested on the voice VM, in a throwaway
 - New on the voice VM: two containers, one firewall table (`inet ratel_trunk`) with its boot unit,
   five settings in `.env`, one dispatcher line and one S-CSCF rule. Each can be rolled back on its
   own; none changes calls between our lines.
+- **Found on the first real calls (2026-12-05), and fixed:** the S-CSCF rule must run before the
+  stock ENUM-based PSTN route (the IMS DNS answers every number) and must turn the phones' `tel:`
+  URIs into `sip:` URIs; and the trunk must hide the IMS topology from the carrier (`topos`), or
+  the INVITE is larger than one packet and the carrier never answers the fragments. Details in the
+  interconnect README.
 - **Toll fraud** is the main new risk. Covered by: the carrier side answers the carrier's
   addresses only, the IMS side answers the S-CSCF and I-CSCF only, the caller must be one of our
   numbers and on the allowlist, and destinations are limited to Nigeria. Prepaid limits apply once
