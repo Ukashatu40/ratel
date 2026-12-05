@@ -32,6 +32,26 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 INIT = HERE.parent / "stack" / "trunk" / "trunk_init.sh"
 CFG = HERE.parent / "stack" / "trunk" / "kamailio_trunk.cfg"
+# What the real S-CSCF's INVITE carries from inside the IMS (the first real call, 2026-12-05). It
+# made the INVITE to the carrier larger than one packet; the carrier never answered the fragments.
+IMS_HISTORY = (
+    "Via: SIP/2.0/UDP 172.22.0.21:6100;branch=z9hG4bKpcscf1a2b3c4d5e6f\r\n"
+    "Via: SIP/2.0/UDP 10.46.0.56:5060;received=10.46.0.56;rport=5060;branch=z9hG4bKphone1\r\n"
+    "Record-Route: <sip:mt@172.22.0.20:6060;lr=on;ftag=aaa;did=1b2.c3d1>\r\n"
+    "Record-Route: <sip:mo@172.22.0.21:6100;lr=on;ftag=aaa;rm=8;did=1b2.c3d2>\r\n"
+    "Record-Route: <sip:mo@172.22.0.21:5060;transport=udp;r2=on;lr=on;ftag=aaa;did=1b2.c3d3>\r\n"
+    "Supported: 100rel,timer,histinfo\r\n"
+    'Accept-Contact: *;+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel"\r\n'
+    "P-Access-Network-Info: 3GPP-E-UTRAN-TDD; utran-cell-id-3gpp=6210000000001\r\n"
+    "P-Charging-Vector: icid-value=abcdef0123456789;orig-ioi=ims.mnc002.mcc621.3gppnetwork.org\r\n"
+    "User-Agent: Phone/1.0 VoLTE IMS client with a long user agent string, as handsets send\r\n"
+    "Session-Expires: 1800\r\nMin-SE: 90"
+)
+PHONE_CONTACT = (
+    '<sip:2342064730433@10.46.0.56:5060>;+sip.instance="<urn:gsma:imei:35000000-000000-0>";'
+    '+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel";+g.3gpp.mid-call;'
+    "+g.3gpp.srvcc-alerting;+g.3gpp.ps2cs-srvcc-orig-pre-alerting;video"
+)
 PUB, IMS, ICSCF, SCSCF, CARRIER, CARRIER_B, STRANGER = (
     "127.0.0.2",
     "127.0.0.3",
@@ -123,7 +143,14 @@ def reply_to(
 
 
 def invite(
-    ua: UA, dest: tuple[str, int], ruri: str, frm: str, pai: str | None, body: str, extra: str = ""
+    ua: UA,
+    dest: tuple[str, int],
+    ruri: str,
+    frm: str,
+    pai: str | None,
+    body: str,
+    extra: str = "",
+    contact: str | None = None,
 ) -> tuple[str, str, str]:
     cid, br, tag = uuid.uuid4().hex, "z9hG4bK" + uuid.uuid4().hex[:12], uuid.uuid4().hex[:8]
     lines = [
@@ -134,7 +161,7 @@ def invite(
         f"To: <{ruri}>",
         f"Call-ID: {cid}",
         "CSeq: 1 INVITE",
-        f"Contact: <sip:{ua.ip}:{ua.port}>",
+        f"Contact: {contact}" if contact else f"Contact: <sip:{ua.ip}:{ua.port}>",
     ]
     if pai:
         lines.append(f"P-Asserted-Identity: <{pai}>")
@@ -150,6 +177,10 @@ def in_dialog(
     """ACK or BYE inside a dialog, using the Record-Route set of the final response."""
     rr = [r for v in final["h"].get("record-route", []) for r in v.split(",")]
     route = list(reversed(rr)) if uac else rr
+    # The hops in front of the S-CSCF (phone, P-CSCF) are not simulated: start at the first route
+    # that is not one of theirs.
+    while route and any(h in route[0] for h in ("172.22.0.21", "172.22.0.20")):
+        route = route[1:]
     contact = re.search(r"<([^>]+)>", h1(final, "contact")).group(1)
     first = re.search(r"sip:([\d.]+):?(\d+)?", route[0])
     dest = (first.group(1), int(first.group(2) or 5060))
@@ -165,6 +196,11 @@ def in_dialog(
         "Content-Length: 0",
     ]
     ua.send("\r\n".join(lines) + "\r\n\r\n", dest)
+
+
+def vias(msg: dict) -> int:
+    """Via entries, whether sent as separate headers or comma-separated in one."""
+    return sum(len(v.split(",")) for v in msg["h"].get("via", []))
 
 
 def codecs(sdp: str) -> list[str]:
@@ -234,6 +270,7 @@ def main() -> int:
         RTPENGINE_TRUNK_NG=NG,
         TRUNK_CFG_SRC=str(CFG),
         TRUNK_CFG_DIR=str(tmp),
+        TRUNK_DB_DIR=str(tmp / "dbtext"),
     )
     kam = subprocess.Popen(
         ["sh", str(INIT)], env=env, stdout=open(tmp / "kamailio.log", "w"), stderr=subprocess.STDOUT
@@ -270,13 +307,29 @@ def main() -> int:
             frm,
             frm,
             PHONE_SDP,
-            "Supported: 100rel,timer\r\n"
-            "P-Access-Network-Info: 3GPP-E-UTRAN-TDD; utran-cell-id-3gpp=6210000000001\r\n"
-            "P-Charging-Vector: icid-value=abc",
+            IMS_HISTORY,
+            PHONE_CONTACT,
         )
         req = wait_for(carrier, lambda m: m["first"].startswith("INVITE"))
         check("outbound INVITE reaches the carrier", req is not None)
         if req:
+            size = len(req["raw"].encode())
+            check(
+                "the INVITE to the carrier fits one packet (under 1300 bytes)",
+                size < 1300,
+                f"{size} bytes",
+            )
+            check("the carrier sees one Via", vias(req) == 1, str(req["h"].get("via")))
+            check(
+                "no IMS address reaches the carrier",
+                "172.22." not in req["raw"] and "10.46." not in req["raw"],
+                re.findall(r"(?:172\.22|10\.46)\.[\d.]+", req["raw"])[:3],
+            )
+            check(
+                "the carrier's Contact is the trunk",
+                f"@{PUB}" in h1(req, "contact") or f"sip:{PUB}" in h1(req, "contact"),
+                h1(req, "contact"),
+            )
             check(
                 "request URI is +234 with user=phone",
                 req["first"].startswith(f"INVITE sip:+2348064110208@{CARRIER}:5060;user=phone"),
@@ -312,6 +365,13 @@ def main() -> int:
             reply_to(req, 183, "Session Progress", carrier, "c1", CARRIER_SDP)
             r183 = wait_for(scscf, lambda m: " 183 " in m["first"])
             check("183 with SDP reaches the S-CSCF", bool(r183 and r183["body"]))
+            if r183:
+                check(
+                    "the S-CSCF gets its own Vias and Record-Routes back",
+                    vias(r183) == 3
+                    and "172.22.0.21:6100" in " ".join(r183["h"].get("record-route", [])),
+                    f"via={r183['h'].get('via')} rr={r183['h'].get('record-route')}",
+                )
             if r183:
                 check(
                     "SDP to the IMS is AMR-WB (the phone's first choice)",

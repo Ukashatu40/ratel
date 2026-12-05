@@ -10,6 +10,7 @@
 #   OFFNET_ALLOWED_CALLERS  who may call off-net: "all" (every number in our IMS block), or a
 #                           comma-separated list of numbers as 234206473XXXX, or empty for nobody
 #   RTPENGINE_TRUNK_NG      the trunk rtpengine's control address (default 127.0.0.1:2224)
+#   TRUNK_DB_DIR            where topos keeps its db_text tables (default /var/lib/kamailio_trunk/dbtext)
 set -eu
 
 for v in DOCKER_HOST_IP TRUNK_IMS_IP SCSCF_IP ICSCF_IP TRUNK_CARRIER_SIP_A TRUNK_CARRIER_SIP_B; do
@@ -37,6 +38,25 @@ ng="${RTPENGINE_TRUNK_NG:-127.0.0.1:2224}"
 src="${TRUNK_CFG_SRC:-/mnt/trunk/kamailio_trunk.cfg}"
 dst_dir="${TRUNK_CFG_DIR:-/etc/kamailio_trunk}"
 mkdir -p "$dst_dir"
+
+# topos keeps the stripped IMS headers in two db_text tables. Their definitions come with Kamailio.
+db_dir="${TRUNK_DB_DIR:-/var/lib/kamailio_trunk/dbtext}"
+mkdir -p "$db_dir"
+schema=""
+for d in /usr/local/share/kamailio/dbtext/kamailio /usr/share/kamailio/dbtext/kamailio; do
+	if [ -f "$d/topos_d" ] && [ -f "$d/topos_t" ]; then schema="$d"; break; fi
+done
+if [ -z "$schema" ]; then
+	echo "trunk_init: the db_text table definitions for topos were not found" >&2
+	exit 1
+fi
+for t in topos_d topos_t version; do
+	cp "$schema/$t" "$db_dir/$t"
+done
+# Many topos fields are legitimately empty (no To tag yet on a new call, and so on). The SQL tables
+# default them to '', but db_text treats an empty value as null and refuses the row, which makes
+# topos send the message unstripped. Allow empty text in both tables.
+sed -i '1s/(string)/(string,null)/g' "$db_dir/topos_d" "$db_dir/topos_t"
 sed -e "s#TRUNK_PUBLIC_IP#${DOCKER_HOST_IP}#g" \
 	-e "s#TRUNK_IMS_IP#${TRUNK_IMS_IP}#g" \
 	-e "s#SCSCF_IP#${SCSCF_IP}#g" \
@@ -45,6 +65,7 @@ sed -e "s#TRUNK_PUBLIC_IP#${DOCKER_HOST_IP}#g" \
 	-e "s#CARRIER_SIP_B#${TRUNK_CARRIER_SIP_B}#g" \
 	-e "s#OFFNET_ALLOWED_RE#${allowed_re}#g" \
 	-e "s#RTPENGINE_TRUNK_NG#${ng}#g" \
+	-e "s#TRUNK_DB_DIR#${db_dir}#g" \
 	"$src" > "$dst_dir/kamailio_trunk.cfg"
 
 kamailio="$(command -v kamailio || echo /usr/local/sbin/kamailio)"

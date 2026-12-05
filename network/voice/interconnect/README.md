@@ -53,9 +53,9 @@ our address. Only the first carrier is configured here.
 | `../stack/ratel-ims.yaml` | the two services, both on the host's network |
 | `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `OFFNET_ALLOWED_CALLERS`, the audio port range |
 | `../stack/scscf/dispatcher.list` | dispatcher set 1: the trunk gateway |
-| `scscf-offnet.patch` | the S-CSCF rule (phase B), as a patch for `~/docker_open5gs` |
+| `apply-scscf-offnet.py` | puts the S-CSCF rule (phase B) into `~/docker_open5gs/scscf/kamailio_scscf.cfg`; safe to run again |
 | `trunk-firewall.sh` | the firewall table `inet ratel_trunk`, loaded at boot by `ratel-trunk-nft.service` |
-| `test_trunk_route.py` | runs the trunk gateway in a real Kamailio with a real rtpengine and plays the S-CSCF, the I-CSCF and the carrier (36 checks) |
+| `test_trunk_route.py` | runs the trunk gateway in a real Kamailio with a real rtpengine and plays the S-CSCF (with a real IMS header history), the I-CSCF and the carrier (41 checks) |
 
 No public address is in any of these files. They come from the voice VM's `.env`.
 
@@ -89,20 +89,23 @@ done off-peak.
 7. Tell the S-CSCF where the trunk is, without restarting it:
    `echo "1 sip:172.22.0.1:5070 0 0" >> scscf/dispatcher.list && docker exec scscf sh -c 'echo "1 sip:172.22.0.1:5070 0 0" >> /etc/kamailio_scscf/dispatcher.list' && docker exec scscf kamcmd dispatcher.reload && sleep 20 && docker exec scscf kamcmd dispatcher.list`
    The destination must show flags `AP` (active, probed): the S-CSCF pings it every 15 seconds.
-8. Test from an allowed test phone: dial a mobile number as `+234...`. The S-CSCF already sends
-   `+` numbers to its gateways, so this works before phase B. Watch with
-   `docker logs -f trunk 2>&1 | grep trunk:`.
+8. Phase A alone does not route any call to the trunk: the S-CSCF's stock PSTN route only takes a
+   `+` number whose ENUM lookup fails, and the IMS DNS answers every number (see Lessons). Go on
+   to phase B.
 
-### Phase B: national dialling (`0803...`)
+### Phase B: the S-CSCF rule that sends off-net calls to the trunk
 
-1. `cd ~/docker_open5gs && cp scscf/kamailio_scscf.cfg scscf/kamailio_scscf.cfg.bak-offnet-$(date +%Y%m%d) && patch -p0 --dry-run < ~/ratel-ussd/network/voice/interconnect/scscf-offnet.patch`
-2. If the dry run is clean, the same without `--dry-run`, then check the result with the
-   container's own Kamailio, next to its filled-in `scscf.cfg`, before any restart:
-   `docker cp scscf/kamailio_scscf.cfg scscf:/etc/kamailio_scscf/check.cfg && docker exec scscf kamailio -c -f /etc/kamailio_scscf/check.cfg 2>&1 | tail -3; docker exec scscf rm -f /etc/kamailio_scscf/check.cfg`
-   It must end with the config file being valid. If not: restore the backup and stop.
-3. Off-peak: `docker restart scscf`. Phones register again by themselves within their
-   re-registration time; toggle airplane mode on the test phones to hurry it.
-4. Test: dial the same mobile number as `0803...`.
+1. `cd ~/docker_open5gs && cp scscf/kamailio_scscf.cfg scscf/kamailio_scscf.cfg.bak-offnet-$(date +%Y%m%d) && python3 -I ~/ratel-ussd/network/voice/interconnect/apply-scscf-offnet.py scscf/kamailio_scscf.cfg`
+   (prints inserted, replaced or unchanged).
+2. Check the result with the container's own Kamailio, next to its filled-in `scscf.cfg`, before
+   any restart:
+   `docker cp scscf/kamailio_scscf.cfg scscf:/etc/kamailio_scscf/check.cfg && docker exec scscf kamailio -c -f /etc/kamailio_scscf/check.cfg 2>&1 | grep -iE "config file ok|error"; docker exec scscf rm -f /etc/kamailio_scscf/check.cfg`
+   It must say `config file ok`. If not: restore the backup and stop.
+3. Off-peak: `docker restart scscf`. **Every phone's IMS registration is lost.** Phones that were
+   registered keep a stale entry in the P-CSCF (state `unknown`) and may not register again until
+   their timer runs out (up to an hour); an airplane-mode toggle or a restart registers a phone at
+   once. Check with `docker exec scscf kamcmd ulscscf.showimpu tel:<msisdn>`.
+4. Test from an allowed test phone: dial a mobile number as `0803...` and as `+234803...`.
 
 ### Opening it to every line
 
@@ -130,6 +133,24 @@ None of these touches the phones' calls between our lines.
   the last four digits of our number only.
 - The audio: on the first real call, note the carrier's media address (the `c=` line in its SDP,
   `docker logs rtpengine_trunk`) and narrow the firewall's audio ports to it.
+
+## Lessons from the first calls (2026-12-05)
+
+- **ENUM:** the IMS DNS (docker_open5gs) has a catch-all ENUM record (`*` NAPTR rewriting every
+  number to `sip:<number>@<our IMS domain>`). The stock `route[PSTN_handling]` only sends a `+`
+  number to the gateway when ENUM fails, so every `+234...` call went to the I-CSCF as an unknown
+  subscriber of ours. The rule runs before it.
+- **tel: URIs:** phones send `tel:0806...;phone-context=...`. A `tel:` URI has no host for the
+  dispatcher to set, so the S-CSCF answered `478 Unresolvable destination`. The rule rewrites it to
+  `sip:<number>@<domain>;user=phone` first (checked for the four forms a phone can send).
+- **Size:** a real INVITE from the IMS carried four Vias, five Record-Routes and the phone's long
+  Contact: about 2000 bytes, sent in IP fragments, and the carrier never answered (it also does not
+  take SIP over TCP). The trunk now uses `topos` toward the carrier only: one Via, one
+  Record-Route, its own Contact, no internal address; the IMS headers are kept in `db_text` tables
+  inside the container and put back on what comes back. The test reproduces the 1975-byte INVITE
+  and checks the carrier now gets less than 1300 bytes.
+- The repository's copy of `kamailio_scscf.cfg` had drifted from the VM (the USSD block was missing
+  from `route[FINAL_ORIG]`), which is why a patch did not apply. It is in line again.
 
 ## Known limits
 
