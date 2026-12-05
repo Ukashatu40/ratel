@@ -152,3 +152,22 @@ def test_times_out_of_order_are_stored_in_order_and_the_rest_of_the_batch_is_kep
     records = get(client).json()["records"]
     assert [r["call_id"] for r in records] == ["call-001", "call-002"]
     assert records[1]["ended_at"] == records[1]["started_at"]  # raised to the start
+
+
+@pytest.mark.parametrize("path", ["/v1/calls", "/v1/usage"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from=0&from=1&to=2",
+        "from=0&to=1&to=2",
+        "from=%5B%5D&from=0.0&from=0.0&to=0&cursor=0",
+        "from=0&to=1&cursor=a&cursor=b",
+    ],
+)
+def test_a_query_parameter_given_twice_is_refused(
+    client: TestClient, path: str, query: str
+) -> None:
+    # FastAPI would quietly keep the last value. Schemathesis found it on 2026-12-05.
+    res = client.get(f"{path}?{query}", headers=AUTH)
+    assert res.status_code == 422
+    assert "more than once" in res.json()["error"]["message"]

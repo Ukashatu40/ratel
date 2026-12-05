@@ -13,7 +13,12 @@ from ..repositories.ports import CallRepository, UsageRepository
 from ..services.calls import CallIngestService, CallQueryService
 from ..services.ingest import IngestService
 from ..services.query import QueryService
-from .dependencies import get_call_repository, get_usage_repository, require_api_key
+from .dependencies import (
+    get_call_repository,
+    get_usage_repository,
+    require_api_key,
+    single_valued_query,
+)
 from .schemas import (
     CallBatchRequest,
     CallListResponse,
@@ -65,7 +70,7 @@ def ingest_usage(
     "/usage",
     operation_id="meter_get_usage",
     summary="Data usage records (one per line per 300-second interval).",
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(single_valued_query)],
     response_model=UsageListResponse,
 )
 def get_usage(
@@ -137,7 +142,7 @@ def ingest_calls(
     "/calls",
     operation_id="meter_get_calls",
     summary="Call records (one per call).",
-    dependencies=[Depends(require_api_key)],
+    dependencies=[Depends(require_api_key), Depends(single_valued_query)],
     response_model=CallListResponse,
 )
 def get_calls(
