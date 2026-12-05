@@ -1,0 +1,23 @@
+# Loads the data gate table (ratel-gate.nft, ADR 0016) at boot and removes it on stop. Install as
+# /etc/systemd/system/ratel-gate-nft.service (deploy/core-up/README.md). It runs as root because
+# changing the firewall needs it, so it does one thing: load or delete that one table. The table
+# loads with empty sets, so at boot nobody is blocked until ratel-gate.service fills them.
+[Unit]
+Description=Data gate for lines whose data is stopped (nftables table)
+Before=ratel-gate.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ratel-meter/ratel-gate.nft
+ExecStop=/usr/sbin/nft delete table inet ratel_gate
+
+# Hardening: only the network-admin capability, nothing else.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

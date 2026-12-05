@@ -16,8 +16,10 @@ from common.timeutil import utc_epoch_now
 from .agent import Agent, AgentConfig
 from .assignments import HttpAssignmentCache
 from .calls import CallAgent, CallAgentConfig, CommandCallSource, StateStore
-from .config import CallSettings, Settings
+from .config import CallSettings, GateSettings, Settings
 from .counters import CounterReader, NftablesCounterReader, SnapshotCounterReader
+from .gate import GateAgent, GateConfig, HttpDataBlocks, NftablesGateApplier, parse_addresses
+from .gate.rules import check_family, check_name
 from .ingest import HttpMeterPoster
 from .spool import ReadingStore, Spool
 
@@ -86,7 +88,32 @@ def create_call_agent(settings: CallSettings | None = None) -> CallAgent:
     )
 
 
-def tick_at_start(agent: Agent | CallAgent, aligned: bool) -> bool:
+def create_gate_agent(settings: GateSettings | None = None) -> GateAgent:
+    """Gate mode (ADR 0016): bss-app's list of stopped lines, RatelLink's addresses, and nft.
+
+    Every name and address is checked here, so a bad setting stops the service at start."""
+    settings = settings or GateSettings()  # type: ignore[call-arg]  # keys come from the environment
+    config = GateConfig(
+        mode=settings.gate_mode,
+        allowed=parse_addresses(settings.gate_allow_addresses),
+        family=check_family(settings.gate_family),
+        table=check_name("table", settings.gate_table),
+        blocked_set=check_name("blocked set", settings.gate_blocked_set),
+        allowed_set=check_name("allowed set", settings.gate_allowed_set),
+    )
+    return GateAgent(
+        HttpDataBlocks(settings.meter_api_base_url, settings.api_key),
+        HttpAssignmentCache(
+            base_url=settings.ratel_link_base_url, api_key=settings.ratel_link_api_key
+        ),
+        NftablesGateApplier(
+            nft_path=settings.nft_path, timeout_seconds=settings.nft_timeout_seconds
+        ),
+        config,
+    )
+
+
+def tick_at_start(agent: Agent | CallAgent | GateAgent, aligned: bool) -> bool:
     """Whether the loop ticks the moment it starts, or waits for the next boundary.
 
     Only the data agent on the clock waits, and only when it resumed from saved readings: a tick
@@ -97,7 +124,7 @@ def tick_at_start(agent: Agent | CallAgent, aligned: bool) -> bool:
 
 
 def run_agent_loop(
-    agent: Agent | CallAgent, interval_seconds: int = 300, aligned: bool = True
+    agent: Agent | CallAgent | GateAgent, interval_seconds: int = 300, aligned: bool = True
 ) -> None:
     running = True
 
@@ -155,10 +182,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mode",
         default="data",
-        choices=["data", "call"],
-        help="Agent mode (data on core-up, call on voice)",
+        choices=["data", "call", "gate"],
+        help="Agent mode (data and gate on core-up, call on voice)",
     )
     args = parser.parse_args(argv if argv is not None else sys.argv[1:])
+
+    if args.mode == "gate":
+        gate_settings = GateSettings()  # type: ignore[call-arg]  # keys come from the environment
+        configure_logging(gate_settings.log_level)
+        gate_agent = create_gate_agent(gate_settings)
+        if args.once:
+            try:
+                gate_agent.run_once()
+            except Exception as exc:
+                log_event(
+                    log, logging.ERROR, "meter.agent.tick_error", error_type=type(exc).__name__
+                )
+                return 1
+            return 0
+        run_agent_loop(gate_agent, gate_settings.gate_interval_seconds, aligned=False)
+        return 0
 
     if args.mode == "call":
         call_settings = CallSettings()  # type: ignore[call-arg]  # the key comes from the environment
