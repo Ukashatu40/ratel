@@ -12,10 +12,8 @@ export const NOT_YET_IN_API: Record<string, string> = {
 
 export const screenOffered = (path: string): boolean => isMockMode() || !(path in NOT_YET_IN_API);
 
-// Stock & Vouchers is offered for its Vouchers tab (in the API since 2026-11-27). Its other tabs have no operations yet.
+// Stock & Vouchers: Vouchers since 2026-11-27, SIMs and Numbers since 2026-12-07. Only the History tab has no operations yet.
 export const STOCK_TABS_NOT_YET_IN_API: Record<string, string> = {
-  sims: "SIM import has no operations in the API yet. Use staff_cli on bss-app.",
-  numbers: "The number inventory has no operations in the API yet.",
   history: "The stock history has no operations in the API yet; every voucher step is recorded on bss-app.",
 };
 export const stockTabOffered = (tab: string): boolean => isMockMode() || !(tab in STOCK_TABS_NOT_YET_IN_API);

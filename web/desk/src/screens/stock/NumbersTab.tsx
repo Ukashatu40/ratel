@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Badge, type Tone } from "../../components/ui";
-import { formatCount, formatWAT } from "../../lib/format";
+import { formatCount, formatMsisdn, formatWAT } from "../../lib/format";
+import { useCan } from "../../lib/permissions";
+import { AddNumbersPanel } from "./AddNumbersPanel";
 import { getNumbers } from "./api";
 import type { NumberState, NumberTab } from "./types";
 
@@ -16,10 +18,12 @@ export function NumbersTab() {
   const [page, setPage] = useState(1);
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["stock", "numbers", { q, tab, page }], queryFn: () => getNumbers({ q, tab, page, pageSize: PAGE_SIZE }), placeholderData: keepPreviousData });
   const total = data?.total ?? 0, last = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const manage = useCan()("manage_stock"); // only an admin adds numbers (ADR 0014); everyone who reads stock sees them
   return (
     <div className="stock-col">
+      {manage && <AddNumbersPanel />}
       <div className="card stock-search">
-        <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search a phone number" aria-label="Search numbers" />
+        <input value={q} maxLength={20} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search a phone number" aria-label="Search numbers" />
       </div>
       <div className="stock-tabs" role="tablist">
         {TABS.map((t) => (
@@ -35,7 +39,7 @@ export function NumbersTab() {
             <tbody>
               {isPending && <tr><td colSpan={3} className="muted">Loading...</td></tr>}
               {data?.items.map((n) => (
-                <tr key={n.msisdn}><td>{n.msisdn}</td><td><Badge tone={TONE[n.state]}>{LABEL[n.state]}</Badge></td><td>{n.availableFromEpoch ? formatWAT(n.availableFromEpoch) : <span className="muted">-</span>}</td></tr>
+                <tr key={n.msisdn}><td>{formatMsisdn(n.msisdn)}</td><td><Badge tone={TONE[n.state]}>{LABEL[n.state]}</Badge></td><td>{n.availableFromEpoch ? formatWAT(n.availableFromEpoch) : <span className="muted">-</span>}</td></tr>
               ))}
               {data && data.items.length === 0 && <tr><td colSpan={3} className="muted">No numbers match.</td></tr>}
             </tbody>
