@@ -32,6 +32,9 @@ READS = [
     ("/v1/plans", "read_catalogue"),
     ("/v1/catalogue", "read_catalogue"),
     ("/v1/stock/sims", "read_stock"),
+    ("/v1/stock/sims/summary", "read_stock"),
+    ("/v1/stock/sims/batches", "read_stock"),
+    ("/v1/stock/numbers/inventory", "read_stock"),
     ("/v1/voucher-batches", "read_stock"),
     ("/v1/ledger", "read_finance"),
     ("/v1/wallet/summary", "read_finance"),
@@ -93,6 +96,8 @@ def test_noc_and_auditors_change_nothing(factory: sessionmaker[Session], role: R
         client.post("/v1/lines/1/suspend", json={"reason": "test"}, headers=key),
         client.post("/v1/lines/1/terminate", json={"reason": "test"}, headers=key),
         client.post("/v1/voucher-batches", json={}, headers=key),
+        client.post("/v1/stock/sims/import", json={}, headers=key),
+        client.post("/v1/stock/numbers/import", json={}, headers=key),
         client.put("/v1/catalogue/settings", json={}, headers=key),
     ]
     assert [r.status_code for r in attempts] == [403] * len(attempts)

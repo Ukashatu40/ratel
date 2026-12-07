@@ -10,9 +10,10 @@ import copy
 from typing import Any
 
 import pytest
+import yaml
 from openapi_spec_validator import validate
 
-from tests.contract.helpers import load_contract, operations, resolve
+from tests.contract.helpers import CONTRACT, load_contract, operations, resolve
 
 TAGS = {"RatelBSS", "RatelLink", "RatelMeter"}
 EPOCH_FIELDS = {"period_start", "period_end", "started_at", "answered_at", "ended_at", "from", "to"}
@@ -219,3 +220,35 @@ def test_each_rule_fails_on_a_broken_contract(name: str) -> None:
     broken = copy.deepcopy(load_contract())
     mutate(broken)
     assert check(broken), f"{check.__name__} did not catch mutation {name}"
+
+
+class _NoDuplicateKeys(yaml.SafeLoader):
+    """A YAML loader that refuses a key given twice in one mapping (plain YAML keeps the last)."""
+
+
+def _mapping_without_repeats(loader: _NoDuplicateKeys, node: yaml.MappingNode) -> dict[Any, Any]:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"{key!r} is defined twice", key_node.start_mark
+            )
+        seen.add(key)
+    return loader.construct_mapping(node)
+
+
+_NoDuplicateKeys.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping_without_repeats
+)
+
+
+def test_contract_defines_nothing_twice() -> None:
+    # A second schema, path or operation with the same name silently replaces the first: a desk
+    # schema named like RatelLink's once rewrote what POST /v1/sims accepts.
+    yaml.load(CONTRACT.read_text(), Loader=_NoDuplicateKeys)  # noqa: S506  (a SafeLoader subclass)
+
+
+def test_the_duplicate_check_sees_a_repeated_schema() -> None:
+    with pytest.raises(yaml.constructor.ConstructorError, match="defined twice"):
+        yaml.load("schemas:\n  A: {}\n  A: {}\n", Loader=_NoDuplicateKeys)  # noqa: S506

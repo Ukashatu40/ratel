@@ -42,9 +42,9 @@ describe("screens the API cannot serve yet", () => {
     for (const reason of Object.values(STOCK_TABS_NOT_YET_IN_API)) expect(reason.length).toBeGreaterThan(30);
   });
 
-  it("Stock & Vouchers shows only its Vouchers tab against the real API", () => {
+  it("Stock & Vouchers shows SIMs, Numbers and Vouchers against the real API, not History yet", () => {
     expect(["sims", "numbers", "vouchers", "history"].every(stockTabOffered)).toBe(true);
     realMode();
-    expect(["sims", "numbers", "vouchers", "history"].filter(stockTabOffered)).toEqual(["vouchers"]);
+    expect(["sims", "numbers", "vouchers", "history"].filter(stockTabOffered)).toEqual(["sims", "numbers", "vouchers"]);
   });
 });

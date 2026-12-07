@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { newIdempotencyKey } from "../../lib/api";
 import { importSims } from "./api";
 import { readSimFile, type ParsedSims } from "./sim-csv";
-import type { SimImportRow } from "./types";
+import type { SimImportRow, StockAdded } from "./types";
 
 const TEMPLATE = `data:text/csv;charset=utf-8,${encodeURIComponent("iccid,imsi,batch\n")}`;
 
@@ -13,13 +13,13 @@ export function ImportPanel() {
   const input = useRef<HTMLInputElement>(null);
   const [parsed, setParsed] = useState<(ParsedSims & { name: string }) | null>(null);
   const [reading, setReading] = useState(false);
-  const [done, setDone] = useState<number | null>(null);
+  const [done, setDone] = useState<StockAdded | null>(null);
   const [key, setKey] = useState(newIdempotencyKey); // one key per file, so a retry cannot import it twice
 
   const imp = useMutation({
     mutationFn: (rows: SimImportRow[]) => importSims(rows, key),
     onSuccess: (r) => {
-      setDone(r.imported);
+      setDone(r);
       setParsed(null);
       void queryClient.invalidateQueries({ queryKey: ["stock"] });
     },
@@ -63,7 +63,7 @@ export function ImportPanel() {
           </button>
         </div>
       )}
-      {done !== null && <div className="alert alert--warn" style={{ marginTop: 14 }}>Imported {done} SIMs. They now appear in stock.</div>}
+      {done !== null && <div className="alert alert--warn" role="status" style={{ marginTop: 14 }}>Added {done.added} SIMs{done.skipped > 0 && `; ${done.skipped} already in stock`}. New SIMs can be sold once their keys are in RatelLink.</div>}
     </section>
   );
 }

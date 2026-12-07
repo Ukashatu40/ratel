@@ -12,6 +12,7 @@ from app.bss_lines.api.desk_reads import router as desk_reads_router
 from app.bss_lines.api.kyc import router as kyc_router
 from app.bss_lines.api.lines import router as bss_lines_router
 from app.bss_lines.api.staff import router as staff_router
+from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
@@ -253,6 +254,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(bss_lines_router)
     app.include_router(desk_router)
     app.include_router(desk_reads_router)
+    app.include_router(stock_router)
     app.include_router(kyc_router)
     app.include_router(bss_money_router)
     app.include_router(money_desk_router)
