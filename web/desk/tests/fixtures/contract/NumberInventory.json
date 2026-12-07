@@ -1,0 +1,9 @@
+{
+  "items": [
+    { "msisdn": "2347009990000", "state": "in_use" },
+    { "msisdn": "2347009990001", "state": "available" },
+    { "msisdn": "2347009990002", "state": "quarantined" }
+  ],
+  "total": 3,
+  "counts": { "all": 3, "available": 1, "in_use": 1, "quarantined": 1 }
+}

@@ -63,6 +63,8 @@ class Permission(StrEnum):
     )
     # request, approve, print, stock, sell and lock voucher batches and cards (voucher-batches.md)
     MANAGE_VOUCHERS = "manage_vouchers"
+    # put SIMs (ICCID, IMSI and batch, never keys) and numbers into stock from RatelDesk
+    MANAGE_STOCK = "manage_stock"
 
 
 _READ_ALL = frozenset(
@@ -91,6 +93,7 @@ PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.TERMINATE_LINE,
         Permission.MANAGE_CATALOGUE,
         Permission.MANAGE_VOUCHERS,
+        Permission.MANAGE_STOCK,
         Permission.VIEW_NETWORK,
         Permission.VIEW_DEVICE_LOCATION,
     },

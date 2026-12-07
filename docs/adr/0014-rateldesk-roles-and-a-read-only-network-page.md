@@ -30,7 +30,7 @@ and `view_device_location` (which cell site a phone is on, with its IMEI). The t
 | --- | --- | --- | --- | --- |
 | Read customers, lines, plans, stock, money | yes | yes | lines and plans only | yes |
 | Sell, register, activate, suspend | yes | yes | no | no |
-| KYC decisions, terminate, catalogue, vouchers | no | yes | no | no |
+| KYC decisions, terminate, catalogue, vouchers, adding SIMs and numbers to stock (`manage_stock`, 2026-12-07) | no | yes | no | no |
 | Network page, where a phone is | no | yes | yes | no |
 
 `GET /v1/auth/me` returns the person's permissions. RatelDesk draws its menu, its pages and every
