@@ -27,7 +27,8 @@ export async function mockCreateCustomer(input: NewCustomer): Promise<Customer> 
   return c;
 }
 
-export const mockSims: FreeSim[] = [0, 1, 2, 3, 4, 5].map((i) => ({ iccid: `89234000000000${12345 + i}`, imsi: `6210000000001${50 + i}`, batch: "SIM-2026-007" }));
+// Each SIM's IMSI ends in its number's ten digits (pairing.ts). The last one's number, ...0155, is in use in the stock mock.
+export const mockSims: FreeSim[] = [0, 1, 2, 3, 4, 5].map((i) => ({ iccid: `892340007000000${150 + i}`, imsi: `621007000000${150 + i}`, batch: "SIM-2026-007" }));
 export const mockNumbers = ["2347000000150", "2347000000151", "2347000000152", "2347000000153", "2347000000154"]; // the stored form: digits, international, no plus
 
 export const mockPlans: Plan[] = [
@@ -85,6 +86,21 @@ export async function mockBuyPlan(lineId: number, planId: string): Promise<Purch
   w.bought = true;
   const net = Math.round((plan.priceKobo * 1000) / 1075); // 7.5% VAT inside the price
   return { priceKobo: plan.priceKobo, netKobo: net, vatKobo: plan.priceKobo - net, balanceKobo: w.balanceKobo, validTo: Math.floor(Date.now() / 1000) + plan.validityDays * 86400, replayed: false };
+}
+
+// A later purchase (renewal or bundle). The key is the purchase's identity, as in the API: a repeat debits nothing more.
+const paid = new Map<string, Purchase>();
+export async function mockBuyOffer(lineId: number, offer: { priceKobo: number; validityDays: number }, key: string): Promise<Purchase> {
+  await wait(400);
+  const w = walletOf(lineId);
+  const earlier = paid.get(`${lineId}:${key}`);
+  if (earlier) return { ...earlier, balanceKobo: w.balanceKobo, replayed: true };
+  if (w.balanceKobo < offer.priceKobo) throw new ApiError(409, "insufficient_funds", `The wallet is short by ${formatNaira(offer.priceKobo - w.balanceKobo)}`);
+  w.balanceKobo -= offer.priceKobo;
+  const net = Math.round((offer.priceKobo * 1000) / 1075); // 7.5% VAT inside the price
+  const done: Purchase = { priceKobo: offer.priceKobo, netKobo: net, vatKobo: offer.priceKobo - net, balanceKobo: w.balanceKobo, validTo: Math.floor(Date.now() / 1000) + offer.validityDays * 86400, replayed: false };
+  paid.set(`${lineId}:${key}`, done);
+  return done;
 }
 
 export async function mockActivateLine(lineId: number): Promise<CreatedLine> {

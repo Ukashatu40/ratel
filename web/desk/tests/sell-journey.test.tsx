@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect } from "vitest";
-import { mockNumbers, mockSims } from "../src/screens/sell-sim/mock";
+import { mockSims } from "../src/screens/sell-sim/mock";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SellSimScreen from "../src/screens/sell-sim/SellSimScreen";
@@ -19,12 +19,45 @@ function renderSellSim() {
   );
 }
 
+const toSimStep = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.type(screen.getByRole("searchbox", { name: /search customers/i }), "fatima");
+  await user.click(await screen.findByRole("button", { name: /fatima/i }, { timeout: 5000 }));
+  await user.click(screen.getByRole("button", { name: /^continue$/i }));
+};
+
+describe("SIM and number step (mock mode)", () => {
+  it("says why when the SIM's own number cannot be used, and does not go on without a number", async () => {
+    const user = userEvent.setup();
+    renderSellSim();
+    await toSimStep(user);
+    await user.type(await screen.findByLabelText(/last digits on the sim card/i), "0155");
+    await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[5].iccid) }, { timeout: 5000 }));
+    expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(/\+234 700 000 0155, is in use by another line/);
+    expect(screen.getByRole("button", { name: /^continue$/i })).toBeDisabled();
+
+    // The exception, said as one: another free number, found by its digits, with a note to write it on the pack.
+    await user.click(screen.getByRole("button", { name: /use another number for this sim/i }));
+    await user.type(screen.getByLabelText(/digits of another free number/i), "0152");
+    await user.click(await screen.findByRole("button", { name: /\+234 700 000 0152/ }, { timeout: 5000 }));
+    expect(await screen.findByText(/not the sim's own number/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^continue$/i })).toBeEnabled();
+  }, 15000); // several server answers in a row
+
+  it("says so when no free SIM ends with what was typed", async () => {
+    const user = userEvent.setup();
+    renderSellSim();
+    await toSimStep(user);
+    await user.type(await screen.findByLabelText(/last digits on the sim card/i), "9999");
+    expect(await screen.findByText(/no free sim ends with 9999/i)).toBeInTheDocument();
+  });
+});
+
 describe("Sell SIM journey (mock mode)", () => {
   it("blocks a blocked customer from continuing to review", async () => {
     const user = userEvent.setup();
     renderSellSim();
 
-    const search = screen.getByRole("textbox", { name: /search customers/i });
+    const search = screen.getByRole("searchbox", { name: /search customers/i });
     await user.type(search, "danjuma");
 
     const resultButton = await waitFor(
@@ -41,7 +74,7 @@ describe("Sell SIM journey (mock mode)", () => {
     const user = userEvent.setup();
     renderSellSim();
 
-    const search = screen.getByRole("textbox", { name: /search customers/i });
+    const search = screen.getByRole("searchbox", { name: /search customers/i });
     await user.type(search, "fatima");
 
     const resultButton = await waitFor(
@@ -58,12 +91,15 @@ describe("Sell SIM journey (mock mode)", () => {
     const user = userEvent.setup();
     renderSellSim();
 
-    await user.type(screen.getByRole("textbox", { name: /search customers/i }), "fatima");
+    await user.type(screen.getByRole("searchbox", { name: /search customers/i }), "fatima");
     await user.click(await screen.findByRole("button", { name: /fatima/i }, { timeout: 5000 }));
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
 
-    await user.selectOptions(await screen.findByLabelText(/free sim/i), mockSims[0].iccid);
-    await user.selectOptions(await screen.findByLabelText(/available number/i), mockNumbers[0]);
+    // One field finds the SIM by its last digits; its own number comes with it once the Desk has checked it is free.
+    await user.type(await screen.findByLabelText(/last digits on the sim card/i), "0150");
+    await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[0].iccid) }, { timeout: 5000 }));
+    expect(await screen.findByText("Free", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText("+234 700 000 0150").length).toBeGreaterThan(0);
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
 
     await user.click(await screen.findByRole("radio", { name: /weekly 2gb/i }));

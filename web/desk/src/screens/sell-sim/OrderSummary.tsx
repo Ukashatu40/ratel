@@ -13,7 +13,7 @@ export function OrderSummary({ sim, msisdn, plan, children }: Props) {
   ];
   return (
     <aside className="card sell-summary" aria-label="Order summary">
-      <h3>Order summary</h3>
+      <h2>Order summary</h2>
       {rows.map(([k, v]) => <div className="sell-kv" key={k}><span>{k}</span><span>{v}</span></div>)}
       <div className="sell-kv sell-kv--total"><b>Total (VAT included)</b><b>{plan ? formatNaira(plan.priceKobo) : "-"}</b></div>
       {children}

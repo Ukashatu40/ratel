@@ -92,7 +92,7 @@
     margin-bottom: 12px
 }
 
-.sell-split h3 {
+.sell-split h2 {
     margin: 0
 }
 
@@ -184,7 +184,7 @@
     margin: 6px 0
 }
 
-.sell-summary h3 {
+.sell-summary h2 {
     margin-bottom: 10px
 }
 
@@ -208,36 +208,11 @@
     max-width: 640px
 }
 
-.sell-next__row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 18px;
-    margin-top: 6px
-}
-
-.sell-next__item {
-    display: flex;
-    gap: 14px;
-    align-items: flex-start
-}
-
-.sell-next__n {
-    flex: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 15px;
-    background: var(--navy-soft);
-    color: var(--navy);
-    font-weight: 700;
-    text-align: center;
-    line-height: 30px
-}
 
 @media (max-width:1100px) {
 
     .sell__grid,
     .sell-plans,
-    .sell-next__row,
     .sell-form {
         grid-template-columns: 1fr
     }
