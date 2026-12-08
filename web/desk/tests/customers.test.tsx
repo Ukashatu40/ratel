@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect } from "vitest";
 import { MemoryRouter } from "react-router";
@@ -21,8 +21,8 @@ function renderCustomers(role: AuthUser["role"], entry = "/customers?kyc=pending
 }
 
 const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
-  const names = await screen.findAllByRole("button", { name: /\w+ \w+/ }, { timeout: 5000 });
-  await user.click(names.find((b) => b.className.includes("cust-name"))!);
+  const names = await within(screen.getByRole("table")).findAllByRole("button", {}, { timeout: 5000 }); // once the rows are in
+  await user.click(names[0]); // the name opens the customer
 };
 
 describe("Customers (mock mode)", () => {
@@ -32,14 +32,30 @@ describe("Customers (mock mode)", () => {
     expect(screen.queryByRole("columnheader", { name: /nin/i })).not.toBeInTheDocument();
   });
 
-  it("lets an admin approve a pending customer", async () => {
+  it("lets an admin approve a pending customer, after a confirmation", async () => {
     const user = userEvent.setup();
     renderCustomers("Super Admin");
     await openFirst(user);
-    const approve = await screen.findByRole("button", { name: /^approve$/i }, { timeout: 5000 });
-    expect(screen.getByRole("button", { name: /^reject$/i })).toBeDisabled(); // a rejection needs a reason
-    await user.click(approve);
+    await user.click(await screen.findByRole("button", { name: /^approve$/i }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/cannot be taken back here/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /^approve identity$/i }));
     expect(await screen.findByText(/decision has already been recorded/i, {}, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it("does not reject without a reason", async () => {
+    const user = userEvent.setup();
+    renderCustomers("Super Admin");
+    await openFirst(user);
+    await user.click(await screen.findByRole("button", { name: /^reject$/i }, { timeout: 5000 }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: /^reject identity$/i });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/reason \(required\)/i), "Name does not match");
+    expect(confirm).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: /^cancel$/i })); // nothing is recorded on Cancel
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^approve$/i })).toBeInTheDocument();
   });
 
   it("tells an agent that only an admin decides KYC, and offers no buttons", async () => {

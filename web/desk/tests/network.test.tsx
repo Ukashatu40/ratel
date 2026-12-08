@@ -34,7 +34,7 @@ describe("network mapping", () => {
 });
 
 describe("the Network page on the real API", () => {
-  it("shows eNBs by state, silent VMs, unknown numbers as a dash, and no button that changes anything", async () => {
+  it("shows eNBs by state, silent VMs, unknown numbers as Not known, and no button that changes anything", async () => {
     realMode();
     fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(view), { status: 200, headers: { "Content-Type": "application/json" } })));
     wrap();
@@ -44,7 +44,7 @@ describe("the Network page on the real API", () => {
     expect(within(down).getByText("Down")).toBeInTheDocument();
     expect(within(screen.getByText("198.51.100.8").closest("tr") as HTMLElement).getByText("Never connected")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/voice has not reported since/);
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2); // VoLTE and calls unknown
+    expect(screen.getAllByText("Not known").length).toBeGreaterThanOrEqual(2); // VoLTE and calls unknown
     expect(screen.getByText("failed")).toBeInTheDocument(); // a failed service is shown as it is
     expect(screen.queryAllByRole("button")).toEqual([]); // read only
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/network$/);
