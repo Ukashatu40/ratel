@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -7,6 +7,7 @@ import { AuthContext, type AuthUser } from "../src/lib/authContext";
 import LineDetailScreen from "../src/screens/line-detail/LineDetailScreen";
 import { OverviewTab } from "../src/screens/line-detail/OverviewTab";
 import * as api from "../src/screens/line-detail/api";
+import * as sales from "../src/screens/sell-sim/api";
 import type { LineDetail, NetworkCheck } from "../src/screens/line-detail/types";
 import { ApiError } from "../src/lib/api";
 
@@ -31,6 +32,8 @@ function renderLineDetail(lineId = ACTIVE, role: AuthUser["role"] = "Super Admin
 }
 
 const findButton = (name: RegExp) => screen.findByRole("button", { name }, { timeout: 5000 });
+const more = () => findButton(/^more actions for/i);
+afterEach(() => vi.restoreAllMocks());
 
 describe("Line detail page (mock mode)", () => {
   it("shows the four tabs and the attach notice", async () => {
@@ -46,8 +49,9 @@ describe("Line detail page (mock mode)", () => {
     const user = userEvent.setup();
     renderLineDetail();
     await user.click(await screen.findByRole("tab", { name: /usage/i }, { timeout: 5000 }));
-    expect(await screen.findByText(/Usage: 5-minute intervals/i, {}, { timeout: 5000 })).toBeInTheDocument();
-  });
+    expect(await screen.findByRole("heading", { name: /usage, in 5-minute intervals/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText(/from the last 24 hours/i, {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 15000);
 
   it("switches to the Calls tab and shows how each call ended, without a bearer column", async () => {
     const user = userEvent.setup();
@@ -67,32 +71,85 @@ describe("Line detail page (mock mode)", () => {
   it("suspends a line with a reason, then reinstates it", async () => {
     const user = userEvent.setup();
     renderLineDetail("101");
-    await user.click(await findButton(/^suspend line$/i));
+    await user.click(await more());
+    await user.click(screen.getByRole("menuitem", { name: /^suspend line$/i }));
     expect(await screen.findByRole("heading", { name: /suspend .*\?/i })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText(/^reason$/i), "lost_sim");
     await user.type(screen.getByLabelText(/additional note/i), "phone stolen");
-    await user.click(screen.getAllByRole("button", { name: /^suspend line$/i }).at(-1)!);
+    await user.click(screen.getByRole("button", { name: /^suspend line$/i }));
 
-    // It is suspended now: reinstating is offered, suspending is not.
-    await user.click(await findButton(/^reinstate line$/i));
-    expect(screen.queryByRole("button", { name: /^suspend line$/i })).not.toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: /^reinstate line$/i }).at(-1)!);
-    expect(await findButton(/^suspend line$/i)).toBeEnabled();
+    // It is suspended now: reinstating is offered, suspending is not, and nothing can be bought.
+    expect(await screen.findByText("Suspended", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^renew plan$/i })).not.toBeInTheDocument();
+    await user.click(await more());
+    expect(screen.queryByRole("menuitem", { name: /^suspend line$/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: /^reinstate line$/i }));
+    await user.click(screen.getByRole("button", { name: /^reinstate line$/i }));
+    expect(await screen.findByText("Active", {}, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(await more());
+    expect(screen.getByRole("menuitem", { name: /^suspend line$/i })).toBeEnabled();
   });
 
   it("lets only an admin terminate, and terminating is final", async () => {
     const user = userEvent.setup();
     const { unmount } = renderLineDetail("102", "Customer Care");
-    await findButton(/^suspend line$/i);
-    expect(screen.queryByRole("button", { name: /terminate line/i })).not.toBeInTheDocument();
+    await user.click(await more());
+    expect(screen.getByRole("menuitem", { name: /^suspend line$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /terminate line/i })).not.toBeInTheDocument();
     unmount();
 
     renderLineDetail("102", "Super Admin");
-    await user.click(await findButton(/^terminate line$/i));
+    await user.click(await more());
+    await user.click(screen.getByRole("menuitem", { name: /^terminate line$/i }));
     expect(await screen.findByText(/this is final/i)).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: /^terminate line$/i }).at(-1)!);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^terminate line$/i })).not.toBeInTheDocument(), { timeout: 5000 });
-    expect(screen.getByRole("button", { name: /^suspend line$/i })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /^terminate line$/i }));
+    expect(await screen.findByText("Terminated", {}, { timeout: 5000 })).toBeInTheDocument();
+    await user.click(await more());
+    expect(screen.queryByRole("menuitem", { name: /^terminate line$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /^suspend line$/i })).not.toBeInTheDocument(); // nothing changes a terminated line
+  });
+
+  it("renews the plan from the wallet, and only once the wallet covers it", async () => {
+    const user = userEvent.setup();
+    renderLineDetail("103");
+    await user.click(await findButton(/^renew plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/the wallet is short by/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: /simulate a card top-up/i }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeEnabled(), { timeout: 5000 });
+    expect(within(dialog).getByText("Balance after")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /^renew plan$/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 5000 });
+  });
+
+  it("says so, and keeps the dialog open, when the purchase is refused", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    vi.spyOn(sales, "buyOffer").mockRejectedValue(new ApiError(409, "conflict", "This plan is no longer on sale"));
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeEnabled(), { timeout: 5000 });
+    await user.click(within(dialog).getByRole("button", { name: /^renew plan$/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/nothing was bought: this plan is no longer on sale/i);
+  });
+
+  it("offers the bundles on sale and buys the chosen one", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    const buy = vi.spyOn(sales, "buyOffer").mockResolvedValue({ priceKobo: 1, netKobo: 1, vatKobo: 0, balanceKobo: 1, validTo: null, replayed: false });
+    renderLineDetail("105");
+    await user.click(await findButton(/^buy bundle$/i));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /^buy bundle$/i })).toBeDisabled(); // nothing chosen yet
+    await user.click((await within(dialog).findAllByRole("radio", {}, { timeout: 5000 }))[0]);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: /^buy bundle$/i })).toBeEnabled(), { timeout: 5000 });
+    await user.click(within(dialog).getByRole("button", { name: /^buy bundle$/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 5000 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][0]).toBe(105);
+    expect(buy.mock.calls[0][1].kind).toBe("bundle");
   });
 
   it("picks up a sale that stopped before activation", async () => {

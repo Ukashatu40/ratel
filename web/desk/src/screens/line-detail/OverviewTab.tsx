@@ -126,11 +126,11 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
           )}
         </section>
         <section className="card">
-          <h3>Data used per day (GB)</h3>
-          <BarChart values={line.dailyUsage.map((d) => Math.round(d.bytes / 1e7) / 100)} labels={line.dailyUsage.map((d) => weekdayShort(d.date))} />
+          <h2>Data used per day (GB)</h2>
+          <BarChart label={`Data used per day: ${line.dailyUsage.map((d) => `${weekdayShort(d.date)} ${Math.round(d.bytes / 1e7) / 100} GB`).join(", ")}`} values={line.dailyUsage.map((d) => Math.round(d.bytes / 1e7) / 100)} labels={line.dailyUsage.map((d) => weekdayShort(d.date))} />
         </section>
         <section className="card">
-          <h3>Line profile</h3>
+          <h2>Line profile</h2>
           <div className="ld-kv"><span>Speed profile (plan)</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
           <NetworkRows lineKey={lineKey} />
         </section>
