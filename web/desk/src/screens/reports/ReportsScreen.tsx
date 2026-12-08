@@ -44,11 +44,11 @@ export default function ReportsScreen() {
 
         <div className="rep-row rep-row--wide">
           <section className="card">
-            <h3>Sales revenue, last {days} days (₦ thousands)</h3>
+            <h2>Sales revenue, last {days} days (₦ thousands)</h2>
             <AreaChart values={s.map((x) => Math.round(x.revenueKobo / 100 / 1000))} labels={s.map((x, i) => label(i, x.date))} formatTick={(k) => `${Math.round(k)}k`} height={230} />
           </section>
           <section className="card">
-            <h3>Revenue by plan <span className="muted rep-hint">before VAT</span></h3>
+            <h2>Revenue by plan <span className="muted rep-hint">before VAT</span></h2>
             <div className="rep-donut">
               <DonutChart parts={data.revenueByPlan.map((p, i) => ({ value: p.revenueKobo, color: COLORS[i % COLORS.length] }))} centerValue={formatNairaCompact(net)} centerLabel={`${days} days`} size={180} thickness={24} />
               <ul className="rep-legend">
@@ -61,8 +61,8 @@ export default function ReportsScreen() {
         </div>
 
         <div className="rep-row">
-          <section className="card"><h3>Data usage per day (TB)</h3><BarChart values={u.map((x) => Math.round(x.bytes / 1e11) / 10)} labels={u.map((x, i) => label(i, x.date))} width={520} height={190} /></section>
-          <section className="card"><h3>Voucher redemptions per day</h3><BarChart values={v.map((x) => x.count)} labels={v.map((x, i) => label(i, x.date))} width={520} height={190} /></section>
+          <section className="card"><h2>Data usage per day (TB)</h2><BarChart values={u.map((x) => Math.round(x.bytes / 1e11) / 10)} labels={u.map((x, i) => label(i, x.date))} width={520} height={190} /></section>
+          <section className="card"><h2>Voucher redemptions per day</h2><BarChart values={v.map((x) => x.count)} labels={v.map((x, i) => label(i, x.date))} width={520} height={190} /></section>
           <ReconciliationCard />
         </div>
       </>

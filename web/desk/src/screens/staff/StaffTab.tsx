@@ -19,8 +19,8 @@ export function StaffTab() {
       </div>
       <section className={`card stf-card${open ? " stf-card--open" : ""}`}>
         {isError ? <div className="stf-message">Could not load staff. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div> : (
-          <table className="data-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>VPN</th><th>Account</th><th>Last sign-in (WAT)</th>{canManage && <th>Actions</th>}</tr></thead>
+          <div className="table-scroll"><table className="data-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">VPN</th><th scope="col">Account</th><th scope="col">Last sign-in (WAT)</th>{canManage && <th scope="col">Actions</th>}</tr></thead>
             <tbody>
               {isPending && <tr><td colSpan={7} className="muted">Loading...</td></tr>}
               {data?.map((s) => (
@@ -31,11 +31,11 @@ export function StaffTab() {
                   <td>{s.vpnAccess ? <Badge tone="green">VPN</Badge> : <Badge tone="grey">Office only</Badge>}</td>
                   <td>{s.active ? <Badge tone="green">Active</Badge> : <Badge tone="grey">Disabled</Badge>}</td>
                   <td>{s.lastSignInAt ? formatWAT(s.lastSignInAt) : <span className="muted">Never</span>}</td>
-                  {canManage && <td><button type="button" className="btn btn--outline btn--sm" onClick={() => setOpen({ member: s })}>Edit</button></td>}
+                  {canManage && <td><button type="button" className="btn btn--outline btn--sm" onClick={() => setOpen({ member: s })} aria-label={`Edit ${s.name}`}>Edit</button></td>}
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
       {open && <StaffDrawer key={open.member?.id ?? "new"} member={open.member} isSelf={!!open.member && open.member.email === me.email} onClose={() => setOpen(null)} />}

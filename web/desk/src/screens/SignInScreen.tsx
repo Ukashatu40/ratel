@@ -154,6 +154,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn }) => {
             <img
               src="/ratel_logo.png"
               alt="Ratel - Power to Connect"
+              width="383"
+              height="134"
               className="signin-logo-img"
             />
           </div>

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { Drawer } from "../../components/Drawer";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { newIdempotencyKey } from "../../lib/api";
 import { createStaff, updateStaff } from "./api";
@@ -7,7 +8,6 @@ import { ROLES, type Role, type StaffMember } from "./types";
 // Create (member === null) or edit a staff account. Email and name are fixed once the account exists.
 export function StaffDrawer({ member, isSelf, onClose }: { member: StaffMember | null; isSelf: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const panel = useRef<HTMLElement>(null);
   const [name, setName] = useState(member?.name ?? "");
   const [email, setEmail] = useState(member?.email ?? "");
   const [role, setRole] = useState<Role>(member?.role ?? "Customer Care");
@@ -26,13 +26,6 @@ export function StaffDrawer({ member, isSelf, onClose }: { member: StaffMember |
     },
   });
 
-  useEffect(() => {
-    panel.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", esc);
-    return () => document.removeEventListener("keydown", esc);
-  }, [onClose]);
-
   const needsReason = !!member && (role !== member.role || active !== member.active);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -47,11 +40,7 @@ export function StaffDrawer({ member, isSelf, onClose }: { member: StaffMember |
   };
 
   return (
-    <aside className="stf-drawer" ref={panel} tabIndex={-1} aria-label="Staff account">
-      <div className="stf-drawer__head">
-        <h3>{member ? `Edit ${member.name}` : "Add a staff member"}</h3>
-        <button type="button" className="stf-drawer__close" onClick={onClose} aria-label="Close">✕</button>
-      </div>
+    <Drawer label="Staff account" title={member ? `Edit ${member.name}` : "Add a staff member"} onClose={onClose}>
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="s-name">Full name</label><input id="s-name" className="input" value={name} disabled={!!member} onChange={(e) => setName(e.target.value)} />{errors.name && <span className="field__error">{errors.name}</span>}</div>
         <div className="field"><label htmlFor="s-email">Email (the sign-in name)</label><input id="s-email" className="input" type="email" value={email} disabled={!!member} onChange={(e) => setEmail(e.target.value)} />{errors.email && <span className="field__error">{errors.email}</span>}</div>
@@ -83,6 +72,6 @@ export function StaffDrawer({ member, isSelf, onClose }: { member: StaffMember |
         </div>
         {!member && <p className="muted stf-note">How a new member gets their first password depends on the sign-in method, which is still to be decided.</p>}
       </form>
-    </aside>
+    </Drawer>
   );
 }

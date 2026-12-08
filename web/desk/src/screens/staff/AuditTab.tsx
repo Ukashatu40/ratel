@@ -31,8 +31,8 @@ export function AuditTab() {
       </div>
       <section className="card stf-card">
         {isError ? <div className="stf-message">Could not load the audit log. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div> : (
-          <table className="data-table">
-            <thead><tr><th>Time (WAT)</th><th>Staff</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
+          <div className="table-scroll"><table className="data-table">
+            <thead><tr><th scope="col">Time (WAT)</th><th scope="col">Staff</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Reason</th></tr></thead>
             <tbody>
               {isPending && <tr><td colSpan={5} className="muted">Loading...</td></tr>}
               {data?.items.map((e) => (
@@ -40,7 +40,7 @@ export function AuditTab() {
               ))}
               {data && data.items.length === 0 && <tr><td colSpan={5} className="muted">Nothing matches your search.</td></tr>}
             </tbody>
-          </table>
+          </table></div>
         )}
         <div className="stf-footer">
           <span className="muted">Showing {from} to {to} of {formatCount(total)} entries</span>

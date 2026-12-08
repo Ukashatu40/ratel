@@ -17,7 +17,7 @@ export function ReconciliationCard() {
   const badge = data.status === "running" ? <Badge tone="blue">Running now</Badge> : data.status === "failed" ? <Badge tone="red">Last run failed</Badge> : ok ? <Badge tone="green">All balances match</Badge> : <Badge tone="red">{bad} {bad === 1 ? "wallet does" : "wallets do"} not match</Badge>;
   return (
     <section className="card">
-      <h3>Nightly reconciliation</h3>
+      <h2>Nightly reconciliation</h2>
       <div className="rep-recon">
         <RingChart fraction={fraction} label={`${Math.floor(fraction * 100)}%`} sub="match" color={ok ? "#008751" : "#e4002b"} size={130} thickness={14} />
         <div className="rep-recon__facts">
@@ -37,8 +37,8 @@ export function ReconciliationCard() {
       <p className="muted rep-note">Compares every wallet balance with the sum of its ledger entries. Any mismatch raises an alert.</p>
 
       {bad > 0 && (
-        <table className="data-table rep-mismatch">
-          <thead><tr><th>Line</th><th>Wallet</th><th>Ledger sum</th><th>Difference</th></tr></thead>
+        <div className="table-scroll"><table className="data-table rep-mismatch">
+          <thead><tr><th scope="col">Line</th><th scope="col">Wallet</th><th scope="col">Ledger sum</th><th scope="col">Difference</th></tr></thead>
           <tbody>
             {data.mismatches.map((m) => (
               <tr key={m.imsi}>
@@ -48,7 +48,7 @@ export function ReconciliationCard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   );
