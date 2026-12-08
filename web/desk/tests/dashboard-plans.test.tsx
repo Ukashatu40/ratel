@@ -56,8 +56,8 @@ describe("dashboard screen", () => {
     realMode();
     fetchMock.mockImplementation(() => json(dashboard));
     wrap(<DashboardScreen />);
-    const view = await screen.findByRole("link", { name: /^view$/i }, { timeout: 5000 });
-    expect(view).toHaveAttribute("href", "/lines/7");
+    const number = await screen.findByRole("link", { name: "+234 700 000 0150" }, { timeout: 5000 });
+    expect(number).toHaveAttribute("href", "/lines/7"); // the number is the way to its line
     expect(screen.getByRole("link", { name: /review kyc/i })).toHaveAttribute("href", "/customers?customer=2");
     expect(screen.getByText(/no line yet/i)).toBeInTheDocument();
     expect(screen.getByText(/no top-ups yesterday/i)).toBeInTheDocument(); // not a division by zero
@@ -79,6 +79,7 @@ describe("plans", () => {
     expect(await screen.findByText("Weekly 3GB", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("Old 1GB")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /create bundle/i })).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole("tab", { name: /airtime, calls and texts/i })); // the long form has its own tab
     expect(await screen.findByLabelText(/smallest top-up/i)).toHaveValue("20");
     expect(screen.getByLabelText(/calls to other networks/i)).toHaveValue("20");
     expect(screen.getByLabelText(/texts to ratelplus numbers/i)).toHaveValue("2");
@@ -90,7 +91,9 @@ describe("plans", () => {
     const saved = () => Promise.resolve(new Response(JSON.stringify(catalogue.settings), { status: 200, headers: { "Content-Type": "application/json" } }));
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => (init?.method === "PUT" ? saved() : json(catalogue)));
     wrap(<PlansScreen />);
+    await user.click(await screen.findByRole("tab", { name: /airtime, calls and texts/i }));
     const sms = await screen.findByLabelText(/texts to ratelplus numbers/i, {}, { timeout: 5000 });
+    expect(screen.getByRole("button", { name: /save airtime, call & text settings/i })).toBeDisabled(); // nothing changed yet
     await user.clear(sms);
     await user.type(sms, "2.50");
     await user.type(screen.getByLabelText(/why the settings change/i), "SMS launch price");

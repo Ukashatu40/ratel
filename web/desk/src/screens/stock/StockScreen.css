@@ -11,42 +11,6 @@
     min-width: 0
 }
 
-.stock-tabs {
-    display: flex;
-    gap: 26px;
-    border-bottom: 1px solid var(--border)
-}
-
-.stock-tabs button {
-    background: none;
-    border: 0;
-    font: inherit;
-    color: var(--muted);
-    padding: 12px 0;
-    cursor: pointer;
-    border-bottom: 3px solid transparent;
-    margin-bottom: -1px
-}
-
-.stock-tabs button.on {
-    color: var(--navy);
-    font-weight: 700;
-    border-bottom-color: var(--navy)
-}
-
-.stock-counts {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 16px
-}
-
-.stock-count {
-    font-size: 30px;
-    font-weight: 700;
-    letter-spacing: -.02em;
-    margin-top: 4px
-}
-
 .stock-split {
     display: flex;
     align-items: center;
@@ -54,7 +18,7 @@
     margin-bottom: 12px
 }
 
-.stock-split h3 {
+.stock-split h2 {
     margin: 0
 }
 
@@ -97,7 +61,7 @@
     padding: 0
 }
 
-.stock-card h3 {
+.stock-card h2 {
     padding: 16px 20px 4px
 }
 
@@ -106,35 +70,6 @@
     display: flex;
     gap: 12px;
     align-items: center
-}
-
-.stock-search {
-    display: flex;
-    align-items: center;
-    padding: 12px 18px;
-    max-width: 420px
-}
-
-.stock-search input {
-    flex: 1;
-    font: inherit;
-    color: var(--text);
-    border: 0;
-    outline: none;
-    background: none
-}
-
-.stock-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 20px
-}
-
-.stock-pages {
-    display: flex;
-    align-items: center;
-    gap: 10px
 }
 
 .stock-vouchers {
@@ -173,43 +108,9 @@
     color: var(--muted)
 }
 
-.stock-timeline {
-    list-style: none;
-    border-left: 3px solid var(--navy);
-    margin: 14px 0 0 6px;
-    padding-left: 18px
-}
-
-.stock-timeline li {
-    margin-bottom: 16px
-}
-
-.stock-timeline small {
-    display: block;
-    color: var(--muted);
-    margin-top: 2px
-}
-
-.stock-dialog {
-    margin: auto;
-    border: 0;
-    border-radius: 16px;
-    padding: 24px;
-    width: 520px;
-    max-width: 92vw;
-    box-shadow: 0 20px 50px rgba(15, 32, 56, .35);
-    color: var(--text)
-}
-
-.stock-dialog::backdrop {
-    background: rgba(15, 23, 42, .45)
-}
-
 @media (max-width:1100px) {
 
-    .stock-vouchers,
-    .stock-counts,
-    .stock-form {
+    .stock-vouchers, .stock-form {
         grid-template-columns: 1fr
     }
 
@@ -217,3 +118,9 @@
         overflow-x: auto
     }
 }
+
+.stock-head{display:flex;align-items:baseline;justify-content:space-between;gap:4px 16px;flex-wrap:wrap;padding:12px 12px 8px}
+.stock-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.stock-bar .searchbox{flex:1 1 260px}
+.stock-foot{padding:0 12px 12px;font-size:13px}
+.stock-add{display:flex;flex-direction:column;gap:12px}

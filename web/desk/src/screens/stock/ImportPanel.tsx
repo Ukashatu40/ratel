@@ -36,7 +36,7 @@ export function ImportPanel() {
 
   return (
     <section className="card">
-      <div className="stock-split"><h3>Import a SIM batch</h3><a className="stock-link" href={TEMPLATE} download="sim-batch-template.csv">Download the template</a></div>
+      <div className="stock-split"><h2>Import a SIM batch</h2><a className="stock-link" href={TEMPLATE} download="sim-batch-template.csv">Download the template</a></div>
       <label className="stock-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void choose(e.dataTransfer.files[0]); }}>
         <input ref={input} type="file" accept=".csv,text/csv" onChange={(e) => void choose(e.target.files?.[0])} />
         <b>{reading ? "Checking the file..." : "Drop the SIM batch file here, or click to choose it"}</b>

@@ -7,10 +7,10 @@ export function StockHistoryTab() {
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["stock", "history"], queryFn: getStockHistory });
   return (
     <section className="card">
-      <h3>History</h3>
+      <h2>History</h2>
       {isPending && <p className="muted">Loading...</p>}
       {isError && <div className="stock-message">Could not load the history. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div>}
-      <ol className="stock-timeline">
+      <ol className="timeline">
         {data?.map((e) => (
           <li key={`${e.at}-${e.action}-${e.detail}`}><b>{e.action}</b> by {e.actor}<small>{formatWAT(e.at)}{e.detail ? ` | ${e.detail}` : ""}</small></li>
         ))}

@@ -83,6 +83,7 @@ describe("the Numbers tab on the real API", () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(answer);
     wrap("numbers");
+    await user.click(await screen.findByRole("button", { name: "Add numbers" }));
     await user.click(await screen.findByRole("tab", { name: "A range" }));
     await user.type(screen.getByLabelText("First number"), "02064730100");
     await user.type(screen.getByLabelText("Last number"), "02064730199");
@@ -102,6 +103,7 @@ describe("the Numbers tab on the real API", () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
       init?.method === "POST" ? json({ error: { code: "invalid_stock", message: "1 number(s) are outside Ratelplus's ranges (2342064730). Nothing was added." } }, 422) : answer(url, init));
     wrap("numbers");
+    await user.click(await screen.findByRole("button", { name: "Add numbers" }));
     await user.type(await screen.findByLabelText("Number"), "0206473");
     expect(screen.getByRole("alert")).toHaveTextContent("Type the number in full");
     expect(screen.getByRole("button", { name: "Add number" })).toBeDisabled();

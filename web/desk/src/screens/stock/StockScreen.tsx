@@ -1,4 +1,6 @@
 import { useSearchParams } from "react-router";
+import { PageHeader } from "../../components/PageHeader";
+import { Tabs } from "../../components/Tabs";
 import { stockTabOffered } from "../../lib/features";
 import { NumbersTab } from "./NumbersTab";
 import { SimsTab } from "./SimsTab";
@@ -17,16 +19,9 @@ export default function StockScreen() {
   const asked = params.get("tab");
   const tab: TabKey = tabs.find((t) => t.key === asked)?.key ?? first; // the open tab lives in the URL
   return (
-    <div className="stock">
-      <div>
-        <h1>Stock &amp; Vouchers</h1>
-        <p className="muted" style={{ marginTop: 4 }}>{tabs.length > 1 ? "SIMs, numbers and top-up cards." : "Top-up cards: request, approve, print, stock and sell."}</p>
-      </div>
-      <div className="stock-tabs" role="tablist">
-        {tabs.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => setParams(t.key === first ? {} : { tab: t.key }, { replace: true })}>{t.label}</button>
-        ))}
-      </div>
+    <div className="page">
+      <PageHeader title="Stock & Vouchers" context={tabs.length > 1 ? "SIMs, numbers and top-up cards." : "Top-up cards: request, approve, print, stock and sell."} />
+      <Tabs label="Kinds of stock" items={tabs} value={tab} onChange={(key) => setParams(key === first ? {} : { tab: key }, { replace: true })} />
       {tab === "sims" && <SimsTab />}
       {tab === "numbers" && <NumbersTab />}
       {tab === "vouchers" && <VouchersTab />}
