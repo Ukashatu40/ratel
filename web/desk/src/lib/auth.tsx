@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (mock) sessionStorage.removeItem(MOCK_KEY);
-    else await apiPost("/v1/auth/logout", {}).catch((e: unknown) => { if (!(e instanceof ApiError)) throw e; }); // the API always answers 204; a refusal changes nothing here
+    else await apiPost("/v1/auth/logout", undefined).catch((e: unknown) => { if (!(e instanceof ApiError)) throw e; }); // the API always answers 204; a refusal changes nothing here
     setUser(null);
   }, [mock]);
 

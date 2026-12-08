@@ -1,17 +1,58 @@
+/* RatelDesk's shared look (docs/desk-design-system.md, direction "Signal").
+   Tokens first, then the parts every screen uses. A screen's own CSS file holds its layout only. */
+
 :root {
-    --navy: #00338d;
-    --navy-soft: #e8effc;
-    --blue: #4f7bd0;
+    /* Brand, from the Ratel logo */
+    --navy-900: #001f5c;
+    --navy-800: #002a75;
+    --navy-700: #00338d;
+    --navy-100: #dbe6fa;
+    --navy-50: #eef3fc;
     --green: #008751;
     --red: #e4002b;
-    --amber: #ffcc00;
-    --bg: #f3f6fb;
+    --yellow: #ffcc00;
+
+    /* Neutrals */
+    --ink: #0f2038;
+    --ink-2: #3a4a63;
+    --muted: #55647a;
+    --line: #e3e9f2;
+    --line-strong: #c9d3e1;
     --surface: #fff;
-    --border: #e6ecf4;
-    --text: #0f2038;
-    --muted: #64748b;
-    --radius: 16px;
-    --shadow: 0 1px 2px rgba(15, 32, 56, .04), 0 10px 30px rgba(15, 32, 56, .05)
+    --canvas: #f5f7fb;
+    --sunken: #eef2f8;
+
+    /* Status: text on its tint. Every pair is at least 4.5 to 1. */
+    --ok-fg: #00663d;
+    --ok-bg: #e3f4ea;
+    --warn-fg: #7a5c00;
+    --warn-bg: #fff4c7;
+    --bad-fg: #b3001f;
+    --bad-bg: #fde6ea;
+    --info-fg: #00338d;
+    --info-bg: #e8effc;
+    --off-fg: #3a4a63;
+    --off-bg: #eef2f8;
+
+    /* Shape and depth */
+    --r-label: 4px;
+    --r-control: 6px;
+    --r-box: 8px;
+    --r-overlay: 12px;
+    --float: 0 8px 24px rgba(15, 32, 56, .14);
+    --control-h: 32px;
+    --row-h: 40px;
+
+    /* Names the screens' own CSS files still use. */
+    --navy: var(--navy-700);
+    --navy-soft: var(--navy-50);
+    --blue: #4f7bd0;
+    --amber: var(--yellow);
+    --bg: var(--canvas);
+    --border: var(--line);
+    --text: var(--ink);
+    --radius: var(--r-box);
+    --shadow: none
 }
 
 * {
@@ -28,9 +69,10 @@ body,
 
 body {
     font-family: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    font-size: 15px;
-    color: var(--text);
-    background: var(--bg);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--ink);
+    background: var(--canvas);
     -webkit-font-smoothing: antialiased
 }
 
@@ -40,104 +82,243 @@ a {
 }
 
 h1 {
-    font-size: 30px;
-    letter-spacing: -.02em;
-    color: var(--navy);
-    font-weight: 700
-}
-
-h3 {
-    font-size: 17px;
+    font-size: 20px;
+    line-height: 28px;
     letter-spacing: -.01em;
+    color: var(--ink);
     font-weight: 600
 }
 
-.card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    padding: 18px
+h2,
+h3 {
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 600
+}
+
+/* One focus ring for everything. Navy on light surfaces; the rail sets yellow. */
+:focus-visible {
+    outline: 2px solid var(--navy-700);
+    outline-offset: 2px
+}
+
+/* Numbers, money and identifiers: equal-width digits, a slashed zero, never broken across lines. */
+.num,
+.data-table td.num {
+    font-variant-numeric: tabular-nums slashed-zero;
+    white-space: nowrap
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap
 }
 
 .muted {
     color: var(--muted)
 }
 
+.card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-box);
+    padding: 16px
+}
+
+/* Buttons. One primary per view; --outline is the secondary; --quiet is text only. */
 .btn {
-    display: inline-block;
-    padding: 9px 16px;
-    border-radius: 10px;
-    background: var(--navy);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--control-h);
+    padding: 5px 12px;
+    border-radius: var(--r-control);
+    background: var(--navy-700);
     color: #fff;
-    border: 1px solid var(--navy);
+    border: 1px solid var(--navy-700);
     cursor: pointer;
     font: inherit;
-    font-weight: 600;
-    box-shadow: 0 1px 2px rgba(0, 51, 141, .25)
+    font-weight: 500;
+    white-space: nowrap
+}
+
+.btn:hover {
+    background: var(--navy-800);
+    border-color: var(--navy-800)
+}
+
+.btn:active {
+    background: var(--navy-900)
 }
 
 .btn--outline {
-    background: #fff;
-    color: var(--navy);
-    box-shadow: none
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--line-strong)
+}
+
+.btn--outline:hover {
+    background: var(--sunken);
+    border-color: var(--line-strong)
+}
+
+.btn--outline:active {
+    background: var(--line)
+}
+
+.btn--quiet {
+    background: none;
+    border-color: transparent;
+    color: var(--navy-700)
+}
+
+.btn--quiet:hover {
+    background: var(--sunken);
+    border-color: transparent
 }
 
 .btn--sm {
-    padding: 5px 12px;
+    min-height: 28px;
+    padding: 3px 10px;
     font-size: 13px
 }
 
+.btn--lg {
+    min-height: 40px;
+    padding: 9px 16px
+}
+
+.btn--danger {
+    background: #c40024;
+    border-color: #c40024;
+    color: #fff
+}
+
+.btn--danger:hover {
+    background: var(--bad-fg);
+    border-color: var(--bad-fg)
+}
+
+.btn--success {
+    background: var(--green);
+    border-color: var(--green);
+    color: #fff
+}
+
+.btn--success:hover {
+    background: var(--ok-fg);
+    border-color: var(--ok-fg)
+}
+
+.btn:disabled,
+.btn--danger:disabled,
+.btn--success:disabled {
+    background: var(--sunken);
+    border-color: var(--line);
+    color: var(--muted);
+    cursor: not-allowed
+}
+
+/* Status labels: a word on a tint. A line's state adds the signal arc (LineStateLabel). */
 .badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 12px;
+    line-height: 16px;
     font-weight: 600;
-    padding: 4px 11px;
-    border-radius: 12px;
+    padding: 2px 8px;
+    border-radius: var(--r-label);
     white-space: nowrap
 }
 
-.badge::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 3px;
-    background: currentColor
-}
-
 .badge--green {
-    background: #e3f4ea;
-    color: #006b3f
+    background: var(--ok-bg);
+    color: var(--ok-fg)
 }
 
 .badge--red {
-    background: #fde6ea;
-    color: #b0001f
+    background: var(--bad-bg);
+    color: var(--bad-fg)
 }
 
 .badge--amber {
-    background: #fff2c2;
-    color: #7a5c00
+    background: var(--warn-bg);
+    color: var(--warn-fg)
 }
 
 .badge--blue {
-    background: #e0e9f8;
-    color: var(--navy)
+    background: var(--info-bg);
+    color: var(--info-fg)
 }
 
 .badge--grey {
-    background: #e2e8f0;
-    color: #475569
+    background: var(--off-bg);
+    color: var(--off-fg)
+}
+
+.line-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap
+}
+
+.line-state svg {
+    width: 16px;
+    height: 16px;
+    flex: none
+}
+
+.line-state path {
+    fill: none;
+    stroke: var(--line-strong);
+    stroke-width: 2.2;
+    stroke-linecap: round
+}
+
+.line-state path.on {
+    stroke: currentColor
+}
+
+.line-state path.dotted {
+    stroke: currentColor;
+    stroke-dasharray: 1.5 3
+}
+
+.line-state--green {
+    color: var(--ok-fg)
+}
+
+.line-state--amber {
+    color: var(--warn-fg)
+}
+
+.line-state--red {
+    color: var(--bad-fg)
+}
+
+.line-state--blue {
+    color: var(--info-fg)
+}
+
+.line-state--grey {
+    color: var(--off-fg)
 }
 
 .chip {
     display: inline-block;
-    padding: 5px 13px;
-    border-radius: 14px;
-    background: #eef2f9;
-    color: #42536b;
+    padding: 4px 10px;
+    border-radius: var(--r-control);
+    background: var(--sunken);
+    color: var(--ink-2);
     font-size: 13px;
     border: 0;
     font-family: inherit;
@@ -145,7 +326,7 @@ h3 {
 }
 
 .chip--on {
-    background: var(--navy);
+    background: var(--navy-700);
     color: #fff
 }
 
@@ -154,6 +335,7 @@ h3 {
     cursor: not-allowed
 }
 
+/* Tables: 40 px rows, a header rule, row hover. A wide table scrolls inside .table-scroll, never the page. */
 .data-table {
     width: 100%;
     border-collapse: collapse
@@ -162,81 +344,129 @@ h3 {
 .data-table th {
     text-align: left;
     font-size: 12px;
+    line-height: 16px;
     font-weight: 600;
     color: var(--muted);
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border)
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap
 }
 
 .data-table td {
-    padding: 13px 16px;
-    border-bottom: 1px solid #f0f3f8
+    padding: 8px 12px;
+    height: var(--row-h);
+    border-bottom: 1px solid var(--line)
+}
+
+.data-table tbody tr:hover {
+    background: var(--navy-50)
+}
+
+.table-scroll {
+    position: relative;
+    overflow-x: auto
+}
+
+/* Cells that hold one short value (a link, a time) keep it on one line; the table scrolls instead. */
+.data-table td>a:only-child,
+.data-table td>button.link:only-child,
+.data-table td>time:only-child {
+    white-space: nowrap
+}
+
+/* Tabs keep each name on one line; a row of them that does not fit scrolls sideways. */
+[role="tablist"] {
+    overflow-x: auto;
+    scrollbar-width: none
+}
+
+[role="tab"] {
+    white-space: nowrap;
+    flex: none
 }
 
 .avatar {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 16px;
-    background: var(--navy-soft);
-    color: var(--navy);
-    font-weight: 700;
-    font-size: 12px;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--navy-50);
+    color: var(--navy-700);
+    font-weight: 600;
+    font-size: 11px;
     margin-right: 10px;
     flex: none
 }
 
-.btn:disabled {
-    background: #cbd5e1;
-    border-color: #cbd5e1;
-    color: #64748b;
-    box-shadow: none;
-    cursor: not-allowed
-}
-
+/* Forms: the label above, the hint or the error below. */
 .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-bottom: 14px
+    gap: 4px;
+    margin-bottom: 12px
 }
 
 .field>label {
     font-size: 12px;
-    color: var(--muted)
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--ink-2)
 }
 
 .input {
     font: inherit;
-    padding: 10px 12px;
-    border: 1px solid #cbd5e1;
-    border-radius: 8px;
-    background: #fff;
-    color: var(--text);
-    outline: none;
+    min-height: var(--control-h);
+    padding: 5px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    background: var(--surface);
+    color: var(--ink);
     width: 100%
 }
 
-.input:focus {
-    border-color: var(--navy);
-    box-shadow: 0 0 0 3px rgba(0, 51, 141, .12)
+.input::placeholder {
+    color: var(--muted)
+}
+
+.input:hover {
+    border-color: #a9b6c8
+}
+
+.input:focus-visible {
+    border-color: var(--navy-700);
+    outline-offset: 0
+}
+
+.input:disabled {
+    background: var(--sunken);
+    color: var(--muted);
+    cursor: not-allowed
+}
+
+.input[aria-invalid="true"] {
+    border-color: var(--bad-fg)
 }
 
 .field__error {
     font-size: 12px;
-    color: #b0001f
+    color: var(--bad-fg)
+}
+
+.field__hint {
+    font-size: 12px;
+    color: var(--muted)
 }
 
 .alert {
-    border-radius: 8px;
-    padding: 10px 14px;
+    border-radius: var(--r-control);
+    padding: 8px 12px;
     border: 1px solid
 }
 
 .alert--danger {
-    background: #fde6ea;
+    background: var(--bad-bg);
     border-color: #f1a9b6;
     color: #8f0019
 }
@@ -248,27 +478,712 @@ h3 {
 }
 
 .alert--ok {
-    background: #e6f6ec;
+    background: var(--ok-bg);
     border-color: #9fd8b3;
     color: #0f5a2c
 }
 
-.btn--danger {
-    background: var(--red);
-    border-color: var(--red)
+/* Loading: grey bars in the shape of what is coming. Still when motion is unwanted. */
+.skeleton {
+    height: 120px;
+    border-color: transparent;
+    background: linear-gradient(90deg, var(--sunken) 25%, #f8fafd 50%, var(--sunken) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite
 }
 
-.btn--danger:disabled {
-    background: #cbd5e1;
-    border-color: #cbd5e1
+@keyframes shimmer {
+    to {
+        background-position: -200% 0
+    }
 }
 
-.btn--success {
-    background: var(--green);
-    border-color: var(--green)
+/* Empty: why it is empty, and what to do. */
+.empty {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--muted)
 }
 
-.btn--success:disabled {
-    background: #cbd5e1;
-    border-color: #cbd5e1
+.empty b {
+    display: block;
+    color: var(--ink);
+    font-weight: 600;
+    margin-bottom: 2px
+}
+
+.empty .btn {
+    margin-top: 12px
+}
+
+/* A page: header, notices, tabs, search, then the content, 16 px apart. */
+.page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px
+}
+
+.page-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px
+}
+
+.page-head__row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap
+}
+
+.page-head__text {
+    min-width: 0;
+    overflow-wrap: anywhere
+}
+
+.page-head__text h1 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap
+}
+
+.page-head__actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap
+}
+
+.tabs {
+    display: flex;
+    gap: 20px;
+    border-bottom: 1px solid var(--line)
+}
+
+.tabs__tab {
+    padding: 8px 0;
+    margin-bottom: -1px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer
+}
+
+.tabs__tab:hover {
+    color: var(--ink)
+}
+
+.tabs__tab[aria-selected="true"] {
+    color: var(--navy-700);
+    font-weight: 600;
+    border-bottom-color: var(--navy-700)
+}
+
+.searchbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 520px;
+    min-height: 40px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    background: var(--surface);
+    color: var(--muted)
+}
+
+.searchbox:focus-within {
+    border-color: var(--navy-700);
+    outline: 2px solid var(--navy-700)
+}
+
+.searchbox input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--ink);
+    font: inherit
+}
+
+.searchbox input::placeholder {
+    color: var(--muted)
+}
+
+.searchbox input::-webkit-search-cancel-button {
+    display: none
+}
+
+.searchbox__clear {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border: 0;
+    border-radius: var(--r-label);
+    background: none;
+    color: var(--muted);
+    cursor: pointer
+}
+
+.searchbox__clear:hover {
+    background: var(--sunken);
+    color: var(--ink)
+}
+
+.searchbox__note {
+    font-size: 13px;
+    white-space: nowrap
+}
+
+.pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    font-size: 13px
+}
+
+.pager__buttons {
+    display: flex;
+    gap: 8px
+}
+
+.skeleton-bar {
+    display: block;
+    height: 12px;
+    border-radius: var(--r-label);
+    background: var(--sunken)
+}
+
+.error-note {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px;
+    color: var(--bad-fg)
+}
+
+/* A table in a frame: the card has no padding, the table and its pager fill it. */
+.card--table {
+    padding: 0;
+    overflow: hidden
+}
+
+.data-table th.right,
+.data-table td.right {
+    text-align: right
+}
+
+.data-table .link {
+    color: var(--navy-700);
+    font-weight: 600
+}
+
+.data-table .link:hover {
+    text-decoration: underline
+}
+
+button.link {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+    text-align: left
+}
+
+/* Key figures in a row: four across on a wide screen, two below 1440 px, one on a phone. */
+.figures {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: 1px solid var(--line);
+    border-radius: var(--r-box);
+    background: var(--surface)
+}
+
+.figure {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 16px;
+    border-left: 1px solid var(--line);
+    min-width: 0
+}
+
+.figure:first-child {
+    border-left: 0
+}
+
+.figure__label {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--ink-2)
+}
+
+.figure__label a:hover {
+    color: var(--navy-700);
+    text-decoration: underline
+}
+
+.figure__value {
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 600;
+    letter-spacing: -.01em
+}
+
+.figure__context {
+    font-size: 12px;
+    line-height: 16px
+}
+
+.figures--three {
+    grid-template-columns: repeat(3, minmax(0, 1fr))
+}
+
+@media (max-width: 767px) {
+    .figures--three {
+        grid-template-columns: minmax(0, 1fr)
+    }
+
+    .figures--three .figure {
+        border-left: 0
+    }
+
+    .figures--three .figure+.figure {
+        border-top: 1px solid var(--line)
+    }
+}
+
+@media (max-width: 1199px) {
+    .figures:not(.figures--three) {
+        grid-template-columns: repeat(2, minmax(0, 1fr))
+    }
+
+    .figures:not(.figures--three) .figure:nth-child(odd) {
+        border-left: 0
+    }
+
+    .figures:not(.figures--three) .figure:nth-child(n+3) {
+        border-top: 1px solid var(--line)
+    }
+}
+
+@media (max-width: 479px) {
+    .figures {
+        grid-template-columns: minmax(0, 1fr)
+    }
+
+    .figure {
+        border-left: 0
+    }
+
+    .figure+.figure {
+        border-top: 1px solid var(--line)
+    }
+}
+
+/* One choice among a few, each with its price: radio rows in a fieldset. */
+.choice-list {
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px
+}
+
+.choice-list legend {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-2);
+    margin-bottom: 4px
+}
+
+.choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    cursor: pointer
+}
+
+.choice:has(input:checked) {
+    border-color: var(--navy-700);
+    background: var(--navy-50)
+}
+
+.choice__name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500
+}
+
+.choice__name small {
+    display: block;
+    font-weight: 400;
+    font-size: 12px
+}
+
+/* What a search found: each row is one choice. */
+.finds {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px
+}
+
+.find {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer
+}
+
+.find:hover {
+    border-color: var(--navy-700);
+    background: var(--navy-50)
+}
+
+.find small {
+    display: block;
+    font-size: 12px
+}
+
+/* Name and value pairs: a record's facts, a dialog's sums. */
+.facts {
+    display: grid;
+    grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+    gap: 8px 16px
+}
+
+.facts dt {
+    color: var(--muted)
+}
+
+.facts dd {
+    text-align: right;
+    overflow-wrap: anywhere
+}
+
+.facts .facts__total {
+    font-weight: 600;
+    color: var(--ink);
+    border-top: 1px solid var(--line);
+    padding-top: 8px
+}
+
+/* What happened to a record, newest first: who, when and why. */
+.timeline {
+    list-style: none;
+    border-left: 2px solid var(--line-strong);
+    margin: 12px 0 0 4px;
+    padding-left: 16px
+}
+
+.timeline li {
+    margin-bottom: 12px
+}
+
+.timeline small {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 2px
+}
+
+/* Breadcrumbs: only where a page sits under a list. */
+.crumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    font-size: 13px;
+    color: var(--muted)
+}
+
+.crumbs li+li::before {
+    content: "/";
+    margin-right: 6px;
+    color: var(--line-strong)
+}
+
+.crumbs a {
+    color: var(--navy-700)
+}
+
+.crumbs a:hover {
+    text-decoration: underline
+}
+
+/* Things that float: menus, dialogs, drawers, toasts. The only shadow in the Desk. */
+.menu {
+    position: relative;
+    display: inline-block
+}
+
+.menu__list {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 40;
+    min-width: 200px;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 4px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: var(--r-box);
+    box-shadow: var(--float);
+    font-weight: 400;
+    white-space: normal
+}
+
+.menu__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--r-label);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer
+}
+
+.menu__item:hover,
+.menu__item:focus-visible {
+    background: var(--sunken);
+    outline-offset: -2px
+}
+
+.menu__item--danger {
+    color: var(--bad-fg)
+}
+
+.menu__item:disabled {
+    color: var(--muted);
+    cursor: not-allowed;
+    background: none
+}
+
+.menu__note {
+    padding: 6px 10px 8px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 4px;
+    font-size: 12px;
+    color: var(--muted)
+}
+
+.menu__note--foot {
+    border-bottom: 0;
+    border-top: 1px solid var(--line);
+    margin: 4px 0 0;
+    padding: 8px 10px 6px
+}
+
+.menu__note b {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink)
+}
+
+.dialog {
+    margin: auto;
+    border: 0;
+    border-radius: var(--r-overlay);
+    padding: 20px;
+    width: 440px;
+    max-width: 92vw;
+    box-shadow: var(--float);
+    color: var(--ink);
+    background: var(--surface)
+}
+
+.dialog--wide {
+    width: 520px
+}
+
+.dialog::backdrop {
+    background: rgba(15, 32, 56, .45)
+}
+
+.dialog__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px
+}
+
+.drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: 480px;
+    max-width: 100vw;
+    padding: 20px;
+    overflow-y: auto;
+    background: var(--surface);
+    border-left: 1px solid var(--line);
+    box-shadow: var(--float)
+}
+
+.drawer:focus {
+    outline: none
+}
+
+.drawer__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px
+}
+
+.drawer__close {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border: 0;
+    border-radius: var(--r-control);
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer
+}
+
+.drawer__close:hover {
+    background: var(--sunken);
+    color: var(--ink)
+}
+
+.toasts {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(380px, calc(100vw - 32px))
+}
+
+.toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--r-box);
+    background: var(--ink);
+    color: #fff;
+    box-shadow: var(--float)
+}
+
+.toast--error {
+    background: #8f0019
+}
+
+.toast__close {
+    margin-left: auto;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    opacity: .8
+}
+
+.toast__close:focus-visible {
+    outline-color: var(--yellow)
+}
+
+/* A short label for an icon-only control, on hover and on keyboard focus. The control keeps its accessible name. */
+[data-tip] {
+    position: relative
+}
+
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 50;
+    padding: 4px 8px;
+    border-radius: var(--r-label);
+    background: var(--ink);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+    .btn,
+    .input,
+    .menu__item,
+    .data-table tbody tr {
+        transition: background-color .12s, border-color .12s
+    }
+
+    .drawer {
+        animation: drawer-in .16s ease-out
+    }
+
+    .dialog[open] {
+        animation: dialog-in .12s ease-out
+    }
+
+    .toast {
+        animation: dialog-in .12s ease-out
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton {
+        animation: none
+    }
+}
+
+@keyframes drawer-in {
+    from {
+        transform: translateX(24px);
+        opacity: 0
+    }
+}
+
+@keyframes dialog-in {
+    from {
+        opacity: 0
+    }
 }
