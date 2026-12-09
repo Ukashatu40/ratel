@@ -23,7 +23,7 @@ describe("Lines list (mock mode)", () => {
     renderLines();
     await screen.findByRole("link", { name: /\+234 700 000 0100/ }, { timeout: 5000 });
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent?.replace(/\s*\(\d+\)$/, ""));
-    expect(tabs).toEqual(["All", "Awaiting activation", "Active", "Out of Data", "Suspended", "Expired", "Terminated"]);
+    expect(tabs).toEqual(["All", "Awaiting activation", "Active", "Out of data", "Suspended", "Expired", "Terminated"]);
   });
 
   it("links each line by its id and shows the number the way people read it", async () => {

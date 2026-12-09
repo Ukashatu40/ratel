@@ -1,6 +1,7 @@
 // What each role sees in RatelDesk (ADR 0014): the menu, the pages behind it, and the buttons that change things. The
 // API checks every call again; these tests make sure nobody is shown a page or button the API would refuse.
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -85,7 +86,9 @@ describe("buttons that change things", () => {
           <MemoryRouter initialEntries={["/lines/100"]}><Routes><Route path="/lines/:lineId" element={<LineDetailScreen />} /></Routes></MemoryRouter>
         </QueryClientProvider>));
       expect(await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /suspend line|reinstate line|terminate line/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /renew plan|buy bundle/i })).not.toBeInTheDocument();
+      const more = screen.queryByRole("button", { name: /^more actions for/i }); // an auditor's holds the wallet link only
+      if (more) { await userEvent.setup().click(more); expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["View wallet and ledger"]); }
       unmount();
     }
   });
@@ -95,8 +98,10 @@ describe("buttons that change things", () => {
       <QueryClientProvider client={client()}>
         <MemoryRouter initialEntries={["/lines/100"]}><Routes><Route path="/lines/:lineId" element={<LineDetailScreen />} /></Routes></MemoryRouter>
       </QueryClientProvider>));
-    expect(await screen.findByRole("button", { name: /suspend line/i }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /terminate line/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^renew plan$/i }, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^more actions for/i }));
+    expect(screen.getByRole("menuitem", { name: /suspend line/i })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /terminate line/i })).not.toBeInTheDocument();
   });
 
   it("are not on voucher batches for customer care, who still sees them", async () => {

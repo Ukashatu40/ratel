@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ErrorNote } from "../../components/TableStates";
+import { useToast } from "../../components/toastContext";
 import { formatNaira } from "../../lib/format";
 import { getSettings, saveSettings } from "./api";
 import type { CatalogueSettings, SettingsView } from "./types";
@@ -44,39 +46,44 @@ function build(f: Form, gateway: { minKobo: number; maxKobo: number }): { value:
 // `editable` is false for a role without manage_catalogue (ADR 0014): the values show, nothing can be changed.
 export function SettingsCard({ editable = true }: { editable?: boolean }) {
   const view = useQuery({ queryKey: ["catalogue-settings"], queryFn: getSettings });
-  if (view.isError) return <section className="card plans__card"><h3>Airtime, calls &amp; texts</h3><p className="muted">Could not load the settings.</p></section>;
-  if (!view.data) return <section className="card plans__card"><h3>Airtime, calls &amp; texts</h3><p className="muted">Loading...</p></section>;
+  if (view.isError) return <section className="card"><ErrorNote onRetry={() => void view.refetch()}>The settings could not be loaded.</ErrorNote></section>;
+  if (!view.data) return <section className="card skeleton" style={{ height: 320 }} aria-busy="true" />;
   return <SettingsForm view={view.data} editable={editable} />;
 }
 
 function SettingsForm({ view, editable }: { view: SettingsView; editable: boolean }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [form, setForm] = useState<Form>(() => toForm(view.settings));
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: ({ value, reason }: { value: CatalogueSettings; reason: string }) => saveSettings(value, reason),
-    onSuccess: () => { setSaved(true); setForm((f) => ({ ...f, reason: "" })); void queryClient.invalidateQueries({ queryKey: ["catalogue-settings"] }); },
+    onSuccess: () => { toast("Airtime, call and text settings saved"); setSaved(true); setForm((f) => ({ ...f, reason: "" })); void queryClient.invalidateQueries({ queryKey: ["catalogue-settings"] }); },
   });
 
   const gateway = view.gateway;
+  const stored = toForm(view.settings);
+  const changed = (Object.keys(stored) as (keyof Form)[]).some((k) => k !== "reason" && form[k].trim() !== stored[k]);
   const input = (k: keyof Form, label: string, hint?: string) => (
     <div className="field">
       <label htmlFor={`s-${k}`}>{label}</label>
-      <input id={`s-${k}`} className="input" value={form[k]} readOnly={!editable} onChange={(e) => { setSaved(false); setForm({ ...form, [k]: e.target.value }); }} inputMode={k === "presets" || k === "vouchers" || k === "reason" ? "text" : "decimal"} />
-      {hint && <span className="muted" style={{ fontSize: 12 }}>{hint}</span>}
+      <input id={`s-${k}`} className="input" value={form[k]} readOnly={!editable} aria-describedby={hint ? `s-${k}-hint` : undefined} onChange={(e) => { setSaved(false); setForm({ ...form, [k]: e.target.value }); }} inputMode={k === "presets" || k === "vouchers" || k === "reason" ? "text" : "decimal"} />
+      {hint && <span id={`s-${k}-hint`} className="field__hint">{hint}</span>}
     </div>
   );
-  const submit = () => {
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editable || save.isPending || !changed || !form.reason.trim()) return; // Enter does nothing until there is something to save
     const { value, error: found } = build(form, gateway);
     setError(found);
     if (value) save.mutate({ value, reason: form.reason.trim() });
   };
 
   return (
-    <section className="card plans__card">
-      <h3>Airtime, calls &amp; texts <span className="muted plans__hint">amounts in naira</span></h3>
-      <div style={{ padding: "0 20px 20px" }}>
+    <section className="card">
+      <h2>Airtime, calls and texts <span className="muted plans__hint">amounts in naira</span></h2>
+      <form style={{ marginTop: 12 }} onSubmit={submit} noValidate>
       <div className="plans-form">
         {input("airtimeMin", "Smallest top-up (₦)", "Where no payment processor sets a floor")}
         {input("cardMin", "Card payment minimum (₦)", `Gateway floor ${formatNaira(gateway.minKobo)}`)}
@@ -88,10 +95,15 @@ function SettingsForm({ view, editable }: { view: SettingsView; editable: boolea
         {input("vouchers", "Voucher face values (₦)", "Comma separated, smallest first, up to 8: the values a voucher batch can have")}
         {editable && input("reason", "Why the settings change (kept in the audit trail)")}
       </div>
-      {(error || save.isError) && <div className="alert alert--danger" style={{ margin: "8px 0" }}>{error || save.error?.message}</div>}
+      {(error || save.isError) && <div className="alert alert--danger" role="alert" style={{ margin: "8px 0" }}>{error || save.error?.message}</div>}
       {saved && !save.isPending && <div className="alert alert--ok" style={{ margin: "8px 0" }}>Saved. New calls, texts and top-ups use these values.</div>}
-      {editable && <div className="plans-actions"><button type="button" className="btn" onClick={submit} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save airtime, call & text settings"}</button></div>}
-      </div>
+      {editable && (
+        <div className="plans-actions">
+          <button type="submit" className="btn" disabled={save.isPending || !changed || !form.reason.trim()}>{save.isPending ? "Saving..." : "Save airtime, call & text settings"}</button>
+          {!changed ? <span className="muted">Nothing is changed yet.</span> : !form.reason.trim() ? <span className="muted">Say why the settings change to save them.</span> : null}
+        </div>
+      )}
+      </form>
     </section>
   );
 }

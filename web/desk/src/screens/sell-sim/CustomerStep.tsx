@@ -14,7 +14,7 @@ export function CustomerCard({ customer, onChange }: { customer: Customer; onCha
   return (
     <div className="card sell-customer">
       <div>
-        <h3>Customer</h3>
+        <h2>Customer</h2>
         <div className="sell-customer__name">{customer.name}</div>
         <div className="muted">{customer.idNumber && <>{customer.idType} {maskNin(customer.idNumber)} &nbsp;|&nbsp; </>}{customer.phone} &nbsp;|&nbsp; {customer.email || "no email"}</div>
         {customer.address && <div className="muted">{customer.address}</div>}
@@ -30,6 +30,7 @@ export function CustomerCard({ customer, onChange }: { customer: Customer; onCha
 }
 
 const EMPTY = { name: "", phone: "", email: "", idNumber: "", address: "" };
+const ORDER = ["name", "phone", "idNumber", "email", "address"] as const; // the order the fields are shown in
 
 function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => void; onCancel: () => void }) {
   const [form, setForm] = useState(EMPTY);
@@ -47,28 +48,31 @@ function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => 
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = "Enter an email address"; // the API requires one
     if (!form.address.trim()) next.address = "Enter the customer's address";
     setErrors(next);
+    const firstWrong = ORDER.find((k) => next[k]);
+    if (firstWrong) document.getElementById(`cust-${firstWrong}`)?.focus(); // take the person to the first field to fix
     if (Object.keys(next).length === 0) create.mutate({ ...form, name: form.name.trim(), email: form.email.trim(), idType: "NIN" });
   };
 
-  const field = (k: keyof typeof EMPTY, label: string, props: { placeholder?: string; inputMode?: "numeric" | "tel" } = {}) => (
+  const field = (k: keyof typeof EMPTY, label: string, props: { placeholder?: string; inputMode?: "numeric" | "tel" | "email"; type?: "tel" | "email"; autoComplete?: string; maxLength?: number } = {}) => (
     <div className="field">
       <label htmlFor={`cust-${k}`}>{label}</label>
-      <input id={`cust-${k}`} className="input" value={form[k]} onChange={set(k)} {...props} />
-      {errors[k] && <span className="field__error">{errors[k]}</span>}
+      <input id={`cust-${k}`} name={k} className="input" required value={form[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={errors[k] ? `cust-${k}-error` : undefined} {...props} />
+      {errors[k] && <span id={`cust-${k}-error`} className="field__error">{errors[k]}</span>}
     </div>
   );
 
   return (
     <form className="card" onSubmit={submit} noValidate>
-      <h3>Register a new customer</h3>
+      <h2>Register a new customer</h2>
+      <p className="muted" style={{ margin: "2px 0 12px", fontSize: 13 }}>Every field is needed.</p>
       <div className="sell-form">
-        {field("name", "Full name")}
-        {field("phone", "Phone number", { inputMode: "tel", placeholder: "+234 ..." })}
-        {field("idNumber", "NIN (11 digits)", { inputMode: "numeric" })}
-        {field("email", "Email")}
+        {field("name", "Full name", { autoComplete: "off" })}
+        {field("phone", "Phone number", { type: "tel", inputMode: "tel", placeholder: "+234 ...", autoComplete: "off" })}
+        {field("idNumber", "NIN (11 digits)", { inputMode: "numeric", autoComplete: "off", maxLength: 11 })}
+        {field("email", "Email", { type: "email", inputMode: "email", autoComplete: "off" })}
       </div>
-      {field("address", "Address")}
-      {create.isError && <div className="alert alert--danger" style={{ marginBottom: 12 }}>Could not save the customer. Try again.</div>}
+      {field("address", "Address", { autoComplete: "off" })}
+      {create.isError && <div className="alert alert--danger" role="alert" style={{ marginBottom: 12 }}>The customer was not saved{create.error instanceof Error && create.error.message ? `: ${create.error.message}` : "."} Check the details and try again; nothing is saved twice.</div>}
       <div className="sell-actions">
         <button type="button" className="btn btn--outline" onClick={onCancel}>Cancel</button>
         <button type="submit" className="btn" disabled={create.isPending}>{create.isPending ? "Saving..." : "Save and select customer"}</button>
@@ -82,17 +86,18 @@ export function CustomerStep({ onSelect }: { onSelect: (c: Customer) => void }) 
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const term = useDeferredValue(q.trim());
-  const { data, isFetching } = useQuery({ queryKey: ["customers", term], queryFn: () => searchCustomers(term), enabled: term.length >= 2 });
+  const { data, isFetching, isError } = useQuery({ queryKey: ["customers", term], queryFn: () => searchCustomers(term), enabled: term.length >= 2 });
 
   if (creating) return <NewCustomerForm onCreated={onSelect} onCancel={() => setCreating(false)} />;
   return (
     <div className="card">
       <div className="sell-split">
-        <h3>Find the customer</h3>
+        <h2>Find the customer</h2>
         <button type="button" className="btn btn--outline btn--sm" onClick={() => setCreating(true)}>Register a new customer</button>
       </div>
-      <input className="input" autoFocus placeholder="Search by name or phone number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search customers" />
+      <input className="input" type="search" autoComplete="off" autoFocus placeholder="Search by name or phone number" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search customers" />
       <div className="sell-results" aria-live="polite">
+        {term.length >= 2 && isError && <p className="field__error">The customers could not be searched. Try again.</p>}
         {term.length < 2 && <p className="muted">Type at least 2 characters.</p>}
         {term.length >= 2 && isFetching && !data && <p className="muted">Searching...</p>}
         {term.length >= 2 && data?.length === 0 && <p className="muted">No customer found. Use "Register a new customer".</p>}

@@ -8,7 +8,7 @@ import customerList from "./fixtures/contract/CustomerList.json";
 import lineActive from "./fixtures/contract/Line.active.json";
 import lineCreated from "./fixtures/contract/Line.created.json";
 import wallet from "./fixtures/contract/LineWallet.json";
-import numberList from "./fixtures/contract/NumberList.json";
+import { matchingNumber, typedDigits } from "../src/screens/sell-sim/pairing";
 import planList from "./fixtures/contract/PlanList.json";
 import purchase from "./fixtures/contract/Purchase.json";
 import simList from "./fixtures/contract/SimList.json";
@@ -57,14 +57,14 @@ describe("stock and plans", () => {
   it("offers only SIMs that are in stock", async () => {
     answer(200, simList);
     const sims = await real.getFreeSims();
-    expect(lastCall().url).toBe("/v1/stock/sims?limit=200");
+    expect(lastCall().url).toBe("/v1/stock/sims?limit=5000"); // the most the contract gives at once
     expect(sims).toEqual([{ iccid: "8923400000000012345", imsi: "621000000000150", batch: "SIM-DEMO-001" }]);
   });
 
-  it("offers only numbers that are available, in the stored form", async () => {
-    answer(200, numberList);
-    expect(await real.getAvailableNumbers()).toEqual(["2347000000150", "2347000000153"]);
-    expect(lastCall().url).toBe("/v1/stock/numbers?limit=200");
+  it("pairs a SIM with the number its IMSI ends in, and reads typed digits the way they are stored", () => {
+    expect(matchingNumber("621007000000150")).toBe("2347000000150");
+    expect(typedDigits("0700 000-0150")).toBe("7000000150"); // the 0 a number is said with is not stored
+    expect(typedDigits("0150")).toBe("0150"); // the last digits on a card keep their 0
   });
 
   it("offers only plans on sale, with their ids as strings", async () => {

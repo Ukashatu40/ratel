@@ -15,7 +15,7 @@ function smooth(pts: Pt[]) {
 
 export function Sparkline({ values, color, width = 130, height = 42 }: { values: number[]; color: string; width?: number; height?: number }) {
   const max = Math.max(...values), min = Math.min(...values), span = max - min || 1;
-  const pts: Pt[] = values.map((v, i) => [2 + (i * (width - 4)) / (values.length - 1), height - 5 - ((v - min) / span) * (height - 10)]);
+  const pts: Pt[] = values.map((v, i) => [2 + (i * (width - 4)) / Math.max(values.length - 1, 1), height - 5 - ((v - min) / span) * (height - 10)]);
   return (
     <svg width={width} height={height} aria-hidden="true">
       <path d={smooth(pts)} fill="none" stroke={color} strokeWidth="2.4" strokeLinecap="round" />
@@ -23,16 +23,19 @@ export function Sparkline({ values, color, width = 130, height = 42 }: { values:
   );
 }
 
-interface AreaProps { values: number[]; labels: string[]; formatTick: (n: number) => string; color?: string; width?: number; height?: number }
-export function AreaChart({ values, labels, formatTick, color = "#00338d", width = 1000, height = 200 }: AreaProps) {
+// `label` is what a screen reader hears in place of the drawing: say the figures, not "chart".
+interface AreaProps { values: number[]; labels: string[]; formatTick: (n: number) => string; label?: string; color?: string; width?: number; height?: number }
+export function AreaChart({ values, labels, formatTick, label, color = "#00338d", width = 1000, height = 200 }: AreaProps) {
   const gid = useId().replace(/:/g, "");
   const L = 52, R = 16, T = 14, B = 34;
-  const pw = width - L - R, ph = height - T - B, max = Math.max(...values) * 1.2;
-  const pts: Pt[] = values.map((v, i) => [L + (i * pw) / (values.length - 1), T + ph - (v / max) * ph]);
+  // A week with no money at all, or a single day, must still draw: no dividing by zero.
+  const pw = width - L - R, ph = height - T - B, max = Math.max(...values, 0) * 1.2 || 1;
+  const pts: Pt[] = values.map((v, i) => [L + (i * pw) / Math.max(values.length - 1, 1), T + ph - (v / max) * ph]);
+  if (pts.length === 0) return null;
   const line = smooth(pts);
   const [lx, ly] = pts[pts.length - 1];
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label="Area chart">
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label={label ?? "Area chart"}>
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={color} stopOpacity=".28" />
@@ -87,10 +90,10 @@ export function RingChart({ fraction, label, sub, color = "#00338d", size = 150,
 }
 
 // Simple bars; the last one (today) is highlighted.
-export function BarChart({ values, labels, width = 760, height = 200 }: { values: number[]; labels: string[]; width?: number; height?: number }) {
+export function BarChart({ values, labels, label, width = 760, height = 200 }: { values: number[]; labels: string[]; label?: string; width?: number; height?: number }) {
   const L = 10, T = 14, B = 30, max = Math.max(...values, 0.0001) * 1.15, ph = height - T - B, gw = (width - 2 * L) / values.length, bw = gw * 0.62;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label="Bar chart">
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label={label ?? "Bar chart"}>
       <line x1={L} x2={width - L} y1={T + ph} y2={T + ph} stroke="#e6ecf4" />
       {values.map((v, i) => {
         const h = (v / max) * ph, x = L + i * gw + gw * 0.19;
@@ -106,10 +109,10 @@ export function BarChart({ values, labels, width = 760, height = 200 }: { values
 }
 
 // Two series side by side per label, e.g. money in and money out per day.
-export function GroupedBarChart({ a, b, labels, width = 520, height = 250, colors = ["#00338d", "#ffcc00"] }: { a: number[]; b: number[]; labels: string[]; width?: number; height?: number; colors?: [string, string] | string[] }) {
+export function GroupedBarChart({ a, b, labels, label, width = 520, height = 250, colors = ["#00338d", "#ffcc00"] }: { a: number[]; b: number[]; labels: string[]; label?: string; width?: number; height?: number; colors?: [string, string] | string[] }) {
   const L = 10, T = 14, B = 30, max = Math.max(...a, ...b, 0.0001) * 1.15, ph = height - T - B, gw = (width - 2 * L) / labels.length, bw = (gw * 0.62) / 2;
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label="Grouped bar chart">
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label={label ?? "Grouped bar chart"}>
       <line x1={L} x2={width - L} y1={T + ph} y2={T + ph} stroke="#e6ecf4" />
       {labels.map((label, j) => (
         <g key={j}>

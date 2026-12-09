@@ -1,13 +1,21 @@
+import { useCallback } from "react";
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { EmptyState } from "../../components/EmptyState";
+import { PageHeader } from "../../components/PageHeader";
+import { Pagination } from "../../components/Pagination";
+import { SearchBox } from "../../components/SearchBox";
+import { ErrorNote, SkeletonRows } from "../../components/TableStates";
+import { Tabs } from "../../components/Tabs";
 import { Badge, KycBadge } from "../../components/ui";
-import { formatCount, initials } from "../../lib/format";
+import { formatCount } from "../../lib/format";
 import { getCustomers } from "./api";
 import { CustomerDrawer } from "./CustomerDrawer";
 import type { KycTab } from "./types";
 import "./CustomersScreen.css";
 
 const PAGE_SIZE = 10;
+const COLUMNS = 5;
 const TABS: { key: KycTab; label: string }[] = [
   { key: "all", label: "All" }, { key: "pending", label: "Pending" }, { key: "verified", label: "Verified" }, { key: "rejected", label: "Rejected" },
 ];
@@ -36,68 +44,51 @@ export default function CustomersScreen() {
     if (selected) p.set("customer", selected);
     setParams(p, { replace: true });
   };
+  const search = useCallback((term: string) => {
+    setParams((old) => { const p = new URLSearchParams(old); if (term) p.set("q", term); else p.delete("q"); p.delete("page"); return p; }, { replace: true });
+  }, [setParams]);
   const open = (id: string | null) => {
     const p = new URLSearchParams(params);
     if (id) p.set("customer", id); else p.delete("customer");
     setParams(p, { replace: true });
   };
 
-  const total = data?.total ?? 0, lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1, to = Math.min(page * PAGE_SIZE, total);
+  const total = data?.total ?? 0;
 
   return (
-    <div className={`cust${selected ? " cust--open" : ""}`}>
-      <div>
-        <h1>Customers</h1>
-        <p className="muted" style={{ marginTop: 4 }}>Subscribers and their identity checks.</p>
-      </div>
+    <div className={`page${selected ? " cust--open" : ""}`}>
+      <PageHeader title="Customers" context="Subscribers and their identity checks." />
 
-      <div className="card cust-search">
-        <input className="cust-search__input" value={q} onChange={(e) => go({ q: e.target.value })} placeholder="Search by name, phone number or email" aria-label="Search customers" />
-        {q && data && <span className="muted">{formatCount(data.counts.all)} matches</span>}
-      </div>
+      <Tabs label="Customers by identity check" items={TABS.map((t) => ({ ...t, count: data?.counts[t.key] }))} value={tab} onChange={(key) => go({ tab: key })} />
+      <SearchBox label="Search customers" placeholder="Name, phone number or email" value={q} onSearch={search}
+        note={q && data ? `${formatCount(data.counts.all)} ${data.counts.all === 1 ? "match" : "matches"}` : undefined} />
 
-      <div className="cust-tabs cust-tabs--main" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => go({ tab: t.key })}>
-            {t.label}{data ? ` (${formatCount(data.counts[t.key])})` : ""}
-          </button>
-        ))}
-      </div>
-
-      <section className="card cust-card">
-        {isError ? (
-          <div className="cust-message">Could not load customers. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div>
-        ) : (
-          <table className="data-table">
-            <thead><tr><th>Customer</th><th>Phone</th><th>Email</th><th>Lines</th><th>KYC</th></tr></thead>
+      <section className="card card--table" aria-busy={isPending}>
+        {isError ? <ErrorNote onRetry={() => void refetch()}>The customers could not be loaded.</ErrorNote> : (
+          <div className="table-scroll"><table className="data-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Email</th><th scope="col" className="right">Lines</th><th scope="col">Identity check</th></tr></thead>
             <tbody>
-              {isPending && <tr><td colSpan={5} className="muted">Loading...</td></tr>}
+              {isPending && <SkeletonRows columns={COLUMNS} />}
               {data?.items.map((c) => (
-                <tr key={c.id} className={selected === c.id ? "cust-row--on" : ""} onClick={() => open(c.id)}>
-                  <td>
-                    <button type="button" className="cust-name" onClick={(e) => { e.stopPropagation(); open(c.id); }}>
-                      <span className="avatar">{initials(c.name)}</span>{c.name}
-                    </button>
-                  </td>
-                  <td>{c.phone}</td>
+                <tr key={c.id} className={selected === c.id ? "cust-row--on" : undefined}>
+                  <td><button type="button" className="link" aria-expanded={selected === c.id} onClick={() => open(c.id)}>{c.name}</button></td>
+                  <td className="num">{c.phone}</td>
                   <td>{c.email || <span className="muted">None</span>}</td>
-                  <td>{c.linesCount > 0 ? <Link className="cust-link" to={`/lines?q=${encodeURIComponent(c.name)}`} onClick={(e) => e.stopPropagation()}>{c.linesCount}</Link> : 0}</td>
+                  <td className="num right">{c.linesCount > 0 ? <Link className="link" to={`/lines?q=${encodeURIComponent(c.name)}`} aria-label={`${c.linesCount} ${c.linesCount === 1 ? "line" : "lines"} of ${c.name}`}>{c.linesCount} {c.linesCount === 1 ? "line" : "lines"}</Link> : <span className="muted">None</span>}</td>
                   <td><div className="cust-tags"><KycBadge status={c.kycStatus} />{c.blocked && <Badge tone="red">Blocked</Badge>}</div></td>
                 </tr>
               ))}
-              {data && data.items.length === 0 && <tr><td colSpan={5} className="muted">No customers match your search.</td></tr>}
+              {data && data.items.length === 0 && (
+                <tr><td colSpan={COLUMNS}>
+                  <EmptyState title={q ? `No customers match "${q}".` : "No customers here yet."}>
+                    {q ? <button type="button" className="btn btn--outline btn--sm" onClick={() => search("")}>Clear the search</button> : tab !== "all" ? "No customer has this identity check status." : "Customers are registered when a SIM is sold."}
+                  </EmptyState>
+                </td></tr>
+              )}
             </tbody>
-          </table>
+          </table></div>
         )}
-        <div className="cust-footer">
-          <span className="muted">Showing {from} to {to} of {formatCount(total)} customers</span>
-          <div className="cust-pages">
-            <button type="button" className="chip" disabled={page <= 1} onClick={() => go({ page: page - 1 })}>Previous</button>
-            <span className="muted">Page {page} of {lastPage}</span>
-            <button type="button" className="chip" disabled={page >= lastPage} onClick={() => go({ page: page + 1 })}>Next</button>
-          </div>
-        </div>
+        {data && <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun="customers" onPage={(n) => go({ page: n })} />}
       </section>
 
       {selected && <CustomerDrawer key={selected} id={selected} onClose={() => open(null)} />}

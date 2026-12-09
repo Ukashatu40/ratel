@@ -1,8 +1,14 @@
 import { Link, useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { GroupedBarChart } from "../../components/charts/charts";
+import { EmptyState } from "../../components/EmptyState";
+import { KeyFigure } from "../../components/KeyFigure";
+import { PageHeader } from "../../components/PageHeader";
+import { Pagination } from "../../components/Pagination";
+import { ErrorNote, SkeletonRows } from "../../components/TableStates";
+import { Tabs } from "../../components/Tabs";
 import { Badge, type Tone } from "../../components/ui";
-import { GroupedBarChart, Sparkline } from "../../components/charts/charts";
-import { formatCount, formatMsisdn, formatNaira, formatWAT, weekdayShort } from "../../lib/format";
+import { formatCount, formatMsisdn, formatNaira, formatWATShort, weekdayShort } from "../../lib/format";
 import { getLedger, getWalletSummary } from "./api";
 import { LineFinder } from "./LineFinder";
 import { LineWalletCard } from "./LineWalletCard";
@@ -10,6 +16,7 @@ import { KIND_LABEL, KNOWN_KINDS, type LedgerTab } from "./types";
 import "./WalletScreen.css";
 
 const PAGE_SIZE = 10;
+const COLUMNS = 7;
 const KIND_TONE: Record<string, Tone> = { top_up: "green", purchase: "blue", vat: "grey", correction: "amber", call: "blue" };
 // The tabs are "All", the kinds we know, and any other kind the API reports.
 const tabsFor = (counts: Record<string, number> | undefined): { key: LedgerTab; label: string }[] => {
@@ -17,29 +24,8 @@ const tabsFor = (counts: Record<string, number> | undefined): { key: LedgerTab; 
   return [{ key: "all", label: "All" }, ...[...KNOWN_KINDS, ...extra].map((k) => ({ key: k, label: KIND_LABEL[k] ?? k }))];
 };
 
-// +350,000 (₦3,500.00): the kobo value is what is stored, the naira value is for reading.
-function Amount({ kobo }: { kobo: number }) {
-  return (
-    <span>
-      <b className={kobo >= 0 ? "wal-in" : "wal-out"}>{kobo >= 0 ? "+" : "-"}{formatCount(Math.abs(kobo))}</b>{" "}
-      <span className="muted">({formatNaira(Math.abs(kobo))})</span>
-    </span>
-  );
-}
-
-function SummaryCard({ label, value, delta, spark, navy }: { label: string; value: string; delta?: string; spark?: number[]; navy?: boolean }) {
-  return (
-    <div className={`card wal-card${navy ? " wal-card--navy" : ""}`}>
-      <div className="wal-card__label">{label}</div>
-      <div className="wal-card__row">
-        <div><div className="wal-card__value">{value}</div>{delta && <div className="wal-card__delta">{delta}</div>}</div>
-        {spark && <Sparkline values={spark} color={navy ? "#ffd23f" : "#00338d"} />}
-      </div>
-    </div>
-  );
-}
-
-const arrow = (n: number) => (n >= 0 ? "▲" : "▼");
+// Money in naira, with its sign, for reading. The whole kobo beside it are what is stored, for an auditor.
+const signed = (kobo: number, text: string) => `${kobo >= 0 ? "+" : "-"}${text}`;
 
 export default function WalletScreen() {
   // The selected line, ledger filter and page live in the URL. The Top-Up button on a line links here with ?line=.
@@ -61,80 +47,60 @@ export default function WalletScreen() {
   };
 
   const s = summary.data;
-  const total = ledger.data?.total ?? 0, last = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1, to = Math.min(page * PAGE_SIZE, total);
+  const total = ledger.data?.total ?? 0;
   const thousands = (kobo: number) => Math.round(kobo / 100 / 100) / 10; // naira in thousands, one decimal
 
   return (
-    <div className="wal">
-      <div>
-        <h1>Wallet &amp; Ledger</h1>
-        <p className="muted" style={{ marginTop: 4 }}>Each line has its own wallet. The ledger is append-only: a correction is a new entry, never an edit.</p>
-      </div>
+    <div className="page">
+      <PageHeader title="Wallet" context="Each line has its own wallet. The ledger only grows: a correction is a new entry, never an edit." />
+
+      {s ? (
+        <div className="figures figures--three">
+          <KeyFigure label="Sum of all line wallets" value={formatNaira(s.totalBalanceKobo)} context="Money customers hold, not yet spent" />
+          <KeyFigure label="Wallets with a balance" value={formatCount(s.walletsWithBalance)} context="Lines whose wallet is above zero" />
+          <KeyFigure label="Ledger entries today" value={formatCount(s.entriesToday)} context="Since 00:00 WAT" />
+        </div>
+      ) : summary.isError ? (
+        <div className="card"><ErrorNote onRetry={() => void summary.refetch()}>The summary could not be loaded.</ErrorNote></div>
+      ) : <div className="card skeleton" style={{ height: 88 }} aria-busy="true" />}
 
       <LineFinder onPick={(lineId) => go({ line: lineId })} />
-
-      <div className="wal-cards">
-        {s ? (
-          <>
-            <SummaryCard navy label="Sum of all line wallets" value={formatNaira(s.totalBalanceKobo)} delta={s.trends ? `${arrow(s.trends.balance[6] - s.trends.balance[0])} ${formatNaira(Math.abs(s.trends.balance[6] - s.trends.balance[0]))} this week` : undefined} spark={s.trends?.balance} />
-            <SummaryCard label="Wallets with a balance" value={formatCount(s.walletsWithBalance)} delta={s.trends ? `${arrow(s.trends.wallets[6] - s.trends.wallets[0])} ${Math.abs(s.trends.wallets[6] - s.trends.wallets[0])} this week` : undefined} spark={s.trends?.wallets} />
-            <SummaryCard label="Ledger entries today" value={formatCount(s.entriesToday)} delta="Since 00:00 WAT" spark={s.trends?.entries} />
-          </>
-        ) : summary.isError ? (
-          <div className="card wal-message">Could not load the summary. <button type="button" className="btn btn--sm" onClick={() => summary.refetch()}>Try again</button></div>
-        ) : (
-          [0, 1, 2].map((i) => <div key={i} className="card skeleton" style={{ height: 110 }} aria-busy="true" />)
-        )}
-      </div>
-
       {line && <LineWalletCard key={line} lineKey={line} onClear={() => go({ line: null })} />}
 
-      <div className="wal-tabs" role="tablist">
-        {tabsFor(ledger.data?.counts).map((t) => (
-          <button key={t.key} type="button" role="tab" aria-selected={kind === t.key} className={kind === t.key ? "on" : ""} onClick={() => go({ kind: t.key })}>
-            {t.label}{ledger.data ? ` (${formatCount(ledger.data.counts[t.key] ?? 0)})` : ""}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Ledger entries by kind" items={tabsFor(ledger.data?.counts).map((t) => ({ ...t, count: ledger.data ? ledger.data.counts[t.key] ?? 0 : undefined }))} value={kind} onChange={(key) => go({ kind: key })} />
 
-      <div className={line ? "" : "wal-grid"}>
-        <section className="card wal-ledger">
-          {ledger.isError ? (
-            <div className="wal-message">Could not load the ledger. <button type="button" className="btn btn--sm" onClick={() => ledger.refetch()}>Try again</button></div>
-          ) : (
-            <table className="data-table">
-              <thead><tr><th>Entry ID</th><th>Line</th><th>Amount (kobo)</th><th>Entry type</th><th>Reference</th><th>Created (WAT)</th></tr></thead>
+      <div className={line ? undefined : "wal-grid"}>
+        <section className="card card--table" aria-busy={ledger.isPending}>
+          {ledger.isError ? <ErrorNote onRetry={() => void ledger.refetch()}>The ledger could not be loaded.</ErrorNote> : (
+            <div className="table-scroll"><table className="data-table">
+              <thead><tr><th scope="col">Created (WAT)</th><th scope="col">Line</th><th scope="col">Kind</th><th scope="col" className="right">Amount</th><th scope="col" className="right">Kobo</th><th scope="col">Reference</th><th scope="col" className="right">Entry</th></tr></thead>
               <tbody>
-                {ledger.isPending && <tr><td colSpan={6} className="muted">Loading...</td></tr>}
+                {ledger.isPending && <SkeletonRows columns={COLUMNS} />}
                 {ledger.data?.items.map((e) => (
                   <tr key={e.entryId}>
-                    <td>{e.entryId}</td>
-                    <td><Link className="wal-link" to={`/lines/${e.lineId}`}>{formatMsisdn(e.msisdn)}</Link></td>
-                    <td><Amount kobo={e.amountKobo} /></td>
+                    <td className="num">{formatWATShort(e.createdAt)}</td>
+                    <td className="num"><Link className="link" to={`/lines/${e.lineId}`}>{formatMsisdn(e.msisdn)}</Link></td>
                     <td><Badge tone={KIND_TONE[e.kind] ?? "grey"}>{KIND_LABEL[e.kind] ?? e.kind}</Badge></td>
-                    <td>{e.reference}</td>
-                    <td>{formatWAT(e.createdAt)}</td>
+                    <td className={`num right ${e.amountKobo >= 0 ? "wal-in" : "wal-out"}`}><b>{signed(e.amountKobo, formatNaira(Math.abs(e.amountKobo)))}</b></td>
+                    <td className="num right muted">{signed(e.amountKobo, formatCount(Math.abs(e.amountKobo)))}</td>
+                    <td className="wal-ref">{e.reference}</td>
+                    <td className="num right muted">{e.entryId}</td>
                   </tr>
                 ))}
-                {ledger.data && ledger.data.items.length === 0 && <tr><td colSpan={6} className="muted">No entries here.</td></tr>}
+                {ledger.data && ledger.data.items.length === 0 && (
+                  <tr><td colSpan={COLUMNS}><EmptyState title="No entries here.">{line ? "This line has no ledger entry of this kind." : "Nothing of this kind has been recorded yet."}</EmptyState></td></tr>
+                )}
               </tbody>
-            </table>
+            </table></div>
           )}
-          <div className="wal-footer">
-            <span className="muted">Showing {from} to {to} of {formatCount(total)} entries</span>
-            <div className="wal-pages">
-              <button type="button" className="chip" disabled={page <= 1} onClick={() => go({ page: page - 1 })}>Previous</button>
-              <span className="muted">Page {page} of {last}</span>
-              <button type="button" className="chip" disabled={page >= last} onClick={() => go({ page: page + 1 })}>Next</button>
-            </div>
-          </div>
+          {ledger.data && <Pagination page={page} pageSize={PAGE_SIZE} total={total} noun="entries" onPage={(n) => go({ page: n })} />}
         </section>
 
         {!line && s && (
           <section className="card">
-            <h3>Money in and out (₦ thousands)</h3>
-            <GroupedBarChart a={s.daily.map((d) => thousands(d.inKobo))} b={s.daily.map((d) => thousands(d.outKobo))} labels={s.daily.map((d) => weekdayShort(d.date))} />
+            <h2>Money in and out, last 7 days</h2>
+            <p className="muted">Naira per day, in thousands</p>
+            <GroupedBarChart label={`Money in and out per day: ${s.daily.map((d) => `${weekdayShort(d.date)} in ${formatNaira(d.inKobo)}, out ${formatNaira(d.outKobo)}`).join("; ")}`} a={s.daily.map((d) => thousands(d.inKobo))} b={s.daily.map((d) => thousands(d.outKobo))} labels={s.daily.map((d) => weekdayShort(d.date))} />
             <div className="wal-legend">
               <span><i style={{ background: "#00338d" }} />Money in</span>
               <span><i style={{ background: "#ffcc00" }} />Money out</span>

@@ -1,8 +1,10 @@
 # RatelDesk design system
 
 - **Date:** 2026-12-08
-- **Status:** Proposed. It becomes the standard when the project lead approves it. Nothing here is
-  implemented.
+- **Status:** Direction "Signal" approved by the project lead on 2026-12-08, with reservations
+  ("kinda yes"), so details may still change as screens are moved over. The state colours are
+  approved. The shared foundation and the shared list, form and record parts are implemented, and
+  most screens are moved onto them (see "What is implemented").
 - **Based on:** [desk-frontend-audit.md](desk-frontend-audit.md),
   [desk-feature-inventory.md](desk-feature-inventory.md)
 - **Companion:** [desk-ux-specification.md](desk-ux-specification.md) (shell, navigation, screens,
@@ -109,10 +111,10 @@ Status pairs (text on its tint):
 Contrast was calculated for every pair above; all pass WCAG AA for small text. Today's muted text
 (`#64748b` on `#f3f6fb`) is 4.4 : 1 and fails, which is why `--muted` is darker here.
 
-**Change proposed to state colours.** Today out of data and expired are red, and suspended is amber.
-Proposed: red only where a line is blocked (suspended); amber where service is reduced (out of data,
-expired); blue for awaiting activation; grey for terminated. This needs approval because staff have
-learned the current colours.
+**State colours changed (approved 2026-12-08).** Out of data and expired were red, and suspended
+was amber. Now: red only where a line is blocked (suspended); amber where service is reduced (out of
+data, expired); blue for awaiting activation; grey for terminated. Staff had learned the old
+colours, so tell them when this ships. The dashboard's "Lines by state" chart uses the same colours.
 
 ### Line state: the signal arc
 
@@ -221,3 +223,46 @@ Each exists once and is used by every screen. Names are proposals.
 - New brand colours, illustrations or marketing-style sections.
 - Any change to what the screens do. Behaviour is in
   [desk-ux-specification.md](desk-ux-specification.md).
+
+## What is implemented
+
+The shared foundation and the parts every screen is built from, on 2026-12-08.
+
+| Part | Where |
+| ---- | ----- |
+| Tokens, type, focus ring, buttons, fields, labels, tables, tabs, alerts, skeleton, empty state, menu, dialog, drawer, toast, tooltip, motion | `web/desk/src/styles/theme.css` |
+| Page layout (`.page`), key figures (`.figures`), name and value pairs (`.facts`), choices (`.choice-list`), search results (`.finds`), `.timeline`, `.pager` | `web/desk/src/styles/theme.css` |
+| Shell: rail with grouped menu, icon-only rail, phone menu, top bar with search (`/`), account menu | `web/desk/src/components/layout/` |
+| Line state (arc and word), icons, labels | `web/desk/src/components/ui.tsx` |
+| `PageHeader` (breadcrumb, title, context, actions) | `web/desk/src/components/PageHeader.tsx` |
+| `Tabs` (with counts, arrow keys) | `web/desk/src/components/Tabs.tsx` |
+| `SearchBox` (2 characters, 250 ms, clear button) | `web/desk/src/components/SearchBox.tsx` |
+| `Pagination` ("1 to 25 of 137", Previous, Next) | `web/desk/src/components/Pagination.tsx` |
+| `SkeletonRows`, `ErrorNote` (says what failed, offers "Try again") | `web/desk/src/components/TableStates.tsx` |
+| `KeyFigure` | `web/desk/src/components/KeyFigure.tsx` |
+| `Drawer` (focus moves in, Escape closes, focus returns to the opener) | `web/desk/src/components/Drawer.tsx` |
+| `Menu`, `MenuItem`, `MenuLink`, `MenuNote` | `web/desk/src/components/Menu.tsx` |
+| `Dialog` (native `<dialog>`) | `web/desk/src/components/Dialog.tsx` |
+| `ToastProvider`, `useToast` | `web/desk/src/components/Toast.tsx`, `toastContext.ts` |
+| `Breadcrumbs`, `EmptyState` | `web/desk/src/components/` |
+| `RouteError`: shown in place of a page that fails while it is drawn; no error details on screen | `web/desk/src/components/layout/RouteError.tsx` |
+| `PlaceholderScreen`: a page with nothing to show and the reason (role, API, unknown address) | `web/desk/src/screens/PlaceholderScreen.tsx` |
+
+Rules the parts carry, checked in a browser on 2026-12-08:
+
+- A page has one `h1` (from `PageHeader`); each card's heading is an `h2`. No level is skipped.
+- A page's title is the menu's label for it, and the browser tab reads "Title | RatelDesk". A tab title
+  never holds a customer's name or number.
+- Every table header cell has `scope`. Every chart has a text alternative that states its figures.
+
+A screen uses these parts and does not make its own table footer, tab strip, search field, drawer or
+error message. Which screens are moved over is listed in
+[desk-ux-specification.md](desk-ux-specification.md) under "What is built".
+
+The old token names (`--navy`, `--border`, `--text`, `--bg`, `--amber`, `--radius`, `--shadow`) still
+work as aliases, so a screen's own CSS keeps working until that screen is moved over. Remove an
+alias when nothing uses it.
+
+Not built yet: `Picker` (a searchable SIM choice that asks the server) waits on a contract change,
+because the API cannot search SIMs. Tables are the `.data-table` class inside `.table-scroll`, not a
+component.

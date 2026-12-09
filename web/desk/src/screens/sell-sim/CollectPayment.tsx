@@ -41,7 +41,7 @@ export function CollectPayment({ line, customerName, plan, onAnother }: Props) {
       <div className="sell">
         <h1>Line activated</h1>
         <div className="card sell-done">
-          <h3>{formatMsisdn(line.msisdn)} is ready</h3>
+          <h2>{formatMsisdn(line.msisdn)} is ready</h2>
           <div className="sell-kv"><span>Customer</span><span>{customerName}</span></div>
           <div className="sell-kv"><span>Plan</span><span>{plan.name}</span></div>
           {ends !== null && <div className="sell-kv"><span>Plan ends</span><span>{formatWAT(ends)}</span></div>}
@@ -65,12 +65,12 @@ export function CollectPayment({ line, customerName, plan, onAnother }: Props) {
     <div className="sell">
       <h1>Collect payment and activate</h1>
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>Line for {customerName}</h3>
+        <h2>Line for {customerName}</h2>
         <p className="muted">{formatMsisdn(line.msisdn)} is waiting for activation. Nothing is charged until you buy the plan. The line, its wallet and its purchase are kept: you can leave this page and come back from the line.</p>
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>1. The customer tops up</h3>
+        <h2>1. The customer tops up</h2>
         <p>Ask the customer to open <b>{PAY_URL}</b> and top up the number <b>{formatMsisdn(line.msisdn)}</b> with a prepaid card.</p>
         <div className="sell-kv"><span>{plan.name} costs (VAT included)</span><span>{formatNaira(plan.priceKobo)}</span></div>
         <div className="sell-kv"><span>Wallet balance</span><span>{balance === null ? (wallet.isError ? "Could not load" : "Loading...") : formatNaira(balance)}</span></div>
@@ -84,7 +84,7 @@ export function CollectPayment({ line, customerName, plan, onAnother }: Props) {
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <h3>2. Buy the plan</h3>
+        <h2>2. Buy the plan</h2>
         {purchase ? (
           <p>Bought for {formatNaira(purchase.priceKobo)}{purchase.vatKobo > 0 ? `, of which ${formatNaira(purchase.vatKobo)} is VAT` : ""}. Wallet balance now {formatNaira(purchase.balanceKobo)}.</p>
         ) : (
@@ -97,7 +97,7 @@ export function CollectPayment({ line, customerName, plan, onAnother }: Props) {
       </div>
 
       <div className="card">
-        <h3>3. Activate</h3>
+        <h2>3. Activate</h2>
         <p className="muted">RatelBSS asks the network to switch the SIM on, with the plan's speeds.</p>
         {activate.isError && <div className="alert alert--danger" role="alert" style={{ margin: "12px 0" }}>Activation was refused: {activate.error.message}. You can try again; the line is not activated twice.</div>}
         <button type="button" className="btn" onClick={() => activate.mutate()} disabled={!purchase || activate.isPending}>

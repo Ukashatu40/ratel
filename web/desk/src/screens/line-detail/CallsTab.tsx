@@ -1,6 +1,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { EmptyState } from "../../components/EmptyState";
+import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Badge } from "../../components/ui";
-import { formatCount, formatDuration, formatMsisdn, formatWAT } from "../../lib/format";
+import { formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCalls } from "./api";
 import type { EndReason } from "./types";
 
@@ -25,34 +27,32 @@ export function CallsTab({ lineKey, msisdn }: { lineKey: string; msisdn: string 
   });
   const items = data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section className="card ld-table">
-      <h3>Calls: VoLTE history</h3>
-      {isError ? <div className="ld-message">Could not load calls. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div> : (
-        <table className="data-table">
-          <thead><tr><th>Start (WAT)</th><th>Number</th><th>Rang for</th><th>Talk time</th><th>Result</th></tr></thead>
+    <section className="card card--table" aria-busy={isPending}>
+      <h2 className="ld-h">Calls, last 30 days</h2>
+      {isError ? <ErrorNote onRetry={() => void refetch()}>The calls could not be loaded.</ErrorNote> : (
+        <div className="table-scroll"><table className="data-table">
+          <thead><tr><th scope="col">Start (WAT)</th><th scope="col">Number</th><th scope="col" className="right">Rang for</th><th scope="col" className="right">Talk time</th><th scope="col">Result</th></tr></thead>
           <tbody>
-            {isPending && <tr><td colSpan={5} className="muted">Loading...</td></tr>}
+            {isPending && <SkeletonRows columns={5} rows={4} />}
             {items.map((c) => {
               const result = RESULT[c.endReason] ?? { label: c.endReason, tone: "grey" as const };
               return (
                 <tr key={c.callId}>
-                  <td>{formatWAT(c.startedAt)}</td>
-                  <td><span className="muted">{c.direction === "outgoing" ? "To" : "From"}</span> {formatMsisdn(c.number)}</td>
-                  <td>{formatDuration((c.answeredAt ?? c.endedAt) - c.startedAt)}</td>
-                  <td>{c.answeredAt ? formatDuration(c.endedAt - c.answeredAt) : <span className="muted">none</span>}</td>
+                  <td className="num">{formatWATShort(c.startedAt)}</td>
+                  <td className="num"><span className="muted">{c.direction === "outgoing" ? "To" : "From"}</span> {formatMsisdn(c.number)}</td>
+                  <td className="num right">{formatDuration((c.answeredAt ?? c.endedAt) - c.startedAt)}</td>
+                  <td className="num right">{c.answeredAt ? formatDuration(c.endedAt - c.answeredAt) : <span className="muted">None</span>}</td>
                   <td><Badge tone={result.tone}>{result.label}</Badge></td>
                 </tr>
               );
             })}
-            {data && items.length === 0 && <tr><td colSpan={5} className="muted">No calls in the last 30 days.</td></tr>}
+            {data && items.length === 0 && <tr><td colSpan={5}><EmptyState title="No calls in the last 30 days.">Calls this line makes or receives show here when they end.</EmptyState></td></tr>}
           </tbody>
-        </table>
+        </table></div>
       )}
-      <div className="ld-footer">
-        <span className="muted">{formatCount(items.length)} calls shown, from the last 30 days</span>
-        {hasNextPage && (
-          <button type="button" className="chip" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>{isFetchingNextPage ? "Loading..." : "Show older"}</button>
-        )}
+      <div className="pager">
+        <span className="muted num">{formatCount(items.length)} {items.length === 1 ? "call" : "calls"} shown, from the last 30 days</span>
+        {hasNextPage && <button type="button" className="btn btn--outline btn--sm" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>{isFetchingNextPage ? "Loading..." : "Show older"}</button>}
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import * as real from "./realApi";
 import * as mock from "./mock";
-import type { CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet } from "./types";
+import type { CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet, NumberStanding } from "./types";
+import { getNumbers } from "../stock/api";
 
 // With VITE_USE_MOCK=true these return fixture data. Otherwise they call the API, with the paths and shapes of
 // contracts/openapi.yaml (realApi.ts and contract.ts). Only these three files know the difference.
@@ -10,7 +11,14 @@ export const searchCustomers = (q: string): Promise<Customer[]> => (isMock() ? m
 export const createCustomer = (input: NewCustomer, idempotencyKey: string): Promise<Customer> =>
   isMock() ? mock.mockCreateCustomer(input) : real.createCustomer(input, idempotencyKey);
 export const getFreeSims = (): Promise<FreeSim[]> => (isMock() ? Promise.resolve(mock.mockSims) : real.getFreeSims());
-export const getAvailableNumbers = (): Promise<string[]> => (isMock() ? Promise.resolve(mock.mockNumbers) : real.getAvailableNumbers());
+// Numbers are found through the number inventory, which searches the whole stock on the server (GET
+// /v1/stock/numbers/inventory): one exact number's standing, or the free numbers that hold some digits.
+export const numberStanding = async (msisdn: string): Promise<NumberStanding> =>
+  (await getNumbers({ q: msisdn, tab: "all", page: 1, pageSize: 10 })).items.find((n) => n.msisdn === msisdn)?.state ?? "not_in_stock";
+// The inventory reads a leading 0 as the start of a whole number (0806...), so it is dropped from part of a number:
+// "0152" finds every free number that holds 152.
+export const searchFreeNumbers = async (digits: string): Promise<string[]> =>
+  (await getNumbers({ q: digits.replace(/^0+/, ""), tab: "available", page: 1, pageSize: 8 })).items.map((n) => n.msisdn);
 export const getPlansOnSale = (): Promise<Plan[]> => (isMock() ? Promise.resolve(mock.mockPlans) : real.getPlansOnSale());
 
 // The sale is four calls, each safe to repeat with its Idempotency-Key: create the line, (the customer tops up at
@@ -21,6 +29,10 @@ export const createLine = (req: CreateLineRequest, idempotencyKey: string): Prom
 export const getWallet = (lineId: number): Promise<Wallet> => (isMock() ? mock.mockGetWallet(lineId) : real.getWallet(lineId));
 export const buyPlan = (lineId: number, planId: string, idempotencyKey: string): Promise<Purchase> =>
   isMock() ? mock.mockBuyPlan(lineId, planId) : real.buyPlan(lineId, planId, idempotencyKey);
+// A later purchase for a line in service: its own plan again, or a bundle (the same operation as the first plan).
+export interface OfferToBuy { kind: "plan" | "bundle"; id: string; priceKobo: number; validityDays: number }
+export const buyOffer = (lineId: number, offer: OfferToBuy, idempotencyKey: string): Promise<Purchase> =>
+  isMock() ? mock.mockBuyOffer(lineId, offer, idempotencyKey) : real.buyOffer(lineId, offer.kind, offer.id, idempotencyKey);
 export const activateLine = (lineId: number, idempotencyKey: string): Promise<CreatedLine> =>
   isMock() ? mock.mockActivateLine(lineId) : real.activateLine(lineId, idempotencyKey);
 export const getPlan = (planId: string): Promise<Plan | null> => (isMock() ? mock.mockGetPlan(planId) : real.getPlan(planId));

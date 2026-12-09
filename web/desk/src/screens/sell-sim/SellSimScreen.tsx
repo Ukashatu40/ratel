@@ -7,6 +7,7 @@ import { CustomerCard, CustomerStep } from "./CustomerStep";
 import { OrderSummary } from "./OrderSummary";
 import { PlanStep } from "./PlanStep";
 import { SimNumberStep } from "./SimNumberStep";
+import { PageHeader } from "../../components/PageHeader";
 import { Stepper } from "./Stepper";
 import type { Customer, FreeSim, Plan } from "./types";
 import "./SellSimScreen.css";
@@ -50,7 +51,7 @@ export default function SellSimScreen() {
 
   return (
     <div className="sell">
-      <h1>Sell SIM</h1>
+      <PageHeader title="Sell SIM" context="Customer, SIM and number, plan, then review. Nothing is charged until the plan is bought." />
       <Stepper current={step} onGo={setStep} />
       <div className="sell__grid">
         <div className="sell__main">
@@ -61,7 +62,7 @@ export default function SellSimScreen() {
           {step === 2 && <PlanStep plan={plan} onPlan={setPlan} />}
           {step === 3 && (
             <div className="card">
-              <h3>Review</h3>
+              <h2>Review</h2>
               <p className="muted">Check the details on the right, then create the line. Next you collect the payment and activate it.</p>
               {plan && <p style={{ marginTop: 8 }}>{plan.name} for {customer?.name}.</p>}
             </div>
@@ -84,14 +85,6 @@ export default function SellSimScreen() {
         </OrderSummary>
       </div>
 
-      <section className="card sell-next">
-        <h3>After you create the line</h3>
-        <div className="sell-next__row">
-          {[["Customer pays", "They top up the line's wallet on RatelPay with a prepaid card"], ["You buy the plan", "The plan's price is taken from the wallet, VAT included"], ["You activate", "RatelBSS asks RatelLink to switch the SIM on; data and calls work once the phone attaches"]].map(([t, s], i) => (
-            <div key={t} className="sell-next__item"><span className="sell-next__n">{i + 1}</span><div><b>{t}</b><div className="muted">{s}</div></div></div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

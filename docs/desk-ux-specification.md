@@ -1,8 +1,9 @@
 # RatelDesk UX specification
 
 - **Date:** 2026-12-08
-- **Status:** Proposed. It becomes the standard when the project lead approves it. Nothing here is
-  implemented.
+- **Status:** The application shell (rail, top bar, account menu, breadcrumbs, small screens) is
+  approved and implemented. Most screens below are built as specified; "What is built" lists each
+  one and where it differs from this document.
 - **Visual rules:** [desk-design-system.md](desk-design-system.md) (direction "Signal")
 - **Based on:** [desk-feature-inventory.md](desk-feature-inventory.md),
   [desk-ux-problems.md](desk-ux-problems.md)
@@ -19,6 +20,9 @@ code depends on it.
 | -------- | --------------- | ----------- |
 | A SIM is sold with its matching number | Yes | Write the rule into `docs/PRODUCT_RULES.md`; decide whether the API enforces it at `POST /v1/lines` (a behaviour change, so a contract note) |
 | Staff may recharge a line from the Desk | Yes, and the staff member must attach a receipt | An ADR and a contract change before any build. See "Recharge" below for what the ADR must settle |
+| Visual direction "Signal" | Yes, with reservations ("kinda yes") | Done for the shared foundation. Expect changes as each screen is moved over |
+| New colours for a line's state | Yes | Done. Tell staff when it ships: suspended is now the only red |
+| What a recharge receipt is | A photo, a PDF, or both | Part of the recharge ADR: bss-app stores no files today, so where they are kept, who may open them and for how long must be decided first |
 | Finding a SIM by its last digits | Partly agreed | Follows from the first decision: one search finds the SIM and its number together. The API still needs a way to find a SIM beyond the first 200 (contract change) |
 
 ## Application shell
@@ -94,29 +98,58 @@ Every page has the same order, so staff always know where to look:
 
 ## Screens
 
+### What is built
+
+On 2026-12-08, on mock data and against the test suite. None of it is checked against the live API or
+used by staff yet.
+
+| Screen | State | Differs from this document |
+| ------ | ----- | -------------------------- |
+| Dashboard | Built | No |
+| Lines | Built | No |
+| Line page | Built: header, "Renew plan", "Buy bundle", "More" menu, Usage, Calls and History tabs | "Recharge" is not built (needs the ADR below). The Overview tab keeps its old layout |
+| Customers | Built | 10 rows a page, as before |
+| Sell SIM | Step 1 form and step 2 built | Step 2 still offers "Use another number for this SIM" when the SIM's own number cannot be used: **needs a decision** (see below). The order summary does not become a bottom bar on small screens. The payment stage keeps its old layout |
+| Plans & Bundles | Built: settings are their own tab; Save needs a change and a reason | The offer drawer's form is unchanged |
+| Stock & Vouchers | SIMs and Numbers built | Vouchers and History unchanged |
+| Wallet | Built | No |
+| Network | Built | No |
+| Reports, Staff & Audit | Not touched | Waiting on the API: they show mock data only |
+| Sign in | Not touched | |
+
+**Needs a decision: the fallback number in Sell SIM.** This document says step 2 "offers no
+workaround". The Desk could choose any free number for a SIM before, so that choice is kept behind a
+warning, not removed: taking it away changes what staff can do, and that is the project lead's call.
+
+**Still limited by the API:** step 2 searches the free SIMs the API returns in one answer (5,000 at
+most, the contract's limit). A SIM beyond that cannot be found until the API can search SIMs.
+
 ### Dashboard
 
-- **First:** "Lines needing attention" as a table. It is what an agent acts on.
-- **Then:** four figures in one row (two rows below 1440 px): active lines, out of data, waiting for
+- **First:** four figures in one row (two rows below 1200 px): active lines, out of data, waiting for
   KYC, top-ups today. Label, figure, one line of context. No icon tiles. No trend line while the API
   has no history for it.
 - **Then:** top-ups for the last 7 days, and lines by state as a horizontal bar with its legend. A
   bar replaces the doughnut because six states with one dominant value read poorly as a ring.
+- **Last:** "Lines needing attention" as a table, below the figures as it was before the redesign
+  (decided by the project lead on 2026-12-08; the first draft of this document put it first).
 - No greeting. The title is "Dashboard" and the date.
 
 ### Sell SIM
 
 Four steps stay. Changes:
 
-- **Step 2, SIM and number, becomes one field.** The agent types the last digits printed on the SIM
-  (or the number). The Desk shows the matching SIM and its number together and asks for one
-  confirmation. Because a SIM is sold with its matching number, there is no second choice to make.
+- **Step 2, SIM and number, is one list with a search field.** The first 20 free SIMs are listed, each
+  with its matching number (decided by the project lead on 2026-12-09). Typing the last digits printed
+  on the SIM (or of the number) narrows the list. Because a SIM is sold with its matching number,
+  there is no second choice to make.
 - If the SIM is not in stock, or its number is already in use, the step says which and why, and
   offers no workaround.
 - The order summary stays on the right and becomes a bar at the bottom on small screens.
 - "After you create the line" becomes the three steps of the payment stage itself, shown when the
   agent reaches it, instead of a permanent card under every step.
-- **Needs the API:** a way to find a SIM that is not among the first 200 (decision above).
+- **Needs the API:** a way to find a SIM that is not among the first 5,000 free ones (the most one
+  answer can hold).
 
 ### Lines
 
@@ -195,7 +228,8 @@ The decision is yes, with a receipt attached. Before it is built, an ADR must se
 
 | Question | Why it matters |
 | -------- | -------------- |
-| What counts as a receipt: a typed reference, a photo, or both | A photo means bss-app must store files, which it does not do today. Bank receipts carry account details, so storage, access and retention need rules |
+| Where receipt files are kept (decided 2026-12-08: a receipt is a photo, a PDF, or both) | bss-app stores no files today. Bank receipts carry account details and names, so storage, access, retention, size and type limits, and a check that the file is what it claims to be all need rules |
+| Is a typed reference required as well as the file | A file cannot be searched or compared; a reference can |
 | Is a receipt reference unique | Stops one receipt being used for two credits |
 | Who checks that the money arrived | A receipt shows a claim, not a payment. Someone must match credits to the bank statement or the till |
 | Limits | Per credit and per staff member per day; a second person above a threshold |

@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { EmptyState } from "../../components/EmptyState";
+import { ErrorNote } from "../../components/TableStates";
 import { formatWAT } from "../../lib/format";
 import { getHistory } from "./api";
 
@@ -7,18 +9,18 @@ export function HistoryTab({ lineKey }: { lineKey: string }) {
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["line", lineKey, "history"], queryFn: () => getHistory(lineKey) });
   return (
     <section className="card">
-      <h3>History</h3>
-      {isPending && <p className="muted">Loading...</p>}
-      {isError && <div className="ld-message">Could not load the history. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div>}
-      <ol className="ld-timeline">
+      <h2>History</h2>
+      {isPending && <div className="skeleton" style={{ height: 96, marginTop: 8 }} aria-busy="true" />}
+      {isError && <ErrorNote onRetry={() => void refetch()}>The history could not be loaded.</ErrorNote>}
+      <ol className="timeline">
         {data?.map((e) => (
           <li key={`${e.at}-${e.to}`}>
             <b>{e.from ? `${e.from} to ${e.to}` : e.to}</b> by {e.actor}
-            <small>{formatWAT(e.at)} &nbsp;|&nbsp; {e.reason}</small>
+            <small>{formatWAT(e.at)}{e.reason ? `. ${e.reason}` : ""}</small>
           </li>
         ))}
       </ol>
-      {data && data.length === 0 && <p className="muted">No changes recorded yet.</p>}
+      {data && data.length === 0 && <EmptyState title="No changes recorded yet.">Every change of state shows here with who made it and why.</EmptyState>}
     </section>
   );
 }
