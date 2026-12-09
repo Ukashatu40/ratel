@@ -9,8 +9,8 @@ import { FREE_SIM_LIMIT, type FreeSim, type NumberStanding } from "./types";
 
 interface Props { sim: FreeSim | null; msisdn: string; onSim: (s: FreeSim | null) => void; onMsisdn: (n: string) => void }
 
-const FEWEST = 3; // digits before the Desk looks: fewer match too much
-const MOST = 6; // SIMs offered at once; more digits narrow it
+const FEWEST = 3; // digits before the Desk searches the number stock on the server
+const SHOWN = 20; // free SIMs listed at once, before and while searching; more digits narrow it
 const WHY_NOT: Record<Exclude<NumberStanding, "available">, string> = {
   in_use: "is in use by another line",
   quarantined: "is resting after an earlier line and cannot be given out yet",
@@ -39,8 +39,8 @@ function OtherNumber({ onPick }: { onPick: (msisdn: string) => void }) {
   );
 }
 
-// Step 2: one field. The agent types the last digits printed on the SIM (or of its number); the Desk shows the SIM
-// with the number that belongs to it and checks that the number is free. There is no second list to scroll.
+// Step 2: the first 20 free SIMs are listed, each with the number that belongs to it. Typing the last digits printed on
+// the SIM (or of its number) narrows the list. Picking a SIM checks that its number is free.
 export function SimNumberStep({ sim, msisdn, onSim, onMsisdn }: Props) {
   const sims = useQuery({ queryKey: ["stock", "sims", "in_stock"], queryFn: getFreeSims });
   const [typed, setTyped] = useState("");
@@ -80,32 +80,37 @@ export function SimNumberStep({ sim, msisdn, onSim, onMsisdn }: Props) {
 
   const digits = typedDigits(typed);
   const all = sims.data ?? [];
-  const found = digits.length >= FEWEST ? all.filter((s) => s.iccid.endsWith(digits) || matchingNumber(s.imsi).endsWith(digits)) : [];
+  const found = digits ? all.filter((s) => s.iccid.endsWith(digits) || matchingNumber(s.imsi).endsWith(digits)) : all;
+  const shown = found.slice(0, SHOWN);
   const cut = all.length >= FREE_SIM_LIMIT; // the API gave as many as it gives at once: there may be more free SIMs
+  const inStock = `${formatCount(all.length)}${cut ? " or more" : ""}`;
   return (
     <div className="card">
       <h2>SIM and number</h2>
       {sims.isError && <ErrorNote onRetry={() => void sims.refetch()}>The SIM stock could not be loaded.</ErrorNote>}
       <div className="field" style={{ marginTop: 12 }}>
         <label htmlFor="sim-find">Last digits on the SIM card, or of its number</label>
-        <input id="sim-find" className="input" inputMode="numeric" autoComplete="off" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} disabled={sims.isPending || sims.isError} aria-describedby="sim-find-hint" />
+        <input id="sim-find" className="input" type="search" inputMode="numeric" autoComplete="off" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} disabled={sims.isPending || sims.isError} aria-describedby="sim-find-hint" />
         <span id="sim-find-hint" className="field__hint">
-          {sims.isPending ? "Loading the SIM stock..." : `At least ${FEWEST} digits. The ICCID is the long number printed on the card. ${formatCount(all.length)}${cut ? " or more" : ""} free SIMs in stock.`}
+          {sims.isPending ? "Loading the SIM stock..." : "The ICCID is the long number printed on the card. Or pick a SIM from the list."}
         </span>
       </div>
       <div role="status">
-        {digits.length >= FEWEST && found.length === 0 && sims.isSuccess && (
+        {sims.isSuccess && (digits
+          ? found.length > 0 && <p className="muted">{found.length > SHOWN ? `First ${SHOWN} of ${formatCount(found.length)} SIMs that end with ${digits}. Type more digits to narrow it down.` : `${formatCount(found.length)} ${found.length === 1 ? "SIM ends" : "SIMs end"} with ${digits}.`}</p>
+          : all.length > 0 && <p className="muted">{all.length > SHOWN ? `First ${SHOWN} of ${inStock} free SIMs in stock.` : `${inStock} free ${all.length === 1 ? "SIM" : "SIMs"} in stock.`}</p>)}
+        {sims.isSuccess && all.length === 0 && <p className="alert alert--warn">No free SIM is in stock. An admin imports SIM batches under Stock & Vouchers.</p>}
+        {digits && found.length === 0 && sims.isSuccess && all.length > 0 && (
           <p className="alert alert--warn">
             No free SIM ends with {digits}. {cut
               ? `The Desk can search only the first ${formatCount(FREE_SIM_LIMIT)} free SIMs for now; this one may be beyond them.`
               : "Check the digits. The SIM may already be sold, or its batch may not be imported yet."}
           </p>
         )}
-        {found.length > MOST && <p className="muted">{formatCount(found.length)} SIMs end with {digits}. Type more digits to narrow it down.</p>}
       </div>
-      {found.length > 0 && (
-        <ul className="finds" aria-label="SIMs that match">
-          {found.slice(0, MOST).map((s) => (
+      {shown.length > 0 && (
+        <ul className="finds" aria-label={digits ? "SIMs that match" : "Free SIMs"}>
+          {shown.map((s) => (
             <li key={s.iccid}>
               <button type="button" className="find" onClick={() => pick(s)}>
                 <span><span className="num">ICCID {s.iccid}</span><small className="muted">Batch {s.batch}</small></span>

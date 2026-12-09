@@ -139,9 +139,10 @@ most, the contract's limit). A SIM beyond that cannot be found until the API can
 
 Four steps stay. Changes:
 
-- **Step 2, SIM and number, becomes one field.** The agent types the last digits printed on the SIM
-  (or the number). The Desk shows the matching SIM and its number together and asks for one
-  confirmation. Because a SIM is sold with its matching number, there is no second choice to make.
+- **Step 2, SIM and number, is one list with a search field.** The first 20 free SIMs are listed, each
+  with its matching number (decided by the project lead on 2026-12-09). Typing the last digits printed
+  on the SIM (or of the number) narrows the list. Because a SIM is sold with its matching number,
+  there is no second choice to make.
 - If the SIM is not in stock, or its number is already in use, the step says which and why, and
   offers no workaround.
 - The order summary stays on the right and becomes a bar at the bottom on small screens.
