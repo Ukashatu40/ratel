@@ -37,8 +37,10 @@ Prepaid control of calls and texts was decided on 2026-11-26 (docs/adr/0013).
   rest is free at once. The call is still charged from its call record as above, which settles the
   hold. A hold nobody settled stops counting 15 minutes after its limit would have ended.
 - Never refused or limited: calls to `FREE_CALL_NUMBERS` (112, 199, and customer care once it has a
-  number), every call before `CALL_CHARGING_FROM`, and callers that are not a line in RatelBSS (lab
-  SIMs put straight into the HSS). A suspended line cannot call. An expired or out-of-data line has no
+  number), every call before `CALL_CHARGING_FROM`, and calls to a Ratelplus number from callers that
+  are not a line in RatelBSS (lab SIMs put straight into the HSS). Once charging is on, such a caller
+  calling another network is refused (`off_net_not_billed`): the carrier would bill Ratelplus and
+  nobody would pay. Test SIMs that must still call out are listed in `OFFNET_UNBILLED_CALLERS`. A suspended line cannot call. An expired or out-of-data line has no
   internet but calls and texts from airtime like an active one (decided 2026-12-01).
 - If bss-app does not answer in time, the P-CSCF lets the call through with a two-minute limit.
 - Texts: before queueing a text from a phone, the SMS centre asks `POST /v1/pay/sms/charge`. A text

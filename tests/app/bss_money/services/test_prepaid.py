@@ -141,6 +141,7 @@ def _authorize(
     now: datetime = T0,
     charge_from: datetime | None = LAUNCH,
     own: tuple[str, ...] = (),
+    unbilled_offnet: frozenset[str] = frozenset(),
 ):  # type: ignore[no-untyped-def]
     return authorize_call(
         scope,
@@ -151,6 +152,7 @@ def _authorize(
         charge_from=charge_from,
         now=now,
         own_prefixes=own,
+        unbilled_offnet=unbilled_offnet,
     )
 
 
@@ -257,6 +259,38 @@ def test_a_caller_that_is_not_a_line_is_not_billed(scope: Scope) -> None:
         0,
         CallReason.NOT_BILLED,
     )
+
+
+def test_a_sim_with_no_line_may_call_ours_but_not_another_network(scope: Scope) -> None:
+    # A lab SIM in our own range: free to our numbers, refused to MTN once charging is on, as the
+    # carrier would bill Ratelplus and nobody would pay.
+    to_ours = _authorize(scope, "c1", caller=LAB, dialled="2342064730452", own=OWN)
+    to_line = _authorize(scope, "c2", caller=LAB, dialled=FRIEND, own=OWN)
+    to_mtn = _authorize(scope, "c3", caller=LAB, dialled=OUTSIDE, own=OWN)
+    assert (to_ours.allowed, to_ours.reason) == (True, CallReason.NOT_BILLED)
+    assert (to_line.allowed, to_line.reason) == (True, CallReason.NOT_BILLED)
+    assert (to_mtn.allowed, to_mtn.max_seconds, to_mtn.reason) == (
+        False,
+        0,
+        CallReason.OFF_NET_NOT_BILLED,
+    )
+
+
+def test_a_named_test_sim_with_no_line_may_still_call_out(scope: Scope) -> None:
+    named = _authorize(
+        scope, caller=LAB, dialled=OUTSIDE, own=OWN, unbilled_offnet=frozenset({LAB})
+    )
+    assert (named.allowed, named.max_seconds, named.reason) == (True, 0, CallReason.NOT_BILLED)
+
+
+def test_before_charging_a_sim_with_no_line_may_call_anyone(scope: Scope) -> None:
+    early = _authorize(scope, caller=LAB, dialled=OUTSIDE, own=OWN, charge_from=None)
+    assert (early.allowed, early.reason) == (True, CallReason.CHARGING_OFF)
+
+
+def test_emergency_calls_from_a_sim_with_no_line_are_never_refused(scope: Scope) -> None:
+    emergency = _authorize(scope, caller=LAB, dialled="112", own=OWN)
+    assert (emergency.allowed, emergency.reason) == (True, CallReason.FREE_NUMBER)
 
 
 def test_a_suspended_line_cannot_call(factory: sessionmaker[Session], scope: Scope) -> None:

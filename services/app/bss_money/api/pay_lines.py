@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.bss_lines.api.deps import now_utc
 from app.bss_money.api.dependencies import require_pay_key
-from app.bss_money.domain.prepaid import parse_free_numbers, parse_number_prefixes
+from app.bss_money.domain.prepaid import parse_free_numbers, parse_msisdns, parse_number_prefixes
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import (
     CatalogScope,
@@ -259,6 +259,7 @@ def authorize_call(
         charge_from=settings.call_charging_from,
         now=now_utc(request),
         own_prefixes=parse_number_prefixes(settings.ratel_number_prefixes),
+        unbilled_offnet=parse_msisdns(settings.offnet_unbilled_callers),
     )
     return CallAuthorizeOut(
         allowed=decision.allowed, max_seconds=decision.max_seconds, reason=decision.reason.value

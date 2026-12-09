@@ -2209,10 +2209,12 @@ paths:
         other calls hold), at most three hours, and that money is held until the call ends. Less
         than ten seconds of airtime refuses the call (`insufficient_balance`). Calls to the free
         numbers (FREE_CALL_NUMBERS: emergency 112, 199, customer care) are never refused or
-        limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor callers that are
-        not a line in RatelBSS (`not_billed`). An expired line calls from its airtime like an
-        active one; only a suspended line is refused (`line_not_in_service`) (PRODUCT_RULES.md,
-        decided 2026-12-01). `max_seconds` 0 means no limit. Asked again with
+        limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor calls to a
+        Ratelplus number from callers that are not a line in RatelBSS (`not_billed`). Such a caller
+        calling another network is refused (`off_net_not_billed`), unless it is a named test SIM
+        (OFFNET_UNBILLED_CALLERS), as nobody would pay the carrier. An expired line calls from its
+        airtime like an active one; only a suspended line is refused (`line_not_in_service`)
+        (PRODUCT_RULES.md, decided 2026-12-01). `max_seconds` 0 means no limit. Asked again with
         the same `call_id`, the answer is the same and nothing more is held, so no
         `Idempotency-Key` is needed (one is accepted). Not public: voice VM only, through the
         reverse proxy, which adds the key.
@@ -2873,7 +2875,7 @@ components:
           description: The longest the call may last once answered; 0 means no limit.
         reason:
           type: string
-          enum: [charging_off, free_number, not_billed, limited, insufficient_balance, line_not_in_service]
+          enum: [charging_off, free_number, not_billed, off_net_not_billed, limited, insufficient_balance, line_not_in_service]
     CallEndRequest:
       type: object
       required: [call_id, seconds]

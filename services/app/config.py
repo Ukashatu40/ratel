@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     # A number in them is a Ratelplus number for call rates and texts even without a line in
     # RatelBSS, as SIMs put straight into the HSS have none. Empty: only live lines count.
     ratel_number_prefixes: str = ""
+    # SIMs with no line in RatelBSS (test SIMs put straight into the HSS) that may still call other
+    # networks once call charging is on, as 234-form numbers, comma separated. Every other such SIM
+    # is refused off-net then: nobody would pay the carrier for its calls (ADR 0018). Before
+    # CALL_CHARGING_FROM it changes nothing.
+    offnet_unbilled_callers: str = ""
     # The network page (ADR 0014). Each network VM's collector key, as host=key pairs, comma
     # separated: core-cp=..., core-up=..., voice=... A key names its VM, so one VM cannot report for
     # another. Unset: every report is refused and the page shows every VM as silent.

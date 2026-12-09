@@ -5,8 +5,10 @@ Pure: no database, no clock, no logging. Money is whole kobo; rates and prices i
 - A call is limited to what the caller's available airtime buys at the call's rate, at most
   MAX_CALL_SECONDS. Less than MIN_CALL_SECONDS of airtime refuses it.
 - Emergency and free numbers (112, 199, customer care: a deployment setting) are never refused or
-  limited. Neither are calls while charging is off, nor callers that are not a line in RatelBSS
-  (lab SIMs provisioned straight into the HSS; every customer line comes through RatelBSS).
+  limited. Neither are calls while charging is off, nor calls to a Ratelplus number from callers
+  that are not a line in RatelBSS (lab SIMs provisioned straight into the HSS; every customer line
+  comes through RatelBSS). Once charging is on, such a caller may not call another network, which
+  would cost Ratelplus and charge nobody, unless it is a named test SIM (OFFNET_UNBILLED_CALLERS).
 - An SMS to another Ratelplus number costs the catalogue's SMS price; to the self-care number 555
   it is free; to anything else (other networks, other short codes) it is refused and not charged,
   as there is no SMS interconnect. Before charging starts nothing is refused.
@@ -18,6 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+
+from app.bss_money.domain.voice import national_msisdn
 
 SECONDS_PER_MINUTE = 60
 MIN_CALL_SECONDS = 10
@@ -31,6 +35,8 @@ class CallReason(StrEnum):
     CHARGING_OFF = "charging_off"
     FREE_NUMBER = "free_number"
     NOT_BILLED = "not_billed"  # the caller is not a line in RatelBSS
+    # ...and calls another network with charging on: nobody would pay the carrier (ADR 0018)
+    OFF_NET_NOT_BILLED = "off_net_not_billed"
     LIMITED = "limited"
     INSUFFICIENT_BALANCE = "insufficient_balance"
     LINE_NOT_IN_SERVICE = "line_not_in_service"
@@ -70,6 +76,13 @@ def digits(number: str) -> str:
 def parse_free_numbers(setting: str) -> frozenset[str]:
     """'112, 199, 0700...' as the set of their digits. Empty entries are ignored."""
     return frozenset(d for d in (digits(part) for part in setting.split(",")) if d)
+
+
+def parse_msisdns(setting: str) -> frozenset[str]:
+    """'2342064730433, 0206...' as the set of their 234 forms. Entries that are not numbers are
+    left out."""
+    found = (national_msisdn(digits(part)) for part in setting.split(","))
+    return frozenset(m for m in found if m)
 
 
 def is_free_number(dialled: str, free: frozenset[str]) -> bool:

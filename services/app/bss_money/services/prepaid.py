@@ -73,7 +73,9 @@ def authorize_call(
     charge_from: datetime | None,
     now: datetime,
     own_prefixes: tuple[str, ...] = (),
+    unbilled_offnet: frozenset[str] = frozenset(),
 ) -> CallDecision:
+    """`unbilled_offnet`: test SIMs with no line that may still call other networks (234 forms)."""
     if is_free_number(dialled, free_numbers):
         return _logged(CallDecision(True, 0, CallReason.FREE_NUMBER), None)
     caller_msisdn = national_msisdn(digits(caller))
@@ -82,7 +84,13 @@ def authorize_call(
         if not _charging(charge_from, now):
             return _logged(CallDecision(True, 0, CallReason.CHARGING_OFF), None)
         if line is None:
-            return _logged(CallDecision(True, 0, CallReason.NOT_BILLED), None)
+            # Nobody pays for a call from a SIM with no line. To one of ours that costs nothing;
+            # to another network the carrier bills Ratelplus, so only named test SIMs may.
+            if caller_msisdn in unbilled_offnet or _on_net(
+                repositories, digits(dialled), own_prefixes
+            ):
+                return _logged(CallDecision(True, 0, CallReason.NOT_BILLED), None)
+            return _logged(CallDecision(False, 0, CallReason.OFF_NET_NOT_BILLED), None)
         if line.state not in _CAN_SPEND:
             return _logged(CallDecision(False, 0, CallReason.LINE_NOT_IN_SERVICE), line.line_id)
         existing = repositories.prepaid.reservation(call_id)
