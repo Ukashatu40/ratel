@@ -25,9 +25,10 @@ NOW = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
 ONNET = DEFAULT_SETTINGS.voice_onnet_kobo_per_min
 
 
-def _client(tmp_path: Path, charging_from: str | None) -> TestClient:
+def _client(tmp_path: Path, charging_from: str | None, unbilled_offnet: str = "") -> TestClient:
     app = create_app(
         Settings(
+            offnet_unbilled_callers=unbilled_offnet,
             database_url=f"sqlite:///{tmp_path / 'prepaid.db'}",  # type: ignore[arg-type]
             pay_api_key=PAY_KEY,  # type: ignore[arg-type]
             call_charging_from=charging_from,  # type: ignore[arg-type]
@@ -140,6 +141,29 @@ def test_emergency_calls_have_no_limit(client: TestClient) -> None:
         "max_seconds": 0,
         "reason": "free_number",
     }
+
+
+@pytest.mark.parametrize(
+    ("named", "expected"),
+    [
+        ("", {"allowed": False, "max_seconds": 0, "reason": "off_net_not_billed"}),
+        ("2342064730433", {"allowed": True, "max_seconds": 0, "reason": "not_billed"}),
+    ],
+)
+def test_a_sim_with_no_line_calls_out_only_when_named(
+    tmp_path: Path, named: str, expected: dict[str, object]
+) -> None:
+    with _client(tmp_path, "2026-11-01T00:00:00+00:00", named) as c:
+        response = c.post(
+            "/v1/pay/calls/authorize",
+            json={
+                "call_id": "lab-1",
+                "caller": "sip:+2342064730433@ims.example",
+                "dialled": "tel:+2348031234567",
+            },
+            headers=AUTH,
+        )
+    assert response.json() == expected
 
 
 def test_before_charging_starts_calls_are_unlimited(tmp_path: Path) -> None:

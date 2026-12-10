@@ -109,7 +109,9 @@ done off-peak.
 
 ### Opening it to every line
 
-Only after call charging is live on bss-app (`CALL_CHARGING_FROM`) and the off-net rates are set:
+Only after call charging is live on bss-app (`CALL_CHARGING_FROM`) and the off-net rates are set.
+From then on bss-app refuses off-net calls from SIMs with no line in RatelBSS; list the test SIMs
+that must still call out in `OFFNET_UNBILLED_CALLERS` on bss-app first. Then:
 `OFFNET_ALLOWED_CALLERS=all` in `.env`, then `docker compose -f ratel-ims.yaml up -d --no-deps trunk`.
 That restarts the trunk gateway only (calls in progress through it are dropped; nothing else is).
 

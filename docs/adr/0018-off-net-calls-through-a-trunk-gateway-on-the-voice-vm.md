@@ -86,7 +86,10 @@ reports AMR and AMR-WB "fully supported" (tested on the voice VM, in a throwaway
 - **Toll fraud** is the main new risk. Covered by: the carrier side answers the carrier's
   addresses only, the IMS side answers the S-CSCF and I-CSCF only, the caller must be one of our
   numbers and on the allowlist, and destinations are limited to Nigeria. Prepaid limits apply once
-  charging is live.
+  charging is live. Once it is, a SIM with no line in RatelBSS (a test SIM put straight into the
+  HSS) is refused off-net by bss-app (`off_net_not_billed`), unless it is named in
+  `OFFNET_UNBILLED_CALLERS`, so opening the trunk to every number in our block cannot let such a
+  SIM call other networks unpaid (added 2026-12-09).
 - **AMR licensing.** AMR-NB is old and its patents are mostly expired; AMR-WB is managed by a patent
   pool. To be checked before launch; not a blocker for testing.
 - **Records.** Off-net calls are interconnect traffic for the NCC CDR REC directive, whose
