@@ -7,6 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from app import readiness
+from app.bss_lines.api.data_gate import router as data_gate_router
 from app.bss_lines.api.desk import router as desk_router
 from app.bss_lines.api.desk_reads import router as desk_reads_router
 from app.bss_lines.api.kyc import router as kyc_router
@@ -265,5 +266,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pay_lines_router)
     app.include_router(catalogue_router)
     app.include_router(meter_api_router)
+    app.include_router(data_gate_router)
     app.include_router(network_router)
     return app

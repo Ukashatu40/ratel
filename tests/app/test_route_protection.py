@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fastapi.dependencies.models import Dependant
 
+from app.bss_lines.api.data_gate import require_meter_key
 from app.bss_lines.api.deps import current_staff
 from app.bss_money.api.dependencies import require_pay_key
 from app.main import create_app
@@ -16,7 +17,13 @@ from app.meter_api.api.dependencies import require_api_key
 from app.network_watch.api.routes import require_collector_key
 from tests.route_walk import effective_routes
 
-PROTECTION = {current_staff, require_pay_key, require_api_key, require_collector_key}
+PROTECTION = {
+    current_staff,
+    require_pay_key,
+    require_api_key,
+    require_collector_key,
+    require_meter_key,  # the RatelMeter key, for core-up's data gate list (ADR 0016)
+}
 # Public on purpose: liveness; readiness (a monitor has no key; it answers only ready or not, and
 # the proxy does not forward it); sign-in (it is how a session starts); sign-out (ends one, and is
 # harmless without one).
