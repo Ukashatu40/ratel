@@ -1,4 +1,4 @@
-# ADR 0016: data is stopped on core-up, not by removing the internet APN
+# ADR 0016: data is stopped on core-up, not by removing the data APN
 
 - **Status:** Accepted (project lead, 2026-12-01). Built in report mode first; see Rollout.
 - **Date:** 2026-12-01
@@ -9,14 +9,16 @@
 
 When a line's plan ends (`expired`) or its data runs out on a plan that stops data
 (`out_of_data`), the customer must lose the internet and keep calls and texts (decided
-2026-12-01). Today RatelLink does this with `/data off`, which removes the `internet` session from
-the subscriber document in the HSS and keeps `ims`.
+2026-12-01). Today RatelLink does this with `/data off`, which removes the data session from the
+subscriber document in the HSS and keeps `ims`. The data APN was `internet` when this was decided
+and is `ratelplus.net` since 2026-12-04 ([ADR 0017](0017-the-data-apn-is-ratelplus-net.md)); nothing
+here depends on its name.
 
 Three problems with that:
 
 1. **Attach can be refused.** Open5GS 2.8 (`src/mme/esm-handler.c`) rejects an attach with "missing
    or unknown APN" when the phone names an APN the subscriber does not have. Phones that send their
-   configured APN (`internet`) at attach, which most Android phones do, would then get no network at
+   configured APN (`ratelplus.net`, the BaiCore setting) at attach, which most Android phones do, would then get no network at
    all, the same "emergency only" seen on 2026-11-30. Not yet tested on our handsets.
 2. **The change is late.** A subscriber change reaches the phone only at its next full attach
    (CHG-6). An expired phone that stays attached keeps browsing; a phone that tops up waits for a
@@ -43,15 +45,15 @@ Three problems with that:
   a poor experience.
 - Nobody found removes the APN from the subscriber to stop data.
 
-What is available here: each line has a fixed IPv4 address on the internet APN (RatelLink allocates
-it, the 10.45.0.0/16 pool) and the internet APN is IPv4 only; core-up already counts traffic per
+What is available here: each line has a fixed IPv4 address on the data APN (RatelLink allocates
+it, the 10.45.0.0/16 pool) and the data APN is IPv4 only; core-up already counts traffic per
 address in nftables (`deploy/core-up/ratel-meter.nft`); and the RatelMeter agent there already runs
 `nft` with `CAP_NET_ADMIN`, maps addresses to IMSIs from RatelLink's `GET /v1/assignments`, and talks
 to bss-app with its own key.
 
 ## Decision
 
-**The `internet` APN stays in every live subscriber, always. Data is stopped by dropping the line's
+**The data APN (`ratelplus.net`) stays in every live subscriber, always. Data is stopped by dropping the line's
 internet traffic on core-up.** CoLTE's approach, with an nftables set instead of a rule per user, and
 calls kept working because only `ogstun` is touched.
 
@@ -83,7 +85,7 @@ calls kept working because only `ogstun` is touched.
 6. **RatelLink stops removing the APN for these states** (rollout step 4, its own change): the state
    machine makes no RatelLink call for `expired` or `out_of_data` on a plan that stops. Renewing or
    buying a bundle unblocks within 30 seconds, with no reattach.
-7. **Lines whose internet APN was already removed** (expired or out of data since #266 was deployed
+7. **Lines whose data APN was already removed** (expired or out of data since #266 was deployed
    on 2026-11-30) get it back once, by a one-off job that calls RatelLink `/data full` with the plan's
    speeds (rollout step 5). Lines deleted from the HSS by the old `/deactivate` rule (for example 455,
    019) come back when a plan is bought.
@@ -92,7 +94,7 @@ calls kept working because only `ogstun` is touched.
 
 | Option | Why not |
 | ------ | ------- |
-| Keep removing the internet APN (#266) | Attach can be refused (above), and changes wait for a reattach. |
+| Keep removing the data APN (#266) | Attach can be refused (above), and changes wait for a reattach. |
 | Set the internet speed to almost nothing | RatelLink also writes the subscriber's UE-AMBR, which the eNB applies to all non-guaranteed traffic, including IMS signalling: VoLTE registration would break. |
 | A charging server (OCS) over Gy | The standard design, but a large build, Open5GS 2.8 only ends the session on the final unit, and no public Open5GS plus OCS setup is known to work. Worth it later if data is ever charged per megabyte in real time. |
 | Operator-Determined-Barring in the HSS | Bars packet services as a whole, which includes IMS (calls). |
@@ -128,7 +130,7 @@ calls kept working because only `ogstun` is touched.
    and 555 still work, buy a bundle and check browsing returns within 30 seconds.
 3. `enforce` for everyone.
 4. Change the state machine (no `/data off` for expired and out of data on stop), deploy bss-app.
-5. Run the one-off repair job for lines without the internet APN.
+5. Run the one-off repair job for lines without the data APN.
 
 ## Sources
 
