@@ -3423,6 +3423,28 @@ components:
           type: object
           additionalProperties:
             type: [integer, "null"]
+        volte_drop:
+          description: |
+            Phones lost their registration for calls: the voice VM's volte_registered fell to half
+            or less of the last hour's highest, by at least 3 phones. Null when there is no drop or
+            the voice VM is silent. Ends when the count is back to four fifths, or after 6 hours.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NetworkVolteDrop"
+    NetworkVolteDrop:
+      type: object
+      required: [from_count, lowest, since]
+      additionalProperties: false
+      properties:
+        from_count:
+          type: integer
+          description: The last hour's highest count, before the drop.
+        lowest:
+          type: integer
+          description: The lowest count since the drop began.
+        since:
+          type: integer
+          description: When the drop began, epoch seconds.
     StaffMe:
       type: object
       required: [staff_id, email, name, role, permissions]

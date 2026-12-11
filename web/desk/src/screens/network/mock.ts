@@ -18,4 +18,5 @@ export const mockNetwork = (now: number): NetworkView => ({
     { address: "198.51.100.8", site: "New site", up: null, since: null, lastSeen: null },
   ],
   counters: { phones_attached: 4, phones_connected: 1, data_sessions: 7, bearers: 7, mme_sessions: 7, pcrf_rx_peers: 1, volte_registered: null, calls_active: null },
+  volteDrop: null,
 });
