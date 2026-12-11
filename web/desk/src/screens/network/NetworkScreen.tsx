@@ -6,7 +6,7 @@ import { ErrorNote } from "../../components/TableStates";
 import { Badge, type Tone } from "../../components/ui";
 import { formatAgo as ago, formatCount, formatWAT, formatWATShort } from "../../lib/format";
 import { getNetwork } from "./api";
-import type { Enb, HostName, HostReport, NetworkView } from "./types";
+import type { Enb, HostName, HostReport, NetworkView, VolteDrop } from "./types";
 import "./NetworkScreen.css";
 
 // The Network page (ADR 0014): read only. It shows what core-cp, core-up and the voice VM last reported, every 15 seconds.
@@ -35,6 +35,19 @@ function Silent({ hosts, now }: { hosts: HostReport[]; now: number }) {
           Its numbers show as unknown until it reports again.
         </div>
       ))}
+    </div>
+  );
+}
+
+// Phones that lost their registration for calls cannot receive calls, though they still show signal and browse.
+function VolteDropAlert({ drop, now, registered }: { drop: VolteDrop | null; now: number; registered: number | null | undefined }) {
+  if (drop === null) return null;
+  return (
+    <div className="alert alert--danger" role="alert">
+      <b>Phones lost their registration for calls.</b> VoLTE registered fell from {formatCount(drop.fromCount)} to {formatCount(drop.lowest)} at{" "}
+      {formatWAT(drop.since)} ({ago(now - drop.since)}); {count(registered)} now. They cannot receive calls until they register again. Usually an
+      IMS restart (S-CSCF or P-CSCF): phones come back by themselves within the hour, or at once with an airplane-mode toggle. Check the voice
+      VM's containers below.
     </div>
   );
 }
@@ -126,6 +139,7 @@ export default function NetworkScreen() {
       {data && (
         <>
           <Silent hosts={data.hosts} now={now} />
+          <VolteDropAlert drop={data.volteDrop} now={now} registered={data.counters.volte_registered} />
           <Figures v={data} />
           <Enbs enbs={data.enbs} now={now} />
           <Hosts v={data} now={now} />

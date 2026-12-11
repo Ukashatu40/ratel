@@ -30,7 +30,15 @@ No secrets in this directory.
   peer is the Open5GS HSS on core-cp, confirmed by its own `cx_rx_lir` and `cx_rx_uar` counters.
 - Restarting the `scscf` container drops every registration, and the S-CSCF reads a subscriber's
   profile, including the SMS trigger, only on a fresh registration. Re-register the phones after any
-  S-CSCF restart or the SMS path will look broken.
+  S-CSCF restart or the SMS path will look broken. Until a phone registers again (up to an hour, or
+  at once with an airplane-mode toggle) it cannot **receive** calls, though it shows signal and
+  browses. So:
+  - restart `scscf` or `pcscf` only outside business hours (after 22:00 WAT), unless calls are
+    already broken; say so to customer care first;
+  - after a restart, watch RatelDesk's Network page: "VoLTE registered" should climb back, and the
+    red "Phones lost their registration for calls" banner (shown when the count falls to half or
+    less of the last hour's highest, by 3 or more) clears at four fifths;
+  - for the P-CSCF use `stack/restart-pcscf.sh`, which prints the registered phones after.
 - Restarting the `smsc` container empties its message store.
 - Two IMS domains are in play. A handset registers under `ims.mnc000.mcc621.3gppnetwork.org`, which
   is the correct form for PLMN 621-00, while this stack's components use `ims.mnc002...`. It works

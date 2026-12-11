@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.network_watch.domain.registrations import RegistrationWatch, from_json, to_json
 from app.network_watch.domain.reports import EnbState, Host, Report, ServiceState
 from app.network_watch.models.reports import NetworkEnb, NetworkReport
 from app.network_watch.repositories.ports import StoredReport
@@ -29,7 +30,7 @@ def _report(row: NetworkReport) -> StoredReport:
         services=tuple(ServiceState(s["name"], s["state"]) for s in body["services"]),
         enbs=None if enbs is None else frozenset(enbs),
     )
-    return StoredReport(report, _utc(row.received_at))
+    return StoredReport(report, _utc(row.received_at), from_json(body.get("watch")))
 
 
 class SqlNetworkRepository:
@@ -43,12 +44,15 @@ class SqlNetworkRepository:
         row = self._session.scalars(query).one_or_none()
         return None if row is None else _report(row)
 
-    def save_report(self, report: Report, received_at: datetime) -> None:
+    def save_report(
+        self, report: Report, received_at: datetime, watch: RegistrationWatch | None = None
+    ) -> None:
         body = json.dumps(
             {
                 "counters": report.counters,
                 "services": [{"name": s.name, "state": s.state} for s in report.services],
                 "enbs": None if report.enbs is None else sorted(report.enbs),
+                "watch": to_json(watch),
             },
             sort_keys=True,
         )
