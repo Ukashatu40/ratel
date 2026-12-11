@@ -39,7 +39,10 @@ No secrets in this directory.
     red "Phones lost their registration for calls" banner (shown when the count falls to half or
     less of the last hour's highest, by 3 or more) clears at four fifths;
   - for the P-CSCF use `stack/restart-pcscf.sh`, which prints the registered phones after.
-- Restarting the `smsc` container empties its message store.
+- The SMS centre keeps a text for a phone that is off for 72 hours and delivers it when the phone
+  registers (store-and-forward, 11 Dec 2026, "RATEL STORE"); only older texts are dropped. Its
+  start-up script no longer drops the `smsc` database, so waiting texts survive an `smsc` restart.
+  Before, a text was dropped after six tries a minute apart, and every restart emptied the store.
 - Two IMS domains are in play. A handset registers under `ims.mnc000.mcc621.3gppnetwork.org`, which
   is the correct form for PLMN 621-00, while this stack's components use `ims.mnc002...`. It works
   because a second DNS zone was added for `mnc000`. Explained in full, with the consequences, in
