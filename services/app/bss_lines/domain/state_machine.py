@@ -10,15 +10,15 @@ Source: Build Plan, RatelBSS: lines, "Line states" table and rules.
 
 15 allowed pairs out of the 36 possible:
   1.  awaiting_activation -> active              /activate
-  2.  active              -> out_of_data         /data (slow or off, per on_exhaustion)
+  2.  active              -> out_of_data         /data (slow) if the plan slows; none if it stops
   3.  out_of_data         -> active              /data (full)
-  4.  active              -> expired             /data (off)
-  5.  out_of_data         -> expired             /data (off)
+  4.  active              -> expired             none
+  5.  out_of_data         -> expired             none
   6.  expired             -> active              /activate
   7.  active              -> suspended           /deactivate
   8.  out_of_data         -> suspended           /deactivate
   9.  suspended           -> active              /activate
-  10. suspended           -> out_of_data         /activate, then /data
+  10. suspended           -> out_of_data         /activate, then /data (slow) if the plan slows
   11. awaiting_activation -> terminated          /deactivate
   12. active              -> terminated          /deactivate
   13. out_of_data         -> terminated          /deactivate
@@ -36,6 +36,12 @@ An expired line keeps its place on the network with the internet off (decided by
 lead 2026-11-30, PRODUCT_RULES.md): the ims APN stays, so it can still receive calls and texts and
 reach 555 and USSD to recharge. What it may send is bss-app's prepaid control (ADR 0013). Renewing
 it is /activate, which rewrites the whole subscriber document, internet APN included.
+
+Stopping data never touches the subscriber (ADR 0016): an expired line, and an out_of_data line on
+a plan that stops, keep the data APN and are blocked on core-up by the data gate, which reads
+bss-app's list (`domain/data_gate.py`). Removing the data APN made Open5GS refuse the whole attach
+at the phone's next attach (no calls either, "Emergency calls only"). Those moves make no RatelLink
+call. `/data full` on the way back is kept: it puts the session back on a line that lost it.
 """
 
 from __future__ import annotations
@@ -59,7 +65,8 @@ class DataMode(StrEnum):
     """The `mode` argument of a /data call.
 
     `full` restores the plan's full speeds, `slow` uses the plan's slow speeds,
-    `off` removes the internet APN. The plan's actual speed numbers are the
+    `off` removes the internet APN. No transition asks for `off` any more (ADR 0016: data is
+    stopped on core-up); RatelLink still offers it. The plan's actual speed numbers are the
     caller's business, not this module's.
     """
 
@@ -98,19 +105,15 @@ class RatelLinkCall:
 class Transition:
     """An allowed move: from where, to where, and the RatelLink calls it implies.
 
-    `calls` is always a tuple, even when there is only one call, so the caller
-    can always loop over it. Restoring a suspended out_of_data line is
-    `(/activate, /data)` in that order: activating puts the line at full speed,
-    the /data call then slows or cuts it again.
+    `calls` is always a tuple, so the caller can always loop over it. It is empty when the move
+    changes nothing on the network: data stopped by the gate on core-up (ADR 0016). Restoring a
+    suspended out_of_data line on a plan that slows is `(/activate, /data slow)` in that order:
+    activating puts the line at full speed, the /data call then slows it again.
     """
 
     from_state: LineState
     to_state: LineState
     calls: tuple[RatelLinkCall, ...]
-
-    def __post_init__(self) -> None:
-        if not self.calls:
-            raise ValueError("a transition must imply at least one call")
 
 
 class InvalidTransition(Exception):
@@ -146,8 +149,8 @@ _DEACTIVATE = RatelLinkCall("/deactivate")
 _STATIC_TRANSITIONS: dict[tuple[LineState, LineState], tuple[RatelLinkCall, ...]] = {
     (LineState.AWAITING_ACTIVATION, LineState.ACTIVE): (_ACTIVATE,),
     (LineState.OUT_OF_DATA, LineState.ACTIVE): (RatelLinkCall("/data", DataMode.FULL),),
-    (LineState.ACTIVE, LineState.EXPIRED): (RatelLinkCall("/data", DataMode.OFF),),
-    (LineState.OUT_OF_DATA, LineState.EXPIRED): (RatelLinkCall("/data", DataMode.OFF),),
+    (LineState.ACTIVE, LineState.EXPIRED): (),
+    (LineState.OUT_OF_DATA, LineState.EXPIRED): (),
     (LineState.EXPIRED, LineState.ACTIVE): (_ACTIVATE,),
     (LineState.ACTIVE, LineState.SUSPENDED): (_DEACTIVATE,),
     (LineState.OUT_OF_DATA, LineState.SUSPENDED): (_DEACTIVATE,),
@@ -157,12 +160,16 @@ _STATIC_TRANSITIONS: dict[tuple[LineState, LineState], tuple[RatelLinkCall, ...]
 _SUSPENDABLE_FROM = frozenset({LineState.ACTIVE, LineState.OUT_OF_DATA})
 
 
-def _data_mode(on_exhaustion: OnExhaustion | None) -> DataMode:
-    """Map a plan's on_exhaustion policy to the /data mode it implies."""
+def _exhausted_calls(on_exhaustion: OnExhaustion | None) -> tuple[RatelLinkCall, ...]:
+    """The calls a plan's on_exhaustion policy implies when the allowance is used up.
+
+    `slow` lowers the speeds in the HSS. `stop` makes no call: the data gate blocks the line on
+    core-up and the data APN stays, so attach and calls are never affected (ADR 0016).
+    """
     if on_exhaustion is OnExhaustion.SLOW:
-        return DataMode.SLOW
+        return (RatelLinkCall("/data", DataMode.SLOW),)
     if on_exhaustion is OnExhaustion.STOP:
-        return DataMode.OFF
+        return ()
     # Callers must not reach here: they check first. Raise loudly if they do.
     raise ValueError(
         f"on_exhaustion must be OnExhaustion.SLOW or OnExhaustion.STOP, got {on_exhaustion!r}"
@@ -175,7 +182,7 @@ def _restore_from_suspension(
     """The calls to bring a suspended line back to its previous state.
 
     - previous `active`      -> (/activate,)
-    - previous `out_of_data` -> (/activate, /data with the mode from on_exhaustion)
+    - previous `out_of_data` -> (/activate,) then /data slow if the plan slows
 
     `previous` must be active or out_of_data. Anything else (including `terminated`
     and None) raises InvalidSuspensionState: the stored data is wrong.
@@ -187,7 +194,7 @@ def _restore_from_suspension(
     # previous is out_of_data
     if on_exhaustion is None:
         raise _MissingOnExhaustion
-    return (_ACTIVATE, RatelLinkCall("/data", _data_mode(on_exhaustion)))
+    return (_ACTIVATE, *_exhausted_calls(on_exhaustion))
 
 
 class _MissingOnExhaustion(Exception):
@@ -210,7 +217,7 @@ def validate_transition(
 ) -> Transition:
     """Is this move allowed, and what RatelLink calls does it imply?
 
-    Returns a Transition whose `calls` is always an ordered tuple (one or two items).
+    Returns a Transition whose `calls` is always an ordered tuple (none, one or two items).
 
     Raises:
       InvalidTransition          the move is not in the table.
@@ -243,9 +250,7 @@ def validate_transition(
     if from_state is LineState.ACTIVE and to_state is LineState.OUT_OF_DATA:
         if on_exhaustion is None:
             raise InvalidTransition(from_state, to_state)
-        return Transition(
-            from_state, to_state, (RatelLinkCall("/data", _data_mode(on_exhaustion)),)
-        )
+        return Transition(from_state, to_state, _exhausted_calls(on_exhaustion))
 
     # 4. Everything else: a static row, or refused.
     row = _STATIC_TRANSITIONS.get((from_state, to_state))

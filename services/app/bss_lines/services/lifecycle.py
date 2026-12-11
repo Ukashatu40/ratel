@@ -370,7 +370,8 @@ def mark_out_of_data(
     idempotency_key: str,
     idempotency: IdempotencyStore | None = None,
 ) -> LifecycleResult:
-    """active -> out_of_data, the allowance is used up. Calls /data with the plan's mode.
+    """active -> out_of_data, the allowance is used up. Calls /data slow on a plan that slows;
+    makes no call on a plan that stops (the data gate blocks it on core-up, ADR 0016).
 
     The `idempotency` store is optional: the rating job does not pass one (a
     fresh key per run means replay never applies), and any other caller may.
@@ -401,10 +402,11 @@ def expire_line(
     idempotency_key: str,
     idempotency: IdempotencyStore | None = None,
 ) -> LifecycleResult:
-    """active or out_of_data -> expired, the validity ended without a renewal. Calls /data off.
+    """active or out_of_data -> expired, the validity ended without a renewal. No RatelLink call.
 
     The line stays on the network without internet: it can still receive calls and texts and
-    reach 555 and USSD to recharge (PRODUCT_RULES.md, decided 2026-11-30).
+    reach 555 and USSD to recharge (PRODUCT_RULES.md, decided 2026-11-30). The data gate on core-up
+    stops its data; the data APN stays, so the phone's next attach is not refused (ADR 0016).
     """
     return _run(
         lines,

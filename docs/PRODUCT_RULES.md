@@ -70,11 +70,17 @@ Rules:
 - No line activates until the customer's KYC is verified.
 - A transition not in the table is refused, and tests prove it.
 - Until live changes (CHG-6) land, a slowed or cut line may keep its old service until its phone next reattaches.
+- **Decided 2026-12-11 (project lead), data is stopped on core-up, the data APN is never removed** (ADR 0016).
+  Removing it made Open5GS refuse the phone's whole attach at its next attach: no calls either, the phone shows
+  "Emergency calls only" (SIM 455 on 2026-12-11, two days after its plan ended). An expired line, and an
+  out-of-data line on a plan that stops, keep both APNs; the data gate on core-up blocks their internet. This
+  replaces "internet APN removed" in the two entries below. Lines that lost the APN before this get it back once
+  (`python -m app.bss_lines.data_repair_cli`, deploy/bss-app/README.md).
 - **Decided 2026-12-01 (project lead), a plan ending stops browsing, never calls.** An expired line, like an
   out-of-data one, has no internet but makes and receives calls and texts paid from its airtime, as other
   operators do. Only a suspended or terminated line is refused. This replaces the "only receives" rule of
   2026-11-30 below for what the line may send; the network side (internet APN removed, ims APN kept) is
-  unchanged. Still to prove in the lab: that phones attach with only the ims APN (Open5GS 2.8 rejects an
+  unchanged (replaced 2026-12-11, above: the internet APN is kept and the data gate stops the data). Still to prove in the lab: that phones attach with only the ims APN (Open5GS 2.8 rejects an
   attach that names an APN the subscriber lacks).
 - **Decided 2026-11-30 (project lead), an expired line only receives** (what it may send replaced on 2026-12-01, above). Before, expiry called `/deactivate`, which took the
   line off the network: no calls, no texts, no USSD, so the customer could not text a recharge PIN to 555 or dial

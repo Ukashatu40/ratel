@@ -209,6 +209,25 @@ Old releases are never deleted by the script. A code rollback changes no data. *
 pointing at an old release:** `alembic downgrade -1` refuses to drop tables that hold rows, so restore from a
 backup instead.
 
+## Giving back the data APN (once, ADR 0016 step 5)
+
+Until the release of 2026-12-11 the state machine removed the data APN (`ratelplus.net`) when a line expired or ran
+out on a plan that stops, and Open5GS then refused the phone's whole attach ("Emergency calls only"). Run this once,
+**only after the data gate on core-up is in `enforce`** (deploy/core-up/README.md) and this release is installed:
+otherwise the expired lines get their internet back for free.
+
+```bash
+sudo -u ratelbss env PYTHONPATH=/opt/ratel-app/current/services \
+  bash -c 'set -a; . /etc/ratel-app/ratel-app.env; set +a; exec "$@"' _ \
+  /opt/ratel-app/current/venv/bin/python -m app.bss_lines.data_repair_cli            # counts only
+# then the same line with --apply at the end
+```
+
+It sends RatelLink `/data` with the plan's speeds for every line in service (`slow` for one out of data on a plan that
+slows, `full` for the rest) and leaves suspended and terminated lines alone. Safe to repeat. It prints counts and line
+ids, never an IMSI. A line RatelLink refuses (listed with its status) is usually one deleted from the HSS by the old
+`/deactivate` rule: buy it a plan in RatelDesk. Phones pick the APN up at their next attach (airplane mode toggle).
+
 ## Verification
 
 ```bash
