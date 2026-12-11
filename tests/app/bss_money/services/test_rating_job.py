@@ -14,14 +14,19 @@ import pytest
 from sqlalchemy import Engine, Select, func, select
 from sqlalchemy.orm import Session
 
-from app.bss_lines.models.lines import Line, LineAudit
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit
 from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.rating import UsageRating
-from app.bss_money.repositories.ports import RatingRepository
-from app.bss_money.repositories.sql import SqlRatingRepository
+from app.bss_money.repositories.ports import RatingRepository, WarningRepositories
+from app.bss_money.repositories.sql import SqlCustomerSmsRepository, SqlRatingRepository
 from app.bss_money.services.line_control import LifecycleLineControl
-from app.bss_money.services.rating_job import RatingRun, restore_after_purchase, run_rating
+from app.bss_money.services.rating_job import (
+    RatingRun,
+    queue_data_warnings,
+    restore_after_purchase,
+    run_rating,
+)
 from tests.app.bss_lines.fakes import FakeRatelLinkClient, RecordedData
 from tests.app.bss_money.rating_data import (
     DAY,
@@ -523,3 +528,73 @@ def test_a_failure_never_reaches_the_purchase_and_the_next_run_restores(job: Job
 def test_a_missing_line_is_not_an_error(job: Job) -> None:
     control = LifecycleLineControl(job._lines_scope, job.client)
     assert restore_after_purchase(job.scope, control, 999, T0) is False
+
+
+# ---------------------------------------------------------------------------
+# Warning SMS (queue_data_warnings), queued by the job after it judged the lines.
+# ---------------------------------------------------------------------------
+
+
+def _run_with_warnings(job: Job) -> RatingRun:
+    @contextmanager
+    def warning_scope() -> Iterator[WarningRepositories]:
+        with Session(job.engine) as session, session.begin():
+            yield WarningRepositories(
+                rating=SqlRatingRepository(session), sms=SqlCustomerSmsRepository(session)
+            )
+
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    return run_rating(
+        job.scope,
+        control,
+        now=T0,
+        warn=lambda line_id: queue_data_warnings(warning_scope, line_id, T0),
+    )
+
+
+def _sms(job: Job) -> list[tuple[str, str]]:
+    return [
+        (s.kind, s.dedupe_key) for s in job.query(select(CustomerSms).order_by(CustomerSms.sms_id))
+    ]
+
+
+def test_running_out_queues_one_data_finished_sms_and_a_rerun_adds_none(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, on_exhaustion="stop")
+        add_bucket(s, line, 100)
+        add_usage(s, line, 100, 0)
+        return line
+
+    line = job.seed(build)
+    _run_with_warnings(job)
+    _run_with_warnings(job)
+
+    assert _state(job, line) == "out_of_data"
+    [(kind, key)] = _sms(job)
+    assert kind == "data_finished"
+    assert key.startswith(f"data_finished:{line.line_id}:")
+
+
+def test_a_plan_that_just_ended_queues_one_plan_ended_sms(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000, starts=T0 - 30 * DAY, expires=T0 - DAY / 2)
+        return line
+
+    job.seed(build)
+    run = _run_with_warnings(job)
+
+    assert run.lines_expired == 1
+    assert [kind for kind, _ in _sms(job)] == ["plan_ended"]
+
+
+def test_a_line_with_plenty_left_gets_no_sms(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000)
+        add_usage(s, line, 10, 10)
+        return line
+
+    job.seed(build)
+    _run_with_warnings(job)
+    assert _sms(job) == []

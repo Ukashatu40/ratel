@@ -17,6 +17,9 @@ Run every five minutes by a timer on bss-app (`python -m app.bss_money.rating_cl
    purchase made the bucket) -> `active` again, all through the state machine. This pass does not
    depend on step 1 having had records, so a change that failed last time (RatelLink was down) is
    tried again now. A line already moved is judged NONE, so it is moved once.
+5. Warn (only when the deployment wires it). For the same lines, queue the warning SMS that are due
+   now: data low, data finished, plan ending, plan ended (`domain/data_warnings.py`). Each is queued
+   once; the voice VM sends it from 555 (docs/customer-sms.md).
 
 A purchase does not wait for the next run: `restore_after_purchase` makes the same judgement for the
 one line right after the purchase is stored and, if the allowance is back, restores it at once.
@@ -33,9 +36,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from app.bss_money.domain.data_warnings import warnings_for
 from app.bss_money.domain.exhaustion import ServiceAction, action_for
 from app.bss_money.domain.rating import rate
-from app.bss_money.repositories.ports import RatingRepository
+from app.bss_money.repositories.ports import RatingRepository, WarningRepositories
 from common.logging import log_event
 
 log = logging.getLogger("ratel.bss.money.rating")
@@ -48,6 +52,9 @@ Settle = Callable[[], int]
 
 Renew = Callable[[int], bool]
 """Buys the line's plan again if its wallet covers it; True if it did (services/purchase.py)."""
+
+Warn = Callable[[int], None]
+"""Queues the warning SMS due now for the line (`queue_data_warnings`)."""
 
 Scope = Callable[[], AbstractContextManager[RatingRepository]]
 """Opens one transaction and yields the repository inside it: commit on exit, rollback on error."""
@@ -85,6 +92,7 @@ def run_rating(
     batch_size: int = BATCH_SIZE,
     settle: Settle | None = None,
     renew: Renew | None = None,
+    warn: Warn | None = None,
 ) -> RatingRun:
     """One pass of the job at `now`. Never raises for one line's failure; see `failures`."""
     if now.tzinfo is None:
@@ -142,6 +150,19 @@ def run_rating(
                 line_id=line_id,
                 exc_type=type(exc).__name__,
             )
+    if warn is not None:
+        for line_id in to_judge:
+            try:
+                warn(line_id)
+            except Exception as exc:
+                run.failures += 1
+                log_event(
+                    log,
+                    logging.ERROR,
+                    "rating.line_warn_failed",
+                    line_id=line_id,
+                    exc_type=type(exc).__name__,
+                )
     result = run.freeze()
     log_event(
         log,
@@ -243,3 +264,25 @@ def restore_after_purchase(scope: Scope, control: LineControl, line_id: int, now
         return False
     log_event(log, logging.INFO, "rating.restored_after_purchase", line_id=line_id)
     return True
+
+
+WarningScope = Callable[[], AbstractContextManager[WarningRepositories]]
+"""One transaction: the line, its buckets and the SMS queue."""
+
+
+def queue_data_warnings(scope: WarningScope, line_id: int, now: datetime) -> None:
+    """Queue the warning SMS due now for one line (`domain/data_warnings.py`), each only once."""
+    with scope() as repositories:
+        line = repositories.rating.lock_line(line_id)
+        if line is None:
+            return
+        due = warnings_for(
+            line_id, line.state, line.plan.on_exhaustion, repositories.rating.buckets(line_id), now
+        )
+        for warning in due:
+            repositories.sms.add(
+                line_id=line_id,
+                kind=warning.kind.value,
+                dedupe_key=warning.dedupe_key,
+                text=warning.text,
+            )
