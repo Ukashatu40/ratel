@@ -20,11 +20,17 @@ Out (one of our lines calls an MTN number, say):
 In (an MTN number calls one of ours):
 
 1. the carrier sends the call to the voice VM's public address, port 5060; only its signalling
-   addresses get through the firewall and the trunk gateway;
-2. the trunk gateway accepts only numbers in our IMS block, sends the call to the I-CSCF as
-   `tel:<msisdn>` (the identity the HSS knows), with the caller as `+234...`, and asks the trunk
+   addresses get through the firewall and the trunk gateway. ICN sends inbound calls from a
+   different address than the one we send to (2026-12-11), so `TRUNK_CARRIER_SIP_B` is that
+   inbound address; a call from an address not listed is dropped and the caller hears silence;
+2. the trunk gateway accepts only numbers in our IMS block (`+234206473...`, `0206473...`,
+   `206473...`, and ICN's own `+0206473...`), sends the call to the I-CSCF as
+   `tel:<msisdn>` (the identity the HSS knows), with the caller as `+234...` (ICN sends a
+   Nigerian caller as ten digits), and asks the trunk
    rtpengine to offer the phone AMR-WB and AMR only;
-3. I-CSCF, S-CSCF, P-CSCF, phone, as for any call to one of our lines.
+3. I-CSCF, S-CSCF, P-CSCF, phone, as for any call to one of our lines. The S-CSCF had refused
+   every `tel:` request for a registered user with `403 Forbidden - Domain not served` (its `else`
+   sat on the wrong `if`); fixed 2026-12-11. First inbound call through: 2026-12-11, MTN to 455.
 
 The trunk rtpengine (`rtpengine_trunk`) converts between the phones' AMR-WB or AMR and the
 carrier's G.711 A-law. It is the stack's rtpengine image plus Debian's `libavcodec-extra59` (the
@@ -75,7 +81,8 @@ done off-peak.
    If `diff` prints anything, stop: the VM has a change the repository does not, and the two
    services must be added by hand.
 3. Add to `~/docker_open5gs/.env` (real values; `.env` never leaves the VM): `TRUNK_IMS_IP=172.22.0.1`,
-   `TRUNK_CARRIER_SIP_A=` and `TRUNK_CARRIER_SIP_B=` (the carrier's signalling addresses),
+   `TRUNK_CARRIER_SIP_A=` (where calls out go) and `TRUNK_CARRIER_SIP_B=` (where the carrier's
+   calls in come from; for ICN not the same address),
    `OFFNET_ALLOWED_CALLERS=` (the test numbers, `234206473XXXX` separated by commas),
    `TRUNK_RTP_PORT_MIN=40000`, `TRUNK_RTP_PORT_MAX=40999`.
 4. Firewall: `sudo sh ~/ratel-ussd/network/voice/interconnect/trunk-firewall.sh` (shows the rules and
