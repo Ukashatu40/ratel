@@ -543,6 +543,31 @@ def main() -> int:
                     "ACK reaches the IMS",
                     wait_for(icscf, lambda m: m["first"].startswith("ACK")) is not None,
                 )
+
+        # --- inbound call in ICN's own format (2026-12-11): +0 national, ten-digit caller -------
+        icn_cid, _, _ = invite(
+            carrier,
+            (PUB, 5060),
+            f"sip:+02064730433@{PUB};user=phone",
+            f"sip:8064110208@{CARRIER}",
+            None,
+            CARRIER_SDP,
+        )
+        req = wait_for(
+            icscf, lambda m: m["first"].startswith("INVITE") and h1(m, "call-id") == icn_cid
+        )
+        check("inbound INVITE in ICN's format reaches the I-CSCF", req is not None)
+        if req:
+            check(
+                "+0 national number becomes tel:<msisdn>",
+                req["first"].startswith("INVITE tel:2342064730433 "),
+                req["first"],
+            )
+            check(
+                "ten-digit caller shown as +234 in P-Asserted-Identity",
+                "tel:+2348064110208" in h1(req, "p-asserted-identity"),
+                h1(req, "p-asserted-identity"),
+            )
     finally:
         kam.terminate()
         rtp.terminate()
