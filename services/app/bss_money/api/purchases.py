@@ -2,8 +2,9 @@
 
 `POST /v1/lines/{line_id}/purchases` (contract `bss_buy_offer`). The wallet is debited, VAT is its
 own ledger entry, and the line gets an allowance bucket; a line that was out of data or expired
-comes back by itself on the rating job's next run. RatelPay cannot call this: it is a staff
-session route, and letting an anonymous caller spend a customer's wallet is a decision for the PRD.
+comes back at once (`restore_after_purchase`), or on the rating job's next run if that fails.
+RatelPay cannot call this: it is a staff session route, and letting an anonymous caller spend a
+customer's wallet is a decision for the PRD.
 
 The Idempotency-Key is required and becomes the ledger reference, so a repeat returns the first
 purchase and changes nothing; the same key for a different price is refused.
@@ -85,6 +86,9 @@ def buy(
             "insufficient_funds",
             f"The wallet is {exc.shortfall_kobo} kobo short of the price.",
         ) from None
+    # Data back now, not at the next rating run. It never fails the purchase (rating_job.py).
+    if not result.replayed:
+        request.app.state.restore_line_now(line_id, now_utc(request))
     return PurchaseOut(
         price_kobo=result.price_kobo,
         net_kobo=result.net_kobo,

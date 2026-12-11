@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any, cast
 
 from fastapi import FastAPI, Request, Response
@@ -15,6 +16,8 @@ from app.bss_lines.api.lines import router as bss_lines_router
 from app.bss_lines.api.staff import router as staff_router
 from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
+from app.bss_lines.repositories.sql import SqlLinesRepository
+from app.bss_lines.services.ratel_link_client import RatelLinkClient
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.desk import router as money_desk_router
@@ -48,7 +51,9 @@ from app.bss_money.repositories.sql import (
     SqlVoucherAdminRepository,
     SqlVoucherRepository,
 )
+from app.bss_money.services.line_control import LifecycleLineControl
 from app.bss_money.services.pay_lines import PayLineRepositories
+from app.bss_money.services.rating_job import restore_after_purchase
 from app.config import Settings
 from app.db import make_engine, session_factory
 from app.meter_api.api import router as meter_api_router
@@ -170,6 +175,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
     app.state.purchase_scope = purchase_scope
+
+    # Data back right after a purchase, not at the next rating run (services/rating_job.py). Off
+    # (a no-op) where RatelLink is not configured; the rating job then restores the line as before.
+    def restore_line_now(line_id: int, now: datetime) -> bool:
+        key = settings.ratel_link_api_key
+        if key is None:
+            return False
+
+        @contextmanager
+        def rating_scope() -> Iterator[SqlRatingRepository]:
+            with app.state.session_factory() as session, session.begin():
+                yield SqlRatingRepository(session)
+
+        @contextmanager
+        def lines_scope() -> Iterator[SqlLinesRepository]:
+            with app.state.session_factory() as session:
+                yield SqlLinesRepository(session)
+
+        client = RatelLinkClient(settings.ratel_link_base_url, key.get_secret_value())
+        control = LifecycleLineControl(lines_scope, client)
+        return restore_after_purchase(rating_scope, control, line_id, now)
+
+    app.state.restore_line_now = restore_line_now
 
     @contextmanager
     def prepaid_scope() -> Iterator[PrepaidRepositories]:

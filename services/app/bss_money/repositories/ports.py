@@ -204,6 +204,14 @@ class CustomerSmsRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class WarningRepositories:
+    """The rating job's warning step (services/rating_job.py): one line and the SMS queue."""
+
+    rating: RatingRepository
+    sms: CustomerSmsRepository
+
+
+@dataclass(frozen=True)
 class BatchView:
     """A voucher batch as RatelDesk shows it (domain/voucher_batches.py)."""
 

@@ -14,14 +14,19 @@ import pytest
 from sqlalchemy import Engine, Select, func, select
 from sqlalchemy.orm import Session
 
-from app.bss_lines.models.lines import Line, LineAudit
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit
 from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.rating import UsageRating
-from app.bss_money.repositories.ports import RatingRepository
-from app.bss_money.repositories.sql import SqlRatingRepository
+from app.bss_money.repositories.ports import RatingRepository, WarningRepositories
+from app.bss_money.repositories.sql import SqlCustomerSmsRepository, SqlRatingRepository
 from app.bss_money.services.line_control import LifecycleLineControl
-from app.bss_money.services.rating_job import RatingRun, run_rating
+from app.bss_money.services.rating_job import (
+    RatingRun,
+    queue_data_warnings,
+    restore_after_purchase,
+    run_rating,
+)
 from tests.app.bss_lines.fakes import FakeRatelLinkClient, RecordedData
 from tests.app.bss_money.rating_data import (
     DAY,
@@ -438,3 +443,158 @@ def test_an_out_of_data_line_with_nothing_left_is_not_touched(job: Job) -> None:
     assert (run.lines_restored, run.failures) == (0, 0)
     assert _state(job, line) == "out_of_data"
     assert job.client.calls == []
+
+
+# ---------------------------------------------------------------------------
+# Data back right after a purchase (restore_after_purchase), not at the next run.
+# ---------------------------------------------------------------------------
+
+
+def _restore_now(job: Job, line: SeededLine) -> bool:
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    return restore_after_purchase(job.scope, control, line.line_id, T0)
+
+
+def test_an_expired_line_with_a_new_bucket_is_restored_at_once(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="expired", on_exhaustion="stop")
+        add_bucket(s, line, 1_000, starts=T0, expires=T0 + 30 * DAY)  # the plan just bought
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is True
+    assert _state(job, line) == "active"
+    assert [c.endpoint for c in job.client.calls] == ["/activate"]
+    assert job.run().lines_restored == 0  # the next run has nothing left to do
+
+
+def test_an_out_of_data_line_with_a_bundle_is_restored_at_once(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="out_of_data", on_exhaustion="stop")
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is True
+    assert _state(job, line) == "active"
+    [call] = job.client.calls
+    assert isinstance(call, RecordedData)
+    assert call.mode == "full"
+
+
+def test_an_active_line_is_left_alone(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is False
+    assert job.client.calls == []
+
+
+def test_a_purchase_that_does_not_bring_data_back_changes_nothing(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="expired")
+        add_bucket(s, line, 1_000, starts=T0 - 31 * DAY, expires=T0 - DAY)  # nothing valid now
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is False
+    assert _state(job, line) == "expired"
+
+
+def test_a_failure_never_reaches_the_purchase_and_the_next_run_restores(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="out_of_data", on_exhaustion="stop")
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+    job.client.fail_on_data = RuntimeError("RatelLink is down")
+
+    assert _restore_now(job, line) is False  # no exception
+    assert _state(job, line) == "out_of_data"
+
+    job.client.fail_on_data = None
+    assert job.run().lines_restored == 1
+    assert _state(job, line) == "active"
+
+
+def test_a_missing_line_is_not_an_error(job: Job) -> None:
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    assert restore_after_purchase(job.scope, control, 999, T0) is False
+
+
+# ---------------------------------------------------------------------------
+# Warning SMS (queue_data_warnings), queued by the job after it judged the lines.
+# ---------------------------------------------------------------------------
+
+
+def _run_with_warnings(job: Job) -> RatingRun:
+    @contextmanager
+    def warning_scope() -> Iterator[WarningRepositories]:
+        with Session(job.engine) as session, session.begin():
+            yield WarningRepositories(
+                rating=SqlRatingRepository(session), sms=SqlCustomerSmsRepository(session)
+            )
+
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    return run_rating(
+        job.scope,
+        control,
+        now=T0,
+        warn=lambda line_id: queue_data_warnings(warning_scope, line_id, T0),
+    )
+
+
+def _sms(job: Job) -> list[tuple[str, str]]:
+    return [
+        (s.kind, s.dedupe_key) for s in job.query(select(CustomerSms).order_by(CustomerSms.sms_id))
+    ]
+
+
+def test_running_out_queues_one_data_finished_sms_and_a_rerun_adds_none(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, on_exhaustion="stop")
+        add_bucket(s, line, 100)
+        add_usage(s, line, 100, 0)
+        return line
+
+    line = job.seed(build)
+    _run_with_warnings(job)
+    _run_with_warnings(job)
+
+    assert _state(job, line) == "out_of_data"
+    [(kind, key)] = _sms(job)
+    assert kind == "data_finished"
+    assert key.startswith(f"data_finished:{line.line_id}:")
+
+
+def test_a_plan_that_just_ended_queues_one_plan_ended_sms(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000, starts=T0 - 30 * DAY, expires=T0 - DAY / 2)
+        return line
+
+    job.seed(build)
+    run = _run_with_warnings(job)
+
+    assert run.lines_expired == 1
+    assert [kind for kind, _ in _sms(job)] == ["plan_ended"]
+
+
+def test_a_line_with_plenty_left_gets_no_sms(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000)
+        add_usage(s, line, 10, 10)
+        return line
+
+    job.seed(build)
+    _run_with_warnings(job)
+    assert _sms(job) == []

@@ -85,8 +85,9 @@ calls kept working because only `ogstun` is touched.
    (at most about a minute of free data, accepted).
 6. **RatelLink stops removing the APN for these states** (rollout step 4, its own change): the state
    machine makes no RatelLink call for `expired` or `out_of_data` on a plan that stops. Renewing or
-   buying a bundle unblocks with no reattach, once the rating job has moved the line back to `active`
-   (its next run, every five minutes) and the gate has read the list (30 seconds).
+   buying a bundle unblocks with no reattach: the line is moved back to `active` right after the
+   purchase (or at the rating job's next run if that fails) and the gate reads the list within 30
+   seconds.
 7. **Lines whose data APN was already removed** (expired or out of data since #266 was deployed
    on 2026-11-30) get it back once, by a one-off job that calls RatelLink `/data full` with the plan's
    speeds (rollout step 5): `python -m app.bss_lines.data_repair_cli`, a dry run by default, `--apply`
@@ -130,8 +131,7 @@ calls kept working because only `ogstun` is touched.
    core-up in `report` mode: nothing is dropped. Compare the logged `would_block` with RatelDesk for a
    day.
 2. Lab test on site with one test line: put it in `enforce`, check browsing stops and calls, texts
-   and 555 still work, buy a bundle and check browsing returns after the next rating run (up to five minutes)
-   plus 30 seconds.
+   and 555 still work, buy a bundle and check browsing returns within about 30 seconds.
 3. `enforce` for everyone.
 4. Change the state machine (no `/data off` for expired and out of data on stop), deploy bss-app.
    Only after step 3: with the gate in `off` or `report`, expired lines would browse free.

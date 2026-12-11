@@ -17,6 +17,10 @@ _MSISDN = re.compile(r"^234[0-9]{10}$")
 class SmsKind(StrEnum):
     WELCOME = "welcome"  # once per line, after activation
     CALL = "call"  # after each charged call: duration, cost, balance
+    DATA_LOW = "data_low"  # a fifth or less of the data left (bss_money/domain/data_warnings.py)
+    DATA_FINISHED = "data_finished"  # the data ran out
+    PLAN_ENDING = "plan_ending"  # the plan ends within a day
+    PLAN_ENDED = "plan_ended"  # the plan ended
 
 
 def national_number(msisdn: str) -> str:

@@ -27,8 +27,10 @@ from app.bss_money.repositories.ports import (
     PaymentRepositories,
     PurchaseRepositories,
     RatingRepository,
+    WarningRepositories,
 )
 from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlPaymentRepository,
@@ -38,7 +40,7 @@ from app.bss_money.repositories.sql import (
 from app.bss_money.services.line_control import LifecycleLineControl
 from app.bss_money.services.payments import settle_pending
 from app.bss_money.services.purchase import renew_plan_if_covered
-from app.bss_money.services.rating_job import run_rating
+from app.bss_money.services.rating_job import queue_data_warnings, run_rating
 from app.config import Settings
 from app.db import make_engine, session_factory
 from common.logging import configure_logging, log_event
@@ -82,6 +84,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 purchases=SqlPurchaseRepository(session), ledger=SqlLedgerRepository(session)
             )
 
+    @contextmanager
+    def warning_scope() -> Iterator[WarningRepositories]:
+        with sessions() as session, session.begin():
+            yield WarningRepositories(
+                rating=SqlRatingRepository(session), sms=SqlCustomerSmsRepository(session)
+            )
+
     now = datetime.now(UTC)
     paystack_key = settings.paystack_secret_key_value
     gateway = (
@@ -106,6 +115,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=now,
             settle=settle if gateway is not None else None,
             renew=renew if settings.rating_auto_renew else None,
+            warn=lambda line_id: queue_data_warnings(warning_scope, line_id, now),
         )
     except SQLAlchemyError as exc:
         # Type only: a driver message can carry the database host and user.
