@@ -21,7 +21,7 @@ from app.bss_money.models.rating import UsageRating
 from app.bss_money.repositories.ports import RatingRepository
 from app.bss_money.repositories.sql import SqlRatingRepository
 from app.bss_money.services.line_control import LifecycleLineControl
-from app.bss_money.services.rating_job import RatingRun, run_rating
+from app.bss_money.services.rating_job import RatingRun, restore_after_purchase, run_rating
 from tests.app.bss_lines.fakes import FakeRatelLinkClient, RecordedData
 from tests.app.bss_money.rating_data import (
     DAY,
@@ -438,3 +438,88 @@ def test_an_out_of_data_line_with_nothing_left_is_not_touched(job: Job) -> None:
     assert (run.lines_restored, run.failures) == (0, 0)
     assert _state(job, line) == "out_of_data"
     assert job.client.calls == []
+
+
+# ---------------------------------------------------------------------------
+# Data back right after a purchase (restore_after_purchase), not at the next run.
+# ---------------------------------------------------------------------------
+
+
+def _restore_now(job: Job, line: SeededLine) -> bool:
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    return restore_after_purchase(job.scope, control, line.line_id, T0)
+
+
+def test_an_expired_line_with_a_new_bucket_is_restored_at_once(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="expired", on_exhaustion="stop")
+        add_bucket(s, line, 1_000, starts=T0, expires=T0 + 30 * DAY)  # the plan just bought
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is True
+    assert _state(job, line) == "active"
+    assert [c.endpoint for c in job.client.calls] == ["/activate"]
+    assert job.run().lines_restored == 0  # the next run has nothing left to do
+
+
+def test_an_out_of_data_line_with_a_bundle_is_restored_at_once(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="out_of_data", on_exhaustion="stop")
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is True
+    assert _state(job, line) == "active"
+    [call] = job.client.calls
+    assert isinstance(call, RecordedData)
+    assert call.mode == "full"
+
+
+def test_an_active_line_is_left_alone(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s)
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is False
+    assert job.client.calls == []
+
+
+def test_a_purchase_that_does_not_bring_data_back_changes_nothing(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="expired")
+        add_bucket(s, line, 1_000, starts=T0 - 31 * DAY, expires=T0 - DAY)  # nothing valid now
+        return line
+
+    line = job.seed(build)
+
+    assert _restore_now(job, line) is False
+    assert _state(job, line) == "expired"
+
+
+def test_a_failure_never_reaches_the_purchase_and_the_next_run_restores(job: Job) -> None:
+    def build(s: Session) -> SeededLine:
+        line = seed_line(s, state="out_of_data", on_exhaustion="stop")
+        add_bucket(s, line, 1_000)
+        return line
+
+    line = job.seed(build)
+    job.client.fail_on_data = RuntimeError("RatelLink is down")
+
+    assert _restore_now(job, line) is False  # no exception
+    assert _state(job, line) == "out_of_data"
+
+    job.client.fail_on_data = None
+    assert job.run().lines_restored == 1
+    assert _state(job, line) == "active"
+
+
+def test_a_missing_line_is_not_an_error(job: Job) -> None:
+    control = LifecycleLineControl(job._lines_scope, job.client)
+    assert restore_after_purchase(job.scope, control, 999, T0) is False

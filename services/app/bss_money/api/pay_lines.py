@@ -196,6 +196,9 @@ def buy_bundle(request: Request, msisdn: Msisdn, body: BuyBundleIn, key: Require
             "insufficient_funds",
             f"The wallet is {exc.shortfall_kobo} kobo short of the price.",
         ) from None
+    # Data back now, not at the next rating run. It never fails the purchase (rating_job.py).
+    if not result.replayed:
+        request.app.state.restore_line_now(line_id, now_utc(request))
     return BoughtOut(
         name=offer.name,
         price_kobo=result.price_kobo,

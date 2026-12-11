@@ -18,6 +18,9 @@ Run every five minutes by a timer on bss-app (`python -m app.bss_money.rating_cl
    depend on step 1 having had records, so a change that failed last time (RatelLink was down) is
    tried again now. A line already moved is judged NONE, so it is moved once.
 
+A purchase does not wait for the next run: `restore_after_purchase` makes the same judgement for the
+one line right after the purchase is stored and, if the allowance is back, restores it at once.
+
 Calls are not rated for the demo. Nothing here logs an IMSI or a byte count per line.
 """
 
@@ -210,3 +213,33 @@ def _judge_line(
     elif action is ServiceAction.RESTORE:
         control.restore(line_id, f"rating-restore-{line_id}-{stamp}")
         run.lines_restored += 1
+
+
+def restore_after_purchase(scope: Scope, control: LineControl, line_id: int, now: datetime) -> bool:
+    """Bring a line back right after a purchase, instead of at the next run (up to five minutes).
+
+    Only a restore: a line the purchase did not bring back is left to the rating job. It never
+    raises, because the purchase is already stored and must not fail for this: on any error it
+    logs and returns False, and the next run makes the same change. If a rating run restored the
+    line first, the state machine refuses a second restore, which lands here as a False.
+    """
+    try:
+        with scope() as repository:
+            line = repository.lock_line(line_id)
+            if line is None:
+                return False
+            action = action_for(line.state, repository.buckets(line_id), now)
+        if action is not ServiceAction.RESTORE:
+            return False
+        control.restore(line_id, f"rating-restore-{line_id}-{int(now.timestamp())}")
+    except Exception as exc:
+        log_event(
+            log,
+            logging.WARNING,
+            "rating.restore_after_purchase_failed",
+            line_id=line_id,
+            exc_type=type(exc).__name__,
+        )
+        return False
+    log_event(log, logging.INFO, "rating.restored_after_purchase", line_id=line_id)
+    return True

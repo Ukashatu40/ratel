@@ -228,3 +228,18 @@ def test_a_caller_who_is_not_signed_in_is_refused_before_the_body_is_read(
     anonymous = TestClient(make_app(factory))
     response = anonymous.post("/v1/lines/1/purchases", json={"nonsense": True})
     assert response.status_code == 401
+
+
+def test_a_purchase_asks_for_the_line_to_come_back_at_once_and_a_replay_does_not(
+    care: TestClient,
+) -> None:
+    asked: list[int] = []
+    care.app.state.restore_line_now = lambda line_id, now: asked.append(line_id) or True  # type: ignore[attr-defined]
+    assert buy(care).status_code == 200
+    assert buy(care).json()["replayed"] is True
+    assert asked == [1]
+
+
+def test_a_purchase_without_ratel_link_configured_still_succeeds(care: TestClient) -> None:
+    # The real restore_line_now is a no-op without a RatelLink key; the rating job restores later.
+    assert buy(care, "k-no-link").status_code == 200

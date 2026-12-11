@@ -209,3 +209,12 @@ def test_marking_an_sms_that_does_not_exist_is_404(client: TestClient) -> None:
 def test_the_sms_queue_needs_the_key(client: TestClient) -> None:
     assert client.get("/v1/pay/customer-sms").status_code == 401
     assert client.post("/v1/pay/customer-sms/1/sent").status_code == 401
+
+
+def test_a_bundle_bought_by_sms_asks_for_the_line_to_come_back_at_once(client: TestClient) -> None:
+    asked: list[int] = []
+    client.app.state.restore_line_now = lambda line_id, now: asked.append(line_id) or True  # type: ignore[attr-defined]
+    first = _buy(client, 1, "restore-1")
+    assert first.status_code == 200  # type: ignore[attr-defined]
+    _buy(client, 1, "restore-1")  # the same key again: a replay, nothing asked
+    assert len(asked) == 1
