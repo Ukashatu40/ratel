@@ -51,18 +51,20 @@ def test_awaiting_activation_to_active_calls_activate() -> None:
     assert t.calls == (activate(),)
 
 
-@pytest.mark.parametrize(
-    ("on_exhaustion", "expected_mode"),
-    [
-        (OnExhaustion.SLOW, DataMode.SLOW),
-        (OnExhaustion.STOP, DataMode.OFF),
-    ],
-)
-def test_active_to_out_of_data_uses_on_exhaustion(
-    on_exhaustion: OnExhaustion, expected_mode: DataMode
-) -> None:
-    t = validate_transition(LineState.ACTIVE, LineState.OUT_OF_DATA, on_exhaustion=on_exhaustion)
-    assert t.calls == (data(expected_mode),)
+def test_active_to_out_of_data_on_a_slowing_plan_slows_the_data() -> None:
+    t = validate_transition(
+        LineState.ACTIVE, LineState.OUT_OF_DATA, on_exhaustion=OnExhaustion.SLOW
+    )
+    assert t.calls == (data(DataMode.SLOW),)
+
+
+def test_active_to_out_of_data_on_a_stopping_plan_leaves_the_subscriber_alone() -> None:
+    # ADR 0016: the data gate on core-up blocks it. Removing the data APN made Open5GS refuse the
+    # phone's next attach outright (no calls, "Emergency calls only"; SIM 455, 2026-12-11).
+    t = validate_transition(
+        LineState.ACTIVE, LineState.OUT_OF_DATA, on_exhaustion=OnExhaustion.STOP
+    )
+    assert t.calls == ()
 
 
 def test_out_of_data_to_active_uses_full_mode() -> None:
@@ -70,15 +72,16 @@ def test_out_of_data_to_active_uses_full_mode() -> None:
     assert t.calls == (data(DataMode.FULL),)
 
 
-def test_active_to_expired_turns_the_internet_off_and_keeps_the_line() -> None:
+def test_active_to_expired_leaves_the_subscriber_alone() -> None:
     # Decided 2026-11-30: an expired line stays on the network (calls in, 555, USSD), no internet.
+    # The internet is stopped by the data gate on core-up, not in the HSS (ADR 0016).
     t = validate_transition(LineState.ACTIVE, LineState.EXPIRED)
-    assert t.calls == (data(DataMode.OFF),)
+    assert t.calls == ()
 
 
-def test_out_of_data_to_expired_turns_the_internet_off_and_keeps_the_line() -> None:
+def test_out_of_data_to_expired_leaves_the_subscriber_alone() -> None:
     t = validate_transition(LineState.OUT_OF_DATA, LineState.EXPIRED)
-    assert t.calls == (data(DataMode.OFF),)
+    assert t.calls == ()
 
 
 def test_expired_to_active_calls_activate() -> None:
@@ -106,14 +109,14 @@ def test_suspended_to_active_restores_with_activate() -> None:
 
 
 @pytest.mark.parametrize(
-    ("on_exhaustion", "expected_mode"),
+    ("on_exhaustion", "expected"),
     [
-        (OnExhaustion.SLOW, DataMode.SLOW),
-        (OnExhaustion.STOP, DataMode.OFF),
+        (OnExhaustion.SLOW, (activate(), data(DataMode.SLOW))),
+        (OnExhaustion.STOP, (activate(),)),
     ],
 )
-def test_suspended_to_out_of_data_restores_with_activate_then_data(
-    on_exhaustion: OnExhaustion, expected_mode: DataMode
+def test_suspended_to_out_of_data_restores_with_activate_then_slows_if_the_plan_slows(
+    on_exhaustion: OnExhaustion, expected: tuple[RatelLinkCall, ...]
 ) -> None:
     t = validate_transition(
         LineState.SUSPENDED,
@@ -121,7 +124,7 @@ def test_suspended_to_out_of_data_restores_with_activate_then_data(
         state_before_suspension=LineState.OUT_OF_DATA,
         on_exhaustion=on_exhaustion,
     )
-    assert t.calls == (activate(), data(expected_mode))
+    assert t.calls == expected
 
 
 @pytest.mark.parametrize(
@@ -193,7 +196,7 @@ def test_every_pair_is_either_allowed_or_refused(
         assert isinstance(transition, Transition)
         assert transition.from_state is from_state
         assert transition.to_state is to_state
-        assert len(transition.calls) >= 1
+        assert len(transition.calls) <= 2  # none when the data gate does the work (ADR 0016)
         return
 
     if from_state is LineState.SUSPENDED and to_state is not LineState.TERMINATED:
@@ -313,7 +316,7 @@ def test_every_allowed_pair_returns_a_tuple_of_calls(
     kwargs = _call_kwargs(from_state, to_state)
     transition = validate_transition(from_state, to_state, **kwargs)
     assert isinstance(transition.calls, tuple)
-    assert len(transition.calls) in (1, 2)
+    assert len(transition.calls) in (0, 1, 2)
     for call in transition.calls:
         assert isinstance(call, RatelLinkCall)
         assert call.endpoint in ("/activate", "/data", "/deactivate")
@@ -325,9 +328,22 @@ def test_data_call_always_carries_a_mode() -> None:
         transition = validate_transition(*pair, **kwargs)
         for call in transition.calls:
             if call.endpoint == "/data":
-                assert call.mode in (DataMode.FULL, DataMode.SLOW, DataMode.OFF)
+                assert call.mode in (DataMode.FULL, DataMode.SLOW)
             else:
                 assert call.mode is None
+
+
+@pytest.mark.parametrize(
+    ("from_state", "to_state"),
+    sorted(ALLOWED_PAIRS, key=lambda p: (p[0].value, p[1].value)),
+)
+def test_no_move_removes_the_data_apn(from_state: LineState, to_state: LineState) -> None:
+    for on_exhaustion in OnExhaustion:
+        kwargs = _call_kwargs(from_state, to_state)
+        if "on_exhaustion" in kwargs:
+            kwargs["on_exhaustion"] = on_exhaustion
+        transition = validate_transition(from_state, to_state, **kwargs)
+        assert data(DataMode.OFF) not in transition.calls
 
 
 def test_ratel_link_call_refuses_data_without_a_mode() -> None:
@@ -340,9 +356,9 @@ def test_ratel_link_call_refuses_a_mode_on_activate() -> None:
         RatelLinkCall("/activate", DataMode.FULL)
 
 
-def test_transition_refuses_no_calls() -> None:
-    with pytest.raises(ValueError):
-        Transition(LineState.ACTIVE, LineState.ACTIVE, ())
+def test_a_transition_may_make_no_call() -> None:
+    # Data stopped by the gate on core-up changes nothing in the HSS (ADR 0016).
+    assert Transition(LineState.ACTIVE, LineState.EXPIRED, ()).calls == ()
 
 
 # ---------------------------------------------------------------------------

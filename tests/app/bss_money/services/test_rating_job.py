@@ -205,19 +205,21 @@ def test_a_line_whose_allowance_runs_out_is_slowed_once_and_voice_is_untouched(j
     ]
 
 
-def test_a_line_on_a_plan_that_stops_has_its_data_cut(job: Job) -> None:
+def test_a_line_on_a_plan_that_stops_runs_out_without_touching_the_subscriber(job: Job) -> None:
+    """ADR 0016: the data gate blocks it on core-up; the data APN stays, so attach still works."""
+
     def build(s: Session) -> SeededLine:
         line = seed_line(s, on_exhaustion="stop")
         add_bucket(s, line, 100)
         add_usage(s, line, 100, 0)
         return line
 
-    job.seed(build)
-    job.run()
+    line = job.seed(build)
+    run = job.run()
 
-    [call] = job.client.calls
-    assert isinstance(call, RecordedData)
-    assert call.mode == "off"
+    assert run.lines_out_of_data == 1
+    assert _state(job, line) == "out_of_data"
+    assert job.client.calls == []
 
 
 def test_exactly_zero_left_is_out_of_data_and_one_byte_left_is_not(job: Job) -> None:
@@ -263,8 +265,9 @@ def test_a_change_that_failed_is_tried_again_on_the_next_run_even_without_new_us
     assert len(job.client.calls) == 1
 
 
-def test_a_line_whose_validity_ended_expires_and_loses_its_internet_only(job: Job) -> None:
-    """Decided 2026-11-30: the internet goes off and the line stays on the network to receive."""
+def test_a_line_whose_validity_ended_expires_without_touching_the_subscriber(job: Job) -> None:
+    """Decided 2026-11-30: the internet goes off and the line stays on the network to receive.
+    The internet is stopped by the data gate on core-up, not in the HSS (ADR 0016)."""
 
     def build(s: Session) -> SeededLine:
         line = seed_line(s)
@@ -276,7 +279,7 @@ def test_a_line_whose_validity_ended_expires_and_loses_its_internet_only(job: Jo
 
     assert run.lines_expired == 1
     assert _state(job, line) == "expired"
-    assert [(c.endpoint, getattr(c, "mode", None)) for c in job.client.calls] == [("/data", "off")]
+    assert job.client.calls == []
     assert job.run().lines_expired == 0
 
 

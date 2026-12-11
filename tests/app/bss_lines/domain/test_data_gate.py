@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from app.bss_lines.domain.data_gate import GATED_STATES, block_version, data_stopped
+from app.bss_lines.domain.data_gate import (
+    GATED_STATES,
+    block_version,
+    data_stopped,
+    repair_mode,
+)
+from app.bss_lines.domain.state_machine import DataMode, LineState, OnExhaustion
 
 
 @pytest.mark.parametrize(
@@ -33,3 +39,34 @@ def test_the_version_follows_the_list_not_its_order() -> None:
     assert block_version([a, b]) == block_version([b, a, a])
     assert block_version([a]) != block_version([a, b])
     assert len(block_version([])) == 16
+
+
+# ---------------------------------------------------------------------------
+# The one-off repair (ADR 0016, rollout step 5): which /data mode puts the data APN back.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("state", "on_exhaustion", "expected"),
+    [
+        ("active", "slow", DataMode.FULL),
+        ("active", "stop", DataMode.FULL),
+        ("out_of_data", "slow", DataMode.SLOW),
+        ("out_of_data", "stop", DataMode.FULL),  # the gate blocks it; the APN must be there
+        ("expired", "slow", DataMode.FULL),
+        ("expired", "stop", DataMode.FULL),
+        ("awaiting_activation", "stop", None),
+        ("suspended", "stop", None),
+        ("terminated", "slow", None),
+    ],
+)
+def test_repair_gives_every_line_in_service_its_data_apn_back(
+    state: str, on_exhaustion: str, expected: DataMode | None
+) -> None:
+    assert repair_mode(state, on_exhaustion) is expected
+
+
+def test_repair_never_turns_data_off() -> None:
+    for state in LineState:
+        for on_exhaustion in OnExhaustion:
+            assert repair_mode(state.value, on_exhaustion.value) is not DataMode.OFF

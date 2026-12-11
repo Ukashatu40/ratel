@@ -1,6 +1,7 @@
 # ADR 0016: data is stopped on core-up, not by removing the data APN
 
-- **Status:** Accepted (project lead, 2026-12-01). Built in report mode first; see Rollout.
+- **Status:** Accepted (project lead, 2026-12-01). Built in report mode first; see Rollout. Rollout steps 4 and 5
+  built on 2026-12-11 (project lead), after SIM 455 showed "Emergency calls only" from a removed data APN.
 - **Date:** 2026-12-01
 - **Deciders:** the project lead (owner)
 - **Related:** [PRODUCT_RULES.md](../PRODUCT_RULES.md) (line lifecycle, decided 2026-11-30 and 2026-12-01), [the RatelMeter agent](../../services/meter_agent/README.md), [ADR 0013](0013-prepaid-calls-and-sms-authorised-by-bss-app.md) (prepaid calls and texts), [deploy/core-up](../../deploy/core-up/README.md)
@@ -84,11 +85,13 @@ calls kept working because only `ogstun` is touched.
    (at most about a minute of free data, accepted).
 6. **RatelLink stops removing the APN for these states** (rollout step 4, its own change): the state
    machine makes no RatelLink call for `expired` or `out_of_data` on a plan that stops. Renewing or
-   buying a bundle unblocks within 30 seconds, with no reattach.
+   buying a bundle unblocks with no reattach, once the rating job has moved the line back to `active`
+   (its next run, every five minutes) and the gate has read the list (30 seconds).
 7. **Lines whose data APN was already removed** (expired or out of data since #266 was deployed
    on 2026-11-30) get it back once, by a one-off job that calls RatelLink `/data full` with the plan's
-   speeds (rollout step 5). Lines deleted from the HSS by the old `/deactivate` rule (for example 455,
-   019) come back when a plan is bought.
+   speeds (rollout step 5): `python -m app.bss_lines.data_repair_cli`, a dry run by default, `--apply`
+   to send (deploy/bss-app/README.md). Lines deleted from the HSS by the old `/deactivate` rule (for
+   example 019) come back when a plan is bought.
 
 ## Alternatives considered
 
@@ -127,10 +130,12 @@ calls kept working because only `ogstun` is touched.
    core-up in `report` mode: nothing is dropped. Compare the logged `would_block` with RatelDesk for a
    day.
 2. Lab test on site with one test line: put it in `enforce`, check browsing stops and calls, texts
-   and 555 still work, buy a bundle and check browsing returns within 30 seconds.
+   and 555 still work, buy a bundle and check browsing returns after the next rating run (up to five minutes)
+   plus 30 seconds.
 3. `enforce` for everyone.
 4. Change the state machine (no `/data off` for expired and out of data on stop), deploy bss-app.
-5. Run the one-off repair job for lines without the data APN.
+   Only after step 3: with the gate in `off` or `report`, expired lines would browse free.
+5. Run the one-off repair job for lines without the data APN (`data_repair_cli`, dry run first).
 
 ## Sources
 
