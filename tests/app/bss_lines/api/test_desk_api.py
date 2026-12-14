@@ -95,7 +95,7 @@ def test_the_answer_has_exactly_the_contract_fields(care: TestClient) -> None:
     body = care.post("/v1/customers", json=customer_body()).json()
     assert set(body) == {
         "customer_id", "name", "phone", "email", "id_type", "id_number", "address",
-        "kyc_status", "blocked",
+        "kyc_status", "blocked", "date_of_birth", "state_of_origin", "lga",
     }  # fmt: skip
 
 

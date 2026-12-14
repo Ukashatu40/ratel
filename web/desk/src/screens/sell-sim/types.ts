@@ -14,6 +14,9 @@ export interface Customer {
   address: string;
   kycStatus: KycStatus;
   blocked: boolean; // separate from KYC status
+  dateOfBirth?: string; // YYYY-MM-DD, for the NIN check. Missing when not recorded, and in a list row
+  stateOfOrigin?: string; // for the NCC monthly KYC report; BIA does not return it
+  lga?: string;
 }
 export type NewCustomer = Omit<Customer, "id" | "kycStatus" | "blocked">;
 

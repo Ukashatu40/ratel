@@ -46,6 +46,25 @@ async function request<T>(method: string, path: string, body?: unknown, idempote
 }
 
 export const apiGet = <T,>(path: string) => request<T>("GET", path);
+
+// A file the API sends (a report). Errors are read as for any other call.
+export async function apiGetFile(path: string): Promise<Blob> {
+  const res = await fetch(BASE + path, { method: "GET", credentials: "include" });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    let code = "unknown";
+    let message = res.statusText;
+    try {
+      const data = await res.json();
+      code = data?.error?.code ?? code;
+      message = data?.error?.message ?? message;
+    } catch {
+      /* response had no JSON body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return res.blob();
+}
 export const apiPost = <T,>(path: string, body: unknown, idempotencyKey?: string) => request<T>("POST", path, body, idempotencyKey);
 
 // One key per user action. Reusing it on a retry makes the backend treat the retry as the same request.

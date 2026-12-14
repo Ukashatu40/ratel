@@ -143,10 +143,14 @@ says only that usage intervals align to UTC.
 | `address` | Format open (decision 3). **Demo value:** free text |
 | `kyc_status` | `pending`, `verified` or `rejected` |
 | `blocked` | A separate flag, not a `kyc_status` value |
+| `date_of_birth` | Optional. Needed for the NIN check below |
+| `state_of_origin`, `lga` | Optional. Typed at registration for the NCC monthly KYC report (BIA does not return them) |
 
 - No line activates until `kyc_status` is `verified`.
 - The verification rules (which documents, who verifies, what a rejection means) are compliance's. The Build Plan says to confirm the current NCC SIM registration requirements with them before the pilot. Open (decision 2).
 - RatelPay shows none of these fields (TOP-2). RatelDesk is served only on the office network and the VPN.
+- **Decided by the project lead (2026-12-14): the NIN check.** Staff who register customers can check the NIN with BIA, Ratelplus's NIN verification provider; RatelDesk does it right after a registration. When the name and date of birth typed at registration match the NIMC record, a `pending` customer becomes `verified`, with `bia` as the actor in the history. The name matches when NIMC's first name and surname are both among the typed names, in any order, ignoring case and accents. Anything else (a mismatch, no record, BIA unavailable) changes nothing and an admin decides as before. A `rejected` customer is not verified by a match. Each lookup is charged to the BIA wallet, so there is no lookup without an 11 digit NIN or a date of birth, and none for the same customer within ten minutes. On a match, NIMC's record (names, date of birth, gender, phone, address, photo) is kept in `customer_nimc_record` for the NCC monthly KYC report; a later match replaces it. A record that does not match is not kept, since a mistyped NIN returns a stranger's record.
+- **Decided by the project lead (2026-12-14): the NCC monthly KYC report.** An Excel file in NCC's 17 column template, downloaded by an admin for one month. One row per NIN of a customer whose KYC is verified, whose NIN matched NIMC in that month (WAT), and who holds a number that is not terminated; several numbers share one cell, written as 0XXXXXXXXXX. Contact phone is the one typed at registration; the address is NIMC's. Registration status is Completed once any of the customer's lines was activated (COMPLETED AT is that first activation), otherwise Pending. Registration mode is Agent, as every registration is made in RatelDesk. Every cell is text, so leading zeros stay. Each download is logged with who and which month.
 - **Decided (engineering rule, [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md)):** the NIN and every field above are personal data. They never appear in logs, tests or the repository. The Build Plan text does not state this.
 
 ## Staff access (RatelDesk)

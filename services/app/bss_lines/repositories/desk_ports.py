@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
+
+from app.bss_lines.domain.nin_match import NimcIdentity
 
 
 class DuplicateStaff(Exception):
@@ -92,6 +94,9 @@ class CustomerRecord:
     address: str
     kyc_status: str
     blocked: bool
+    date_of_birth: date | None = None
+    state_of_origin: str | None = None
+    lga: str | None = None
 
 
 class CustomerRepository(Protocol):
@@ -105,6 +110,9 @@ class CustomerRepository(Protocol):
         id_number: str,
         address: str,
         kyc_status: str,
+        date_of_birth: date | None = None,
+        state_of_origin: str | None = None,
+        lga: str | None = None,
     ) -> CustomerRecord: ...
 
     def get_customer(self, customer_id: int) -> CustomerRecord | None: ...
@@ -117,6 +125,16 @@ class CustomerRepository(Protocol):
 
     def add_audit(self, customer_id: int, *, action: str, actor: str, reason: str) -> None:
         """Append to the customer's history. Never edited afterwards."""
+        ...
+
+    def last_audit_at(self, customer_id: int, action: str) -> datetime | None:
+        """When the customer's history last had this action (UTC), or None."""
+        ...
+
+    def save_nimc_record(
+        self, customer_id: int, record: NimcIdentity, *, date_of_birth: date, matched_at: datetime
+    ) -> None:
+        """Keep NIMC's matched record for the customer, replacing an earlier one."""
         ...
 
 

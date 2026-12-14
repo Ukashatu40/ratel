@@ -1,6 +1,6 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
 import { Pagination } from "../../components/Pagination";
@@ -9,7 +9,8 @@ import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Tabs } from "../../components/Tabs";
 import { Badge, KycBadge } from "../../components/ui";
 import { formatCount } from "../../lib/format";
-import { getCustomers } from "./api";
+import { useCan } from "../../lib/permissions";
+import { getCustomers, nccKycReport } from "./api";
 import { CustomerDrawer } from "./CustomerDrawer";
 import type { KycTab } from "./types";
 import "./CustomersScreen.css";
@@ -21,7 +22,41 @@ const TABS: { key: KycTab; label: string }[] = [
 ];
 const isTab = (v: string | null): v is KycTab => TABS.some((t) => t.key === v);
 
+// Last month in WAT, as YYYY-MM: the month NCC's report is usually due for.
+const lastMonth = () => {
+  const wat = new Date(Date.now() + 3600_000);
+  const d = new Date(Date.UTC(wat.getUTCFullYear(), wat.getUTCMonth() - 1, 1));
+  return d.toISOString().slice(0, 7);
+};
+
+// The NCC monthly KYC report (bss_ncc_kyc_report). Admins only: it holds NINs and NIMC records.
+function NccKycReport() {
+  const [month, setMonth] = useState(lastMonth);
+  const download = useMutation({
+    mutationFn: () => nccKycReport(month),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ratelplus-ncc-kyc-${month}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
+  return (
+    <div className="cust-report">
+      <label htmlFor="ncc-month" className="muted">NCC KYC report</label>
+      <input id="ncc-month" className="input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+      <button type="button" className="btn btn--outline" disabled={!/^\d{4}-\d{2}$/.test(month) || download.isPending} onClick={() => download.mutate()}>
+        {download.isPending ? "Preparing..." : "Download"}
+      </button>
+      {download.isError && <span className="field__error" role="alert">Not downloaded: {download.error.message}</span>}
+    </div>
+  );
+}
+
 export default function CustomersScreen() {
+  const canReport = useCan()("verify_kyc");
   // Search, KYC tab, page and the open customer all live in the URL: links can be shared and Back works.
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
@@ -57,7 +92,7 @@ export default function CustomersScreen() {
 
   return (
     <div className={`page${selected ? " cust--open" : ""}`}>
-      <PageHeader title="Customers" context="Subscribers and their identity checks." />
+      <PageHeader title="Customers" context="Subscribers and their identity checks.">{canReport && <NccKycReport />}</PageHeader>
 
       <Tabs label="Customers by identity check" items={TABS.map((t) => ({ ...t, count: data?.counts[t.key] }))} value={tab} onChange={(key) => go({ tab: key })} />
       <SearchBox label="Search customers" placeholder="Name, phone number or email" value={q} onSearch={search}

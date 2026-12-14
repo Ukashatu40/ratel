@@ -17,6 +17,7 @@ from that customer in any field, it is refused (`IdempotencyMismatch`): a key na
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 from app.bss_lines.domain.staff import Permission, Role, may
 from app.bss_lines.repositories.desk_ports import (
@@ -50,6 +51,9 @@ class NewCustomer:
     id_number: str
     address: str
     kyc_status: str
+    date_of_birth: date | None = None
+    state_of_origin: str | None = None
+    lga: str | None = None
 
 
 def create_customer(

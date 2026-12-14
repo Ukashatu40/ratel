@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.bss_lines.domain.nin_match import NimcIdentity
 from app.bss_lines.models.lines import (
     Customer,
     CustomerAudit,
+    CustomerNimcRecord,
     Line,
     LineAudit,
     Number,
@@ -177,6 +179,9 @@ def _customer(row: Customer) -> CustomerRecord:
         address=row.address,
         kyc_status=row.kyc_status,
         blocked=row.blocked,
+        date_of_birth=row.date_of_birth,
+        state_of_origin=row.state_of_origin,
+        lga=row.lga,
     )
 
 
@@ -194,8 +199,14 @@ class SqlCustomerRepository:
         id_number: str,
         address: str,
         kyc_status: str,
+        date_of_birth: date | None = None,
+        state_of_origin: str | None = None,
+        lga: str | None = None,
     ) -> CustomerRecord:
         row = Customer(
+            date_of_birth=date_of_birth,
+            state_of_origin=state_of_origin,
+            lga=lga,
             name=name,
             phone=phone,
             email=email,
@@ -228,6 +239,39 @@ class SqlCustomerRepository:
         self._session.add(
             CustomerAudit(customer_id=customer_id, action=action, actor=actor, reason=reason)
         )
+        self._session.flush()
+
+    def last_audit_at(self, customer_id: int, action: str) -> datetime | None:
+        at = self._session.scalar(
+            select(func.max(CustomerAudit.created_at)).where(
+                CustomerAudit.customer_id == customer_id, CustomerAudit.action == action
+            )
+        )
+        if at is None:
+            return None
+        return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+    def save_nimc_record(
+        self, customer_id: int, record: NimcIdentity, *, date_of_birth: date, matched_at: datetime
+    ) -> None:
+        fields = {
+            "first_name": record.first_name,
+            "middle_name": record.middle_name,
+            "last_name": record.last_name,
+            "date_of_birth": date_of_birth,
+            "gender": record.gender,
+            "phone": record.phone,
+            "address": record.address,
+            "photo": record.photo,
+            "source": "bia",
+            "matched_at": matched_at,
+        }
+        row = self._session.get(CustomerNimcRecord, customer_id)
+        if row is None:
+            self._session.add(CustomerNimcRecord(customer_id=customer_id, **fields))
+        else:
+            for key, value in fields.items():
+                setattr(row, key, value)
         self._session.flush()
 
 

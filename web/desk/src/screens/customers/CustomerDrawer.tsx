@@ -7,11 +7,11 @@ import { ErrorNote } from "../../components/TableStates";
 import { Tabs } from "../../components/Tabs";
 import { useToast } from "../../components/toastContext";
 import { KycBadge } from "../../components/ui";
-import { keyFor, type KeySlot } from "../../lib/api";
+import { keyFor, newIdempotencyKey, type KeySlot } from "../../lib/api";
 import { formatWAT, maskNin } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
-import { getCustomer, getCustomerHistory, setKyc } from "./api";
-import { kycMovesFrom } from "./types";
+import { checkNin, getCustomer, getCustomerHistory, setKyc } from "./api";
+import { kycMovesFrom, NIN_OUTCOME_TEXT, ninNextStep } from "./types";
 
 type Decision = "verified" | "rejected";
 const TABS = [{ key: "details", label: "Details" }, { key: "history", label: "History" }] as const;
@@ -60,11 +60,39 @@ function KycDecisionDialog({ id, name, decision, onClose }: { id: string; name: 
   );
 }
 
+// The NIN check with BIA (bss_check_nin). Each check is charged to the BIA wallet, so the button says so;
+// a match verifies a pending customer. Anyone who may register customers may ask.
+function NinCheck({ id, kycStatus }: { id: string; kycStatus: string }) {
+  const queryClient = useQueryClient();
+  const check = useMutation({
+    mutationFn: () => checkNin(id, newIdempotencyKey()),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["customers"] });
+      void queryClient.invalidateQueries({ queryKey: ["customer", id] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+  const r = check.data;
+  return (
+    <div className="cust-nin">
+      {kycStatus !== "verified" && (
+        <button type="button" className="btn btn--outline" disabled={check.isPending} onClick={() => check.mutate()}>
+          {check.isPending ? "Checking with BIA..." : "Check NIN with BIA"}
+        </button>
+      )}
+      {r && <div className={`alert ${r.outcome === "matched" ? "alert--ok" : "alert--warn"}`} role="status">{NIN_OUTCOME_TEXT[r.outcome]} {ninNextStep(r)}</div>}
+      {check.isError && <div className="alert alert--danger" role="alert">The NIN was not checked: {check.error.message}</div>}
+    </div>
+  );
+}
+
 // One customer beside the list: their details, their identity check, and what was done to the record and by whom.
 export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("details");
   const [deciding, setDeciding] = useState<Decision | null>(null);
-  const isAdmin = useCan()("verify_kyc"); // only an admin may decide KYC (ADR 0014)
+  const can = useCan();
+  const isAdmin = can("verify_kyc"); // only an admin may decide KYC (ADR 0014)
+  const canRegister = can("create_customer"); // the NIN check is open to whoever may register customers
 
   const customer = useQuery({ queryKey: ["customer", id], queryFn: () => getCustomer(id) });
   const history = useQuery({ queryKey: ["customer", id, "history"], queryFn: () => getCustomerHistory(id) });
@@ -86,6 +114,7 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
               <dl className="facts">
                 <dt>Identity check</dt><dd><KycBadge status={c.kycStatus} /></dd>
                 <dt>{c.idType}</dt><dd className="num">{maskNin(c.idNumber)}</dd>
+                <dt>Date of birth</dt><dd className="num">{c.dateOfBirth || <span className="muted">Not recorded (needed for the NIN check)</span>}</dd>
                 <dt>Phone</dt><dd className="num">{c.phone}</dd>
                 <dt>Email</dt><dd>{c.email || <span className="muted">None given</span>}</dd>
                 <dt>Address</dt><dd>{c.address}</dd>
@@ -93,6 +122,8 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
                 <dt>Lines</dt><dd><Link className="cust-link" to={`/lines?q=${encodeURIComponent(c.name)}`}>Find this customer's lines</Link></dd>
                 <dt>Blocked (separate from the identity check)</dt><dd>{c.blocked ? "Yes" : "No"}</dd>
               </dl>
+
+              {canRegister && <NinCheck id={id} kycStatus={c.kycStatus} />}
 
               {moves.length === 0 ? (
                 <div className="alert alert--warn">A KYC decision has already been recorded and cannot be taken back here. See the History tab for who made it and why.</div>
