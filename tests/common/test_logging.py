@@ -124,3 +124,30 @@ def test_configure_logging_can_send_logs_to_another_stream() -> None:
     finally:
         root.handlers[:], root.level = saved, level
     assert json.loads(stream.getvalue())["event"] == "stream.test"
+
+
+def test_http_client_request_lines_with_identifiers_are_not_logged() -> None:
+    # httpx logs every request's full URL at INFO; RatelLink's URLs carry an IMSI (seen in the
+    # data repair command's output, 2026-12-11). Failures from the library still log.
+    import io
+
+    import httpx
+
+    from common.logging import configure_logging
+
+    root = logging.getLogger()
+    saved, level = root.handlers[:], root.level
+    library = {name: logging.getLogger(name).level for name in ("httpx", "httpcore")}
+    stream = io.StringIO()
+    try:
+        configure_logging("INFO", stream=stream)
+        client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200)))
+        client.post("https://core.invalid/v1/lines/621000000000999/data", json={"mode": "full"})
+        logging.getLogger("httpx").warning("library.warning")
+    finally:
+        root.handlers[:], root.level = saved, level
+        for name, old in library.items():
+            logging.getLogger(name).setLevel(old)
+    text = stream.getvalue()
+    assert "621000000000999" not in text
+    assert "library.warning" in text
