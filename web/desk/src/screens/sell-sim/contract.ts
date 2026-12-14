@@ -7,7 +7,7 @@ import type { LineState } from "../dashboard/types";
 // against the contract, and tests/sell-contract.test.ts checks these mappers against them.
 
 export interface WireCustomerRow { customer_id: number; name: string; phone: string; email: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean; lines_count: number }
-export interface WireCustomer { customer_id: number; name: string; phone: string; email: string; id_type: string; id_number: string; address: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean }
+export interface WireCustomer { customer_id: number; name: string; phone: string; email: string; id_type: string; id_number: string; address: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean; date_of_birth?: string | null; state_of_origin?: string | null; lga?: string | null }
 export interface WireSim { iccid: string; imsi: string; batch: string; state: "in_stock" | "in_use" | "retired" }
 export interface WireNumber { msisdn: string; state: "available" | "in_use" | "quarantined" }
 export interface WirePlan {
@@ -37,11 +37,17 @@ export const customerFromWire = (c: WireCustomer): Customer => ({
   id: String(c.customer_id), name: c.name, phone: c.phone, email: c.email,
   idType: "NIN", // TODO(PRD): allowed id_type values are open (decision 3). Demo value: NIN only.
   idNumber: c.id_number, address: c.address, kycStatus: c.kyc_status, blocked: c.blocked,
+  ...(c.date_of_birth ? { dateOfBirth: c.date_of_birth } : {}),
+  ...(c.state_of_origin ? { stateOfOrigin: c.state_of_origin } : {}),
+  ...(c.lga ? { lga: c.lga } : {}),
 });
 
 // A new customer always starts with KYC pending; an admin decides it later.
 export const toWireNewCustomer = (c: NewCustomer) => ({
   name: c.name, phone: c.phone, email: c.email, id_type: c.idType, id_number: c.idNumber, address: c.address, kyc_status: "pending" as const,
+  ...(c.dateOfBirth ? { date_of_birth: c.dateOfBirth } : {}),
+  ...(c.stateOfOrigin ? { state_of_origin: c.stateOfOrigin } : {}),
+  ...(c.lga?.trim() ? { lga: c.lga.trim() } : {}),
 });
 
 export const simFromWire = (s: WireSim): FreeSim => ({ iccid: s.iccid, imsi: s.imsi, batch: s.batch });

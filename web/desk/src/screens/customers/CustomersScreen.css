@@ -7,5 +7,9 @@
 .cust-tags{display:flex;gap:6px}
 .cust-details{display:flex;flex-direction:column;gap:16px;margin-top:16px}
 .cust-actions{display:flex;gap:8px}
+.cust-nin{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .cust-actions .btn{flex:1}
 .cust-note{font-size:13px}
+
+.cust-report{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cust-report .input{width:auto}

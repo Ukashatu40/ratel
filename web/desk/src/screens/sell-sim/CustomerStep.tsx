@@ -1,8 +1,10 @@
 import { useDeferredValue, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Badge, type Tone } from "../../components/ui";
-import { keyFor, type KeySlot } from "../../lib/api";
+import { keyFor, newIdempotencyKey, type KeySlot } from "../../lib/api";
 import { maskNin } from "../../lib/format";
+import { checkNin } from "../customers/api";
+import { NIN_OUTCOME_TEXT, ninNextStep, type NinCheckResult } from "../customers/types";
 import { createCustomer, searchCustomers } from "./api";
 import type { Customer, KycStatus, NewCustomer } from "./types";
 
@@ -29,14 +31,41 @@ export function CustomerCard({ customer, onChange }: { customer: Customer; onCha
   );
 }
 
-const EMPTY = { name: "", phone: "", email: "", idNumber: "", address: "" };
-const ORDER = ["name", "phone", "idNumber", "email", "address"] as const; // the order the fields are shown in
+const EMPTY = { name: "", phone: "", email: "", idNumber: "", dateOfBirth: "", stateOfOrigin: "", lga: "", address: "" };
+const ORDER = ["name", "phone", "idNumber", "dateOfBirth", "stateOfOrigin", "lga", "email", "address"] as const; // the order the fields are shown in
+// For the NCC monthly KYC report: BIA does not return them, so they are typed here.
+const STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo",
+  "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos", "Nasarawa",
+  "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+];
+const today = () => new Date().toISOString().slice(0, 10);
+// A real calendar day in YYYY-MM-DD, not in the future and not before 1900.
+const isBirthDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v) && v >= "1900-01-01" && v <= today();
+
+interface Registered { customer: Customer; result?: NinCheckResult; error?: string }
+
+// Registering checks the NIN with BIA straight away (decided 2026-12-14): a match on name and date of birth
+// verifies the customer. Anything else is shown here, and the customer is still registered with KYC pending.
+async function registerAndCheck(input: NewCustomer, key: string): Promise<Registered> {
+  const customer = await createCustomer(input, key);
+  try {
+    const result = await checkNin(customer.id, newIdempotencyKey());
+    return { customer: { ...customer, kycStatus: result.kycStatus }, result };
+  } catch (e) {
+    return { customer, error: e instanceof Error && e.message ? e.message : "no answer" };
+  }
+}
 
 function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => void; onCancel: () => void }) {
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<keyof typeof EMPTY, string>>>({});
   const slot = useRef<KeySlot>({ signature: null, key: null }); // a retry of the same customer reuses its key
-  const create = useMutation({ mutationFn: (input: NewCustomer) => createCustomer(input, keyFor(slot.current, JSON.stringify(input))), onSuccess: onCreated });
+  const [registered, setRegistered] = useState<Registered | null>(null);
+  const create = useMutation({
+    mutationFn: (input: NewCustomer) => registerAndCheck(input, keyFor(slot.current, JSON.stringify(input))),
+    onSuccess: (r) => (r.result?.outcome === "matched" && r.result.kycStatus === "verified" ? onCreated(r.customer) : setRegistered(r)),
+  });
   const set = (k: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   const submit = (e: FormEvent) => {
@@ -45,21 +74,43 @@ function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => 
     if (!form.name.trim()) next.name = "Enter the customer's full name";
     if (form.phone.replace(/\D/g, "").length < 10) next.phone = "Enter a valid phone number";
     if (!/^\d{11}$/.test(form.idNumber)) next.idNumber = "A NIN has 11 digits"; // NIN is captured at registration
+    if (!isBirthDate(form.dateOfBirth)) next.dateOfBirth = "Enter the date of birth on the NIN slip"; // checked with the NIN
+    if (!STATES.includes(form.stateOfOrigin)) next.stateOfOrigin = "Choose the state of origin"; // for the NCC KYC report
+    if (!form.lga.trim()) next.lga = "Enter the local government area";
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = "Enter an email address"; // the API requires one
     if (!form.address.trim()) next.address = "Enter the customer's address";
     setErrors(next);
     const firstWrong = ORDER.find((k) => next[k]);
     if (firstWrong) document.getElementById(`cust-${firstWrong}`)?.focus(); // take the person to the first field to fix
-    if (Object.keys(next).length === 0) create.mutate({ ...form, name: form.name.trim(), email: form.email.trim(), idType: "NIN" });
+    if (Object.keys(next).length === 0) create.mutate({ ...form, name: form.name.trim(), email: form.email.trim(), lga: form.lga.trim(), idType: "NIN" });
   };
 
-  const field = (k: keyof typeof EMPTY, label: string, props: { placeholder?: string; inputMode?: "numeric" | "tel" | "email"; type?: "tel" | "email"; autoComplete?: string; maxLength?: number } = {}) => (
+  const field = (k: keyof typeof EMPTY, label: string, props: { placeholder?: string; inputMode?: "numeric" | "tel" | "email"; type?: "tel" | "email" | "date"; autoComplete?: string; maxLength?: number; min?: string; max?: string } = {}) => (
     <div className="field">
       <label htmlFor={`cust-${k}`}>{label}</label>
       <input id={`cust-${k}`} name={k} className="input" required value={form[k]} onChange={set(k)} aria-invalid={errors[k] ? true : undefined} aria-describedby={errors[k] ? `cust-${k}-error` : undefined} {...props} />
       {errors[k] && <span id={`cust-${k}-error`} className="field__error">{errors[k]}</span>}
     </div>
   );
+
+  if (registered) {
+    const { customer, result, error } = registered;
+    return (
+      <div className="card">
+        <h2>{customer.name} is registered</h2>
+        {result ? (
+          <div className={`alert ${result.outcome === "matched" ? "alert--ok" : "alert--warn"}`} role="status">
+            {NIN_OUTCOME_TEXT[result.outcome]} {ninNextStep(result)}
+          </div>
+        ) : (
+          <div className="alert alert--warn" role="status">The NIN could not be checked ({error}). KYC stays pending; you can check it again from Customers.</div>
+        )}
+        <div className="sell-actions">
+          <button type="button" className="btn" onClick={() => onCreated(customer)}>Continue with this customer</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form className="card" onSubmit={submit} noValidate>
@@ -69,15 +120,25 @@ function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => 
         {field("name", "Full name", { autoComplete: "off" })}
         {field("phone", "Phone number", { type: "tel", inputMode: "tel", placeholder: "+234 ...", autoComplete: "off" })}
         {field("idNumber", "NIN (11 digits)", { inputMode: "numeric", autoComplete: "off", maxLength: 11 })}
+        {field("dateOfBirth", "Date of birth", { type: "date", autoComplete: "off", min: "1900-01-01", max: today() })}
+        <div className="field">
+          <label htmlFor="cust-stateOfOrigin">State of origin</label>
+          <select id="cust-stateOfOrigin" name="stateOfOrigin" className="input" required value={form.stateOfOrigin} onChange={set("stateOfOrigin")} aria-invalid={errors.stateOfOrigin ? true : undefined} aria-describedby={errors.stateOfOrigin ? "cust-stateOfOrigin-error" : undefined}>
+            <option value="">Choose...</option>
+            {STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+          </select>
+          {errors.stateOfOrigin && <span id="cust-stateOfOrigin-error" className="field__error">{errors.stateOfOrigin}</span>}
+        </div>
+        {field("lga", "LGA", { autoComplete: "off", maxLength: 80 })}
         {field("email", "Email", { type: "email", inputMode: "email", autoComplete: "off" })}
       </div>
       {field("address", "Address", { autoComplete: "off" })}
       {create.isError && <div className="alert alert--danger" role="alert" style={{ marginBottom: 12 }}>The customer was not saved{create.error instanceof Error && create.error.message ? `: ${create.error.message}` : "."} Check the details and try again; nothing is saved twice.</div>}
       <div className="sell-actions">
         <button type="button" className="btn btn--outline" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn" disabled={create.isPending}>{create.isPending ? "Saving..." : "Save and select customer"}</button>
+        <button type="submit" className="btn" disabled={create.isPending}>{create.isPending ? "Saving and checking the NIN..." : "Save and select customer"}</button>
       </div>
-      <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>New customers start with KYC pending. A line cannot be activated until KYC is verified.</p>
+      <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>The NIN is checked with BIA when you save: if the name and date of birth match, KYC is verified at once. Otherwise KYC stays pending for an admin.</p>
     </form>
   );
 }

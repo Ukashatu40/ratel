@@ -2,7 +2,7 @@ import { ApiError } from "../../lib/api";
 import { mockCustomers } from "../sell-sim/mock";
 import { kycMovesFrom } from "./types";
 import type { Customer } from "../sell-sim/types";
-import type { CustomerHistoryEntry, CustomerRow, CustomersPage, CustomersQuery, KycDecision } from "./types";
+import type { CustomerHistoryEntry, CustomerRow, CustomersPage, CustomersQuery, KycDecision, NinCheckResult } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -74,4 +74,19 @@ export async function mockSetKyc(id: string, d: KycDecision): Promise<void> {
   if (!kycMovesFrom(c.kycStatus).includes(d.status)) throw new ApiError(409, "invalid_transition", `A ${c.kycStatus} customer cannot be set to ${d.status}`);
   mockCustomers[indexOf(c)] = { ...c, kycStatus: d.status };
   history.push({ at: nowSec(), action: d.status === "verified" ? "KYC verified" : "KYC rejected", actor: "staff:1", reason: d.reason || "Identity checked" });
+}
+
+// The mock BIA: a customer with a date of birth matches, as a demo. Never a real lookup.
+export async function mockCheckNin(id: string): Promise<NinCheckResult> {
+  await wait(400);
+  const c = find(id);
+  if (!c.dateOfBirth) return { outcome: "no_dob", kycStatus: c.kycStatus, checked: false };
+  const history = historyFor(c);
+  history.push({ at: nowSec(), action: "NIN checked with BIA", actor: "staff:1", reason: "NIN matched NIMC record (name and date of birth) via BIA" });
+  if (c.kycStatus === "pending") {
+    mockCustomers[indexOf(c)] = { ...c, kycStatus: "verified" };
+    history.push({ at: nowSec(), action: "KYC verified", actor: "bia", reason: "NIN matched NIMC record (name and date of birth) via BIA" });
+    return { outcome: "matched", kycStatus: "verified", checked: true };
+  }
+  return { outcome: "matched", kycStatus: c.kycStatus, checked: true };
 }

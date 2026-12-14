@@ -9,6 +9,7 @@ transaction rolls back on any error, which is what a half-finished sale needs.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query
@@ -56,6 +57,11 @@ class CreateCustomerRequest(BaseModel):
     id_number: str = Field(min_length=1, max_length=20, repr=False)
     address: str = Field(min_length=1, max_length=500)
     kyc_status: str = Field(pattern="^(pending|verified|rejected)$")
+    # Needed for the NIN check (name and date of birth, 2026-12-14). Personal data, never logged.
+    date_of_birth: date | None = Field(default=None, repr=False)
+    # For the NCC monthly KYC report: BIA does not return them, so staff type them.
+    state_of_origin: str | None = Field(default=None, min_length=1, max_length=60, repr=False)
+    lga: str | None = Field(default=None, min_length=1, max_length=80, repr=False)
 
 
 class CustomerOut(BaseModel):
@@ -68,6 +74,9 @@ class CustomerOut(BaseModel):
     address: str
     kyc_status: str
     blocked: bool
+    date_of_birth: date | None = None
+    state_of_origin: str | None = None
+    lga: str | None = None
 
 
 class PlanOut(BaseModel):

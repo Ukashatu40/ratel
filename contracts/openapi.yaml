@@ -606,6 +606,83 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/customers/{customer_id}/nin-check:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_check_nin
+      security:
+        - StaffSession: []
+      summary: Check the customer's NIN with BIA; verify KYC automatically on a match.
+      description: |
+        Decided 2026-12-14: a match of name and date of birth against the NIMC record verifies a
+        `pending` customer, with `bia` as the actor in the history. A mismatch changes nothing: an
+        admin decides with `bss_decide_kyc`. Each lookup is charged to the BIA wallet, so no lookup
+        is made for a customer without a date of birth (`no_dob`), without an 11-digit NIN
+        (`not_a_nin`), or checked in the last ten minutes (`too_soon`). Staff who may register
+        customers may ask. `503` when BIA_API_KEY is not set on the server. A repeat within ten
+        minutes, with or without the same Idempotency-Key, answers `too_soon` and is not charged.
+      parameters:
+        - $ref: "#/components/parameters/CustomerId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NinCheck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/reports/ncc-kyc:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_ncc_kyc_report
+      security:
+        - StaffSession: []
+      summary: The NCC monthly KYC report for one month, as an Excel file. Admin only.
+      description: |
+        Decided 2026-12-14. One row per NIN of a customer whose KYC is verified, whose NIN matched
+        NIMC through BIA in the month (Africa/Lagos), and who has at least one number not
+        terminated. Several numbers of one NIN share a cell. Columns, in order: S/NO, RATEL NUMBER,
+        NIN, VERIFICATION STATUS (always Match), NIMC FIRST NAME, NIMC LAST NAME, NIMC MIDDLE NAME,
+        GENDER, DATE OF BIRTH, STATE OF ORIGIN, LGA, CONTACT PHONE NUMBER (typed at registration),
+        ADDRESS (from NIMC), REGISTRATION STATUS (Completed once a line was activated, else
+        Pending), REGISTRATION MODE (Agent: every registration is made in RatelDesk), VERIFIED AT,
+        COMPLETED AT (the first activation). Times are WAT. Every cell is text, so leading zeros
+        stay. Personal data: each download is logged with who and which month, never the content.
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/customers/{customer_id}/history:
     get:
       tags: [RatelBSS]
@@ -614,8 +691,8 @@ paths:
         - StaffSession: []
       summary: What was done to a customer's record, and by whom (ACC-3).
       description: |
-        Newest first. Read-only. `action` is `registered`, `kyc_verified` or `kyc_rejected`.
-        `actor` is `staff:<staff_id>`. TODO(contract): whether RatelDesk is to see the staff
+        Newest first. Read-only. `action` is `registered`, `kyc_verified`, `kyc_rejected` or
+        `nin_checked`. `actor` is `staff:<staff_id>`, or `bia` for a verification by the NIN check. TODO(contract): whether RatelDesk is to see the staff
         member's name instead of the id (see `bss_get_line_history`).
       parameters:
         - $ref: "#/components/parameters/CustomerId"
@@ -3836,6 +3913,18 @@ components:
           enum: [pending, verified, rejected]
         blocked:
           type: boolean
+        date_of_birth:
+          type: [string, "null"]
+          format: date
+          description: For the NIN check (`bss_check_nin`). Personal data. Null when not recorded.
+        state_of_origin:
+          type: [string, "null"]
+          maxLength: 60
+          description: For the NCC monthly KYC report. Personal data. Null when not recorded.
+        lga:
+          type: [string, "null"]
+          maxLength: 80
+          description: Local government area, for the NCC monthly KYC report. Personal data.
     CreateCustomerRequest:
       type: object
       required: [name, phone, email, id_type, id_number, address, kyc_status]
@@ -3868,6 +3957,39 @@ components:
         kyc_status:
           type: string
           enum: [pending, verified, rejected]
+        date_of_birth:
+          type: [string, "null"]
+          format: date
+          description: |
+            Optional. Needed for the NIN check (`bss_check_nin`), which matches name and date of
+            birth. Personal data, never logged.
+        state_of_origin:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 60
+          description: Optional. For the NCC monthly KYC report (BIA does not return it).
+        lga:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+          description: Optional. Local government area, for the NCC monthly KYC report.
+    NinCheck:
+      type: object
+      required: [outcome, kyc_status, checked]
+      additionalProperties: false
+      description: |
+        What the NIN check found. No NIMC data is returned or kept: only the outcome, which is also
+        written to the customer's history as `nin_checked`.
+      properties:
+        outcome:
+          type: string
+          enum: [matched, name_mismatch, dob_mismatch, name_and_dob_mismatch, dob_unreadable, not_found, no_dob, not_a_nin, provider_error, too_soon]
+        kyc_status:
+          type: string
+          enum: [pending, verified, rejected]
+        checked:
+          type: boolean
+          description: Whether BIA was asked (and charged). False for no_dob, not_a_nin and too_soon.
     Plan:
       type: object
       required: [plan_id, name, price_kobo, validity_days, data_bytes, speed_ul_mbps, speed_dl_mbps, slow_ul_mbps, slow_dl_mbps, channels, on_exhaustion, state]
@@ -4821,7 +4943,7 @@ components:
           description: Unix epoch seconds, UTC.
         action:
           type: string
-          enum: [registered, kyc_verified, kyc_rejected]
+          enum: [registered, kyc_verified, kyc_rejected, nin_checked]
         actor:
           type: string
           maxLength: 120

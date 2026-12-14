@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
     ratel_link_base_url: str = "http://127.0.0.1:4010"
     ratel_link_api_key: SecretStr | None = None
+    # The NIN check for KYC (BIA, decided 2026-12-14). Each lookup is charged to the BIA wallet.
+    # Unset: the check is off and RatelDesk says so.
+    bia_base_url: str = "https://verifyapi.bia.com.ng"
+    bia_api_key: SecretStr | None = None
     # No default. Unset (or empty, or the CHANGE_ME placeholder) means the usage API refuses every
     # request, and outside local and test the app refuses to start (see app/main.py).
     meter_api_key: SecretStr | None = None
@@ -122,6 +126,14 @@ class Settings(BaseSettings):
         if self.paystack_secret_key is None:
             return None
         value = self.paystack_secret_key.get_secret_value().strip()
+        return None if value in ("", "CHANGE_ME") else value
+
+    @property
+    def bia_api_key_value(self) -> str | None:
+        """The BIA key for the NIN check, or None when it is unset, empty or the placeholder."""
+        if self.bia_api_key is None:
+            return None
+        value = self.bia_api_key.get_secret_value().strip()
         return None if value in ("", "CHANGE_ME") else value
 
     @property

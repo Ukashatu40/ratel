@@ -37,6 +37,15 @@ describe("customers", () => {
     expect(found[1]).toMatchObject({ id: "2", kycStatus: "pending", blocked: true });
   });
 
+  it("sends the date of birth when one is typed", async () => {
+    answer(201, { ...customer, date_of_birth: "1990-02-01" });
+    await real.createCustomer(
+      { name: "Demo Customer Three", phone: "+234 800 000 0003", email: "three@mail.example", idType: "NIN", idNumber: "00000000003", address: "1 Demo Road", dateOfBirth: "1990-02-01", stateOfOrigin: "Kano", lga: " Nassarawa " },
+      "key-2",
+    );
+    expect(lastCall().body).toMatchObject({ date_of_birth: "1990-02-01", state_of_origin: "Kano", lga: "Nassarawa", kyc_status: "pending" });
+  });
+
   it("creates a customer with KYC pending, in the contract's field names, with a key", async () => {
     answer(201, customer);
     const made = await real.createCustomer(

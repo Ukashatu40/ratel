@@ -13,10 +13,13 @@ from app.bss_lines.api.desk import router as desk_router
 from app.bss_lines.api.desk_reads import router as desk_reads_router
 from app.bss_lines.api.kyc import router as kyc_router
 from app.bss_lines.api.lines import router as bss_lines_router
+from app.bss_lines.api.nin_check import router as nin_check_router
+from app.bss_lines.api.reports import router as reports_router
 from app.bss_lines.api.staff import router as staff_router
 from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_lines.repositories.sql import SqlLinesRepository
+from app.bss_lines.services.bia_client import BiaClient
 from app.bss_lines.services.ratel_link_client import RatelLinkClient
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
@@ -199,6 +202,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.restore_line_now = restore_line_now
 
+    # The NIN check (services/nin_check.py): off (None) until BIA_API_KEY is set.
+    bia_key = settings.bia_api_key_value
+    app.state.nin_lookup = None if bia_key is None else BiaClient(settings.bia_base_url, bia_key)
+
     @contextmanager
     def prepaid_scope() -> Iterator[PrepaidRepositories]:
         # One transaction per call or text decision: the line is locked, so two calls or texts from
@@ -285,6 +292,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(desk_reads_router)
     app.include_router(stock_router)
     app.include_router(kyc_router)
+    app.include_router(nin_check_router)
+    app.include_router(reports_router)
     app.include_router(bss_money_router)
     app.include_router(money_desk_router)
     app.include_router(voucher_batches_router)

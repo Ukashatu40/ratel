@@ -12,17 +12,19 @@ which is what we want for a surrogate key.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -42,6 +44,11 @@ class Customer(Base, TimestampMixin):
     id_number: Mapped[str] = mapped_column(String(20))  # NIN
     # TODO(PRD, decision 3): address format. Demo value: free text.
     address: Mapped[str] = mapped_column(String(500))
+    # For the NIN check (matched on name and date of birth, 2026-12-14). Personal data.
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # For the NCC monthly KYC report (2026-12-14): typed at registration, BIA does not return them.
+    state_of_origin: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    lga: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # pending | verified | rejected
     kyc_status: Mapped[str] = mapped_column(String(20))
     blocked: Mapped[bool] = mapped_column(Boolean, server_default="false")
@@ -155,6 +162,30 @@ class CustomerSms(Base, TimestampMixin):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class CustomerNimcRecord(Base, TimestampMixin):
+    """NIMC's record for a customer, from BIA, kept for the NCC monthly KYC report (2026-12-14).
+
+    Written only when the NIN check matched this customer on name and date of birth; a later match
+    replaces it. Personal data: never logged, never in fixtures, never sent to RatelLink.
+    """
+
+    __tablename__ = "customer_nimc_record"
+
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customer.customer_id", ondelete="RESTRICT"), primary_key=True
+    )
+    first_name: Mapped[str] = mapped_column(String(120))
+    middle_name: Mapped[str] = mapped_column(String(120))
+    last_name: Mapped[str] = mapped_column(String(120))
+    date_of_birth: Mapped[date] = mapped_column(Date)
+    gender: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str] = mapped_column(String(20))
+    address: Mapped[str] = mapped_column(String(500))
+    photo: Mapped[str] = mapped_column(Text)  # base64, as BIA sent it; empty when none
+    source: Mapped[str] = mapped_column(String(20))  # bia
+    matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CustomerAudit(Base, TimestampMixin):
     """Every change to who a customer is on record as: registered, verified, rejected.
 
@@ -169,7 +200,7 @@ class CustomerAudit(Base, TimestampMixin):
     customer_id: Mapped[int] = mapped_column(
         ForeignKey("customer.customer_id", ondelete="RESTRICT")
     )
-    # registered | kyc_verified | kyc_rejected
+    # registered | kyc_verified | kyc_rejected | nin_checked
     action: Mapped[str] = mapped_column(String(30))
     actor: Mapped[str] = mapped_column(String(120))
     reason: Mapped[str] = mapped_column(String(200))
