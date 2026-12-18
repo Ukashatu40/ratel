@@ -41,11 +41,12 @@ class Role(StrEnum):
 
 class Permission(StrEnum):
     # Reading. Split by what the records hold, so a role sees only what its work needs.
-    READ_CUSTOMERS = "read_customers"  # customers, their identity (KYC) and its history
-    READ_LINES = "read_lines"  # lines, their history, wallet, usage and calls
+    # customers, their names, identity (KYC) and its history, and who a line called
+    READ_CUSTOMERS = "read_customers"
+    READ_LINES = "read_lines"  # lines without their customers' names, history, allowance and usage
     READ_CATALOGUE = "read_catalogue"  # plans, bundles, rates and their audit trail
     READ_STOCK = "read_stock"  # SIM and number stock, voucher batches and card look-up
-    READ_FINANCE = "read_finance"  # the ledger, wallet totals and the dashboard
+    READ_FINANCE = "read_finance"  # wallets, the ledger, totals and the dashboard
     # The network (ADR 0014): the Network page, and which cell site a phone is on with its IMEI,
     # which is location data about a person and so a separate permission.
     VIEW_NETWORK = "view_network"

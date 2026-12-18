@@ -9,7 +9,7 @@ import { StateBadge } from "../../components/ui";
 import { ApiError } from "../../lib/api";
 import { formatMsisdn } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
-import { NEXT_ATTACH_NOTE } from "../../lib/messages";
+import { HIDDEN_CUSTOMER, NEXT_ATTACH_NOTE } from "../../lib/messages";
 import { CareDialog } from "../lines/CareDialog";
 import type { CareKind } from "../lines/types";
 import { getLine } from "./api";
@@ -29,7 +29,10 @@ export default function LineDetailScreen() {
   const { lineId = "" } = useParams(); // the line's id in the API
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  const tab: TabKey = isTab(params.get("tab")) ? (params.get("tab") as TabKey) : "overview"; // the open tab lives in the URL
+  // Who called whom needs read_customers, as the API asks (ADR 0014): without it there is no Calls tab.
+  const tabs = TABS.filter((t) => t.key !== "calls" || can("read_customers"));
+  const wanted = params.get("tab");
+  const tab: TabKey = isTab(wanted) && tabs.some((t) => t.key === wanted) ? wanted : "overview"; // the open tab lives in the URL
   const [acting, setActing] = useState<CareKind | null>(null);
   const [buying, setBuying] = useState<"plan" | "bundle" | null>(null);
   const queryClient = useQueryClient();
@@ -70,7 +73,7 @@ export default function LineDetailScreen() {
         tabTitle="Line"
         title={<><span className="num">{number}</span> <StateBadge state={line.state} /></>}
         context={<span className="ld-context">
-          {can("read_customers") ? <Link className="ld-customer" to={`/customers?customer=${line.customerId}`}>{line.customerName}</Link> : <span>{line.customerName}</span>}
+          {can("read_customers") ? <Link className="ld-customer" to={`/customers?customer=${line.customerId}`}>{line.customerName}</Link> : <span>{HIDDEN_CUSTOMER}</span>}
           <span>{line.planName}</span>
           <span className="num">IMSI {line.imsi}</span>
           <span className="num">ICCID {line.iccid}</span>
@@ -90,7 +93,7 @@ export default function LineDetailScreen() {
 
       {can("suspend_line") && line.state !== "terminated" && <div className="alert alert--warn">{NEXT_ATTACH_NOTE}</div>}
 
-      <Tabs label="Parts of this line" items={TABS} value={tab} onChange={setTab} />
+      <Tabs label="Parts of this line" items={tabs} value={tab} onChange={setTab} />
 
       {line.state === "awaiting_activation" && can("activate_line") && <ContinueSale line={line} />}
 

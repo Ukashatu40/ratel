@@ -490,20 +490,12 @@ class SqlDeskReadRepository:
         )
 
     def list_lines(
-        self, *, q: str, state: str | None, offset: int, limit: int
+        self, *, q: str, state: str | None, offset: int, limit: int, with_names: bool
     ) -> tuple[list[LineRow], int, dict[str, int]]:
-        search = (
-            [
-                or_(
-                    _contains(Line.msisdn, q),
-                    _contains(Line.iccid, q),
-                    _contains(Customer.name, q),
-                    Line.imsi == q,
-                )
-            ]
-            if q
-            else []
-        )
+        matches = [_contains(Line.msisdn, q), _contains(Line.iccid, q), Line.imsi == q]
+        if with_names:
+            matches.append(_contains(Customer.name, q))
+        search = [or_(*matches)] if q else []
         counts = _counted(
             self._session.execute(
                 select(Line.state, func.count())
@@ -529,7 +521,7 @@ class SqlDeskReadRepository:
                 LineRow(
                     line_id=line.line_id,
                     customer_id=line.customer_id,
-                    customer_name=customer_name,
+                    customer_name=customer_name if with_names else None,
                     iccid=line.iccid,
                     imsi=line.imsi,
                     msisdn=line.msisdn,

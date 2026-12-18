@@ -16,7 +16,6 @@ import { CareDialog } from "./CareDialog";
 import type { CareKind, LineRow, LineTab } from "./types";
 
 const PAGE_SIZE = 25;
-const COLUMNS = 6;
 const TABS: { key: LineTab; label: string }[] = [
   { key: "all", label: "All" }, { key: "awaiting_activation", label: "Awaiting activation" }, { key: "active", label: "Active" }, { key: "out_of_data", label: "Out of data" },
   { key: "suspended", label: "Suspended" }, { key: "expired", label: "Expired" }, { key: "terminated", label: "Terminated" },
@@ -27,6 +26,8 @@ export default function LinesScreen() {
   // The search, state tab and page live in the URL, so a filtered view can be bookmarked and Back works.
   const [params, setParams] = useSearchParams();
   const can = useCan();
+  const showsNames = can("read_customers"); // the API sends no names without it, and does not search them (ADR 0014)
+  const columns = showsNames ? 6 : 5;
   const q = params.get("q") ?? "";
   const tab: LineTab = isTab(params.get("state")) ? (params.get("state") as LineTab) : "all";
   const page = Math.max(1, Number(params.get("page")) || 1);
@@ -59,21 +60,21 @@ export default function LinesScreen() {
       </PageHeader>
 
       <Tabs label="Lines by state" items={TABS.map((t) => ({ ...t, count: data?.counts[t.key] }))} value={tab} onChange={(key) => go({ tab: key })} />
-      <SearchBox label="Search lines" placeholder="Name, phone number, ICCID or IMSI" value={q} onSearch={search} autoFocus
+      <SearchBox label="Search lines" placeholder={showsNames ? "Name, phone number, ICCID or IMSI" : "Phone number, ICCID or IMSI"} value={q} onSearch={search} autoFocus
         note={q && data ? `${formatCount(data.counts.all)} ${data.counts.all === 1 ? "match" : "matches"}` : undefined} />
 
       <section className="card card--table" aria-busy={isPending}>
         {isError ? <ErrorNote onRetry={() => void refetch()}>The lines could not be loaded.</ErrorNote> : (
           <div className="table-scroll"><table className="data-table">
             <thead>
-              <tr><th scope="col">Number</th><th scope="col">Customer</th><th scope="col">Plan</th><th scope="col">State</th><th scope="col">Plan ends (WAT)</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+              <tr><th scope="col">Number</th>{showsNames && <th scope="col">Customer</th>}<th scope="col">Plan</th><th scope="col">State</th><th scope="col">Plan ends (WAT)</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody>
-              {isPending && <SkeletonRows columns={COLUMNS} rows={8} />}
+              {isPending && <SkeletonRows columns={columns} rows={8} />}
               {data?.items.map((l) => (
                 <tr key={l.lineId}>
                   <td className="num"><Link className="link" to={`/lines/${l.lineId}`}>{formatMsisdn(l.msisdn)}</Link></td>
-                  <td>{l.customerName}</td>
+                  {showsNames && <td>{l.customerName}</td>}
                   <td>{l.planName}</td>
                   <td><StateBadge state={l.state} /></td>
                   <td className="num">{l.planEndsEpoch ? formatWATShort(l.planEndsEpoch) : <span className="muted">{l.state === "awaiting_activation" ? "Not started" : "Not known"}</span>}</td>
@@ -81,7 +82,7 @@ export default function LinesScreen() {
                 </tr>
               ))}
               {data && data.items.length === 0 && (
-                <tr><td colSpan={COLUMNS}>
+                <tr><td colSpan={columns}>
                   <EmptyState title={q ? `No lines match "${q}".` : "No lines here yet."}>
                     {q ? <button type="button" className="btn btn--outline btn--sm" onClick={() => search("")}>Clear the search</button> : tab !== "all" ? "No line is in this state." : can("create_line") ? "Sell a SIM to create the first line." : null}
                   </EmptyState>

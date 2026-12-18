@@ -234,7 +234,7 @@ class CustomerRow:
 class LineRow:
     line_id: int
     customer_id: int
-    customer_name: str
+    customer_name: str | None  # None when the reader may not see names
     iccid: str
     imsi: str
     msisdn: str
@@ -281,9 +281,13 @@ class DeskReadRepository(Protocol):
         ...
 
     def list_lines(
-        self, *, q: str, state: str | None, offset: int, limit: int
+        self, *, q: str, state: str | None, offset: int, limit: int, with_names: bool
     ) -> tuple[list[LineRow], int, dict[str, int]]:
-        """A page, the total matching, and the count per `state` for `q` alone."""
+        """A page, the total matching, and the count per `state` for `q` alone.
+
+        Without `with_names` the customer's name is None and `q` does not match on it: a search
+        that found a line by name would give the name away.
+        """
         ...
 
     def line_history(

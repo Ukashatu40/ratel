@@ -300,3 +300,26 @@ def test_these_routes_refuse_a_caller_who_is_not_signed_in(
     anonymous = TestClient(make_app(factory))
     assert anonymous.get(path).status_code == 401
     assert anonymous.get(path, params={"page": 0}).status_code == 401  # before the input is read
+
+
+def test_network_operations_see_lines_without_their_customers_names(
+    factory: sessionmaker[Session],
+) -> None:
+    """ADR 0014: the NOC sees lines and plans, not customers or money."""
+    noc = signed_in(make_app(factory), add_staff(factory, "noc"))
+    page = noc.get("/v1/lines").json()
+    assert page["total"] == 3
+    assert [row["customer_name"] for row in page["lines"]] == [None] * 3
+    # Nor can a name be found out by searching for it; a number still finds its line.
+    for q, total in (("ada", 0), ("2348000001001", 1)):
+        found = noc.get("/v1/lines", params={"q": q}).json()
+        assert (found["total"], found["counts"]["all"]) == (total, total)
+
+
+@pytest.mark.parametrize("role", ["agent", "auditor", "admin"])
+def test_every_other_role_sees_and_searches_names(
+    factory: sessionmaker[Session], role: str
+) -> None:
+    staff = signed_in(make_app(factory), add_staff(factory, role))
+    found = staff.get("/v1/lines", params={"q": "ada"}).json()
+    assert [row["customer_name"] for row in found["lines"]] == ["Ada Test"] * 2

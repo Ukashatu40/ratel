@@ -1,6 +1,5 @@
 import { ApiError, apiGet } from "../../lib/api";
-
-export const HIDDEN_CUSTOMER = "Customer (not shown to your role)";
+import { HIDDEN_CUSTOMER } from "../../lib/messages";
 import { wireId, type WireCustomer, type WireLine, type WirePlan } from "../sell-sim/contract";
 import { buildLineDetail, callsFromWire, historyFromWire, networkFromWire, usageFromWire, type WireCallList, type WireLineAllowance, type WireLineHistory, type WireLineNetworkCheck, type WireLineUsageList, type WireUsageRecord } from "./contract";
 import type { CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
