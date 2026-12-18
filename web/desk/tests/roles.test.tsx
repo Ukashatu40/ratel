@@ -8,8 +8,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "../src/components/layout/AppShell";
 import { Home, RequirePermission } from "../src/components/layout/RequirePermission";
 import LineDetailScreen from "../src/screens/line-detail/LineDetailScreen";
+import LinesScreen from "../src/screens/lines/LinesScreen";
 import StockScreen from "../src/screens/stock/StockScreen";
 import type { AuthUser } from "../src/lib/authContext";
+import { HIDDEN_CUSTOMER } from "../src/lib/messages";
 import { asStaff } from "./staff";
 
 const menuFor = (role: AuthUser["role"], permissions?: string[]) => {
@@ -73,6 +75,36 @@ describe("pages", () => {
     at("Network Operations", "/customers");
     expect(screen.queryByText("customer list")).not.toBeInTheDocument();
     expect(screen.getByText(/your role does not include this page/i)).toBeInTheDocument();
+  });
+});
+
+describe("customers' details", () => {
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const linePage = (role: AuthUser["role"], path: string) => render(asStaff(role,
+    <QueryClientProvider client={client()}>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path="/lines/:lineId" element={<LineDetailScreen />} /></Routes></MemoryRouter>
+    </QueryClientProvider>));
+  const lineList = (role: AuthUser["role"]) => render(asStaff(role,
+    <QueryClientProvider client={client()}><MemoryRouter><LinesScreen /></MemoryRouter></QueryClientProvider>));
+
+  it("are not in the lines list for network operations", async () => {
+    lineList("Network Operations");
+    expect(await screen.findByRole("columnheader", { name: "Number" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Customer" })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Phone number, ICCID or IMSI")).toBeInTheDocument();
+    cleanup();
+    lineList("Customer Care");
+    expect(await screen.findByRole("columnheader", { name: "Customer" })).toBeInTheDocument();
+  });
+
+  it("leave network operations without the name or the calls, even at a typed-in address", async () => {
+    linePage("Network Operations", "/lines/100?tab=calls");
+    expect(await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: /calls/i })).not.toBeInTheDocument();
+    expect(screen.getByText(HIDDEN_CUSTOMER)).toBeInTheDocument();
+    cleanup();
+    linePage("Customer Care", "/lines/100");
+    expect(await screen.findByRole("tab", { name: /calls/i }, { timeout: 5000 })).toBeInTheDocument();
   });
 });
 

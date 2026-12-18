@@ -25,6 +25,8 @@ from common.timeutil import from_epoch, to_epoch
 router = APIRouter(prefix="/v1")
 
 LineReader = Annotated[StaffRecord, Depends(require(Permission.READ_LINES))]
+# Who called whom is personal data, under the customer records' own permission.
+CustomerReader = Annotated[StaffRecord, Depends(require(Permission.READ_CUSTOMERS))]
 FinanceReader = Annotated[StaffRecord, Depends(require(Permission.READ_FINANCE))]
 LineId = Annotated[int, Path(ge=1)]
 PageNumber = Annotated[int, Query(ge=1)]
@@ -171,7 +173,7 @@ def _usage(row: LineUsageRow) -> LineUsageRecordOut:
 
 
 @router.get("/lines/{line_id}/wallet", response_model=LineWalletOut)
-def get_line_wallet(request: Request, line_id: LineId, _staff: LineReader) -> LineWalletOut:
+def get_line_wallet(request: Request, line_id: LineId, _staff: FinanceReader) -> LineWalletOut:
     with _scope(request)() as reads:
         if reads.money.line_imsi(line_id) is None:
             raise _no_such_line()
@@ -254,7 +256,7 @@ def _call(row: LineCallRow) -> LineCallOut:
 def get_line_calls(
     request: Request,
     line_id: LineId,
-    _staff: LineReader,
+    _staff: CustomerReader,
     from_: Annotated[Epoch, Query(alias="from")],
     to: Epoch,
     cursor: Annotated[str | None, Query(min_length=1, max_length=200)] = None,

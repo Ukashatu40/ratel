@@ -1037,6 +1037,8 @@ paths:
         `q` matches part of the MSISDN, the ICCID or the customer's name; an exact IMSI also
         matches. TODO(contract): the fields `q` searches. Staff type personal data into `q`: the
         reverse proxy's access log must not record query strings.
+        A role without `read_customers` (network operations, ADR 0014) gets `customer_name` null,
+        and `q` does not match on names for it.
         `counts` is for the current `q`, ignoring `state`: one number per tab.
       parameters:
         - $ref: "#/components/parameters/SearchText"
@@ -1344,7 +1346,8 @@ paths:
         Newest first by `started_at`, with `next_cursor` for the rest (500 records per response).
         `from` and `to` are both inclusive and filter on `started_at`. `next_cursor` is opaque; send
         it back unchanged.
-        Call records are personal data: same access rules as customer records.
+        Call records are personal data: same access rules as customer records, so the role needs
+        `read_customers` (403 otherwise).
         The fields RatelDesk's call tab used to show beyond the record (`qci1Bearer`) are not in
         the record and are not added here.
       parameters:
@@ -1379,6 +1382,7 @@ paths:
       description: |
         The two numbers are equal while the books are right (ADR 0009); showing both is how a
         mismatch is seen. A line that exists but has no wallet yet answers zero for both.
+        The role needs `read_finance` (403 otherwise).
       parameters:
         - $ref: "#/components/parameters/LineId"
       responses:
@@ -4508,7 +4512,8 @@ components:
           type: integer
           minimum: 1
         customer_name:
-          type: string
+          type: [string, "null"]
+          description: Null for a role without `read_customers`.
         iccid:
           type: string
           maxLength: 20
