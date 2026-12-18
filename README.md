@@ -29,7 +29,8 @@ RatelLink, attaches, browses and registers for calls.* See [docs/ROADMAP.md](doc
 
 The **network team** owns RatelCore, RatelVoice and RatelOps (configuration in `network/` and
 `ops/`). The software team never writes to the network except through RatelLink, and never reads
-from it except through RatelMeter. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+from it except through RatelMeter. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Diagrams
+(HLD, LLD, ERD, sequences, data flow, use cases): [docs/design/](docs/design/README.md).
 
 Three deployables: `ratel-link` (core-cp), `meter-agent` (core-up and voice), `app` (bss-app).
 Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, PostgreSQL, Redis, and the MongoDB driver

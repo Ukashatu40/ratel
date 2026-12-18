@@ -5,6 +5,8 @@ specifications", "Stack and repo layout"). Terminology below is the Build Plan's
 adds no architecture of its own. Where it records a choice the Build Plan left open, it says so and
 links an ADR.
 
+The same system in diagrams, as built (HLD, LLD, ERD, sequences, data flow, use cases): [design/](design/README.md).
+
 ## Principles
 
 1. Nothing we build can be switched off from outside. No licence files, no subscriber caps, no vendor remote access.
@@ -26,14 +28,12 @@ links an ADR.
 | RatelPay | Customer top-up page, light enough for 3G | Small page served by RatelBSS | bss-app, public through a reverse proxy | Software team |
 
 Lab machines: core-cp (MME, HSS, SMF, PCRF, MongoDB; RatelLink),
-core-up (SGW-U, UPF; RatelMeter agent in data mode),
-voice (Kamailio IMS, rtpengine; RatelMeter agent in call mode).
+core-up (SGW-U, UPF; RatelMeter agent in data and gate modes),
+voice (Kamailio IMS, rtpengine, the 555 service, the SMS centre; RatelMeter agent in call mode),
+bss-app (RatelBSS, RatelMeter API, RatelDesk, RatelPay, PostgreSQL, Redis).
 Their addresses are public internet addresses, so they are **not recorded in this public repository**:
 they are in the Build Plan and the team's private notes.
-`bss-app` and `ops` VMs are not yet confirmed. TODO: confirm bss-app and ops host details before Week 3.
-Lab machines (Build Plan; addresses are in the Build Plan, not in this public repository): core-cp
-(MME, HSS, SMF, PCRF, MongoDB; RatelLink), core-up (SGW-U, UPF; RatelMeter agent in data mode). `voice`, `bss-app` and `ops`
-are not created yet. TODO: confirm production host details.
+The `ops` VM is planned. TODO: confirm production host details.
 
 ## The two touch points
 
@@ -89,7 +89,7 @@ payment gateway's webhook. Expose only those paths, verify every webhook signatu
 | Deployable | Contains | Runs on | Talks to |
 | ---------- | -------- | ------- | -------- |
 | `ratel-link` (`services/ratel_link/`) | RatelLink | core-cp | MongoDB on 127.0.0.1 only |
-| `meter-agent` (`services/meter_agent/`) | RatelMeter agent: data mode on core-up, call mode on voice | core-up, voice | Pushes records to the app; spools to local disk when unreachable |
+| `meter-agent` (`services/meter_agent/`) | RatelMeter agent: data and gate modes on core-up, call mode on voice | core-up, voice | Pushes records to the app; spools to local disk when unreachable |
 | `app` (`services/app/`) | RatelBSS, RatelMeter API, RatelDesk and RatelPay back ends, as modules in one process | bss-app | PostgreSQL and Redis on the same VM, RatelLink over the LAN |
 
 `services/common/` is a small shared library (error shape, JSON logging with redaction, UTC time,
@@ -130,7 +130,9 @@ column directly. No line activates until KYC is verified.
 **RatelBSS: money.** Allowance buckets, wallets, ledger, vouchers, payments, and the rating job.
 Every 300 seconds it rates unrated usage records against buckets (soonest expiry first), marking
 each record rated in the same transaction as the deduction. When the last bucket runs out, it moves
-the line to `out_of_data` through the state machine. Calls are not rated for the demo.
+the line to `out_of_data` through the state machine. Calls and texts are paid from airtime: RatelBSS
+authorises them first and charges the call record afterwards ([ADR 0013](adr/0013-prepaid-calls-and-sms-authorised-by-bss-app.md),
+proposed), from the moment `CALL_CHARGING_FROM` names.
 
 **RatelDesk and RatelPay.** The screens and nothing else. Every rule lives in RatelBSS. RatelDesk is
 served only on the office network and the VPN. RatelPay shows nothing personal about a line's owner,
@@ -144,9 +146,9 @@ RatelLink (calling settings) and RatelMeter (call records).
 
 1. **Sell and activate.** RatelDesk -> RatelBSS (customer, SIM, number, plan, KYC verified, plan paid for: a wallet purchase creates the allowance that activation checks) -> line state machine -> `POST /v1/lines/{imsi}/activate` -> RatelLink writes the Open5GS subscriber document (keys, MSISDN, internet APN at plan speeds, ims APN when voice) -> takes effect at the phone's next attach.
 2. **Attach.** Phone -> eNB -> MME -> HSS reads the record from MongoDB (the only moments RatelCore reads a line's record) -> session with the line's fixed IP and AMBR -> UPF counts bytes.
-3. **Usage.** UPF counters -> RatelMeter agent (core-up) -> RatelMeter API -> `usage_record` -> RatelBSS rating job -> buckets -> `out_of_data` -> `POST /v1/lines/{imsi}/data` (slow or off).
-4. **Calls.** S-CSCF writes call records to RatelVoice MySQL -> RatelMeter agent (voice) -> RatelMeter API -> `call_record` -> shown on the line page (not rated for the demo).
+3. **Usage.** UPF counters -> RatelMeter agent (core-up) -> RatelMeter API -> `usage_record` -> RatelBSS rating job -> buckets -> `out_of_data` -> `POST /v1/lines/{imsi}/data` (slow) on a plan that slows. On a plan that stops, and on an expired line, the data gate on core-up drops the line's internet and RatelLink is not called ([ADR 0016](adr/0016-data-is-stopped-on-core-up-not-in-the-hss.md)).
+4. **Calls.** S-CSCF writes call records to RatelVoice MySQL -> RatelMeter agent (voice) -> RatelMeter API -> `call_record` -> charged to the caller's airtime every minute, and shown on the line page.
 5. **Top-up.** Customer -> RatelPay -> payment gateway -> webhook -> RatelBSS verifies signature and re-queries the provider -> credits once (`provider_ref` unique) -> ledger entry. Or voucher redemption, at most 5 failed attempts per number per hour.
 
-Running out of data never touches calling: `/data` changes only the internet APN. Only
-`/deactivate` stops calls.
+Running out of data never touches calling: `/data` and the data gate change only the internet. Only
+`/deactivate` takes a line off the network. Without airtime a call is refused when it starts (ADR 0013).
