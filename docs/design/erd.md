@@ -1,0 +1,409 @@
+# Entity relationship diagrams
+
+The database of the `app` deployable: one PostgreSQL database on bss-app, 32 tables. RatelLink's own
+MongoDB data is at the [end of this page](#ratellink-mongodb-on-core-cp).
+
+## See the full diagram
+
+1. Open [dbdiagram.io/d](https://dbdiagram.io/d).
+2. Copy all of [ratelbss.dbml](ratelbss.dbml) and paste it in the editor on the left.
+
+That file has every column, type, default, key, index and check, in six coloured groups. It is
+generated from the SQLAlchemy models, so do not edit it by hand:
+
+```bash
+python scripts/docs/generate_dbml.py
+```
+
+`tests/tooling/test_design_docs.py` fails when a migration changes a table and the file was not
+generated again. The diagrams below show only the keys and the columns that carry a rule.
+
+## Overview
+
+`line` is the centre: a customer, a SIM, a number and a plan become a line, and money, usage and
+messages belong to a line.
+
+```mermaid
+erDiagram
+    customer ||--o{ line : owns
+    sim ||--o{ line : "is used by"
+    number ||--o{ line : "is given to"
+    plan ||--o{ line : "is chosen for"
+    line ||--o| wallet : has
+    wallet ||--o{ ledger_entry : "is the sum of"
+    line ||--o{ allowance_bucket : "may still use"
+    line ||--o{ payment : "is topped up by"
+    line |o--o{ voucher : redeems
+    line ||--o{ line_audit : "is audited by"
+    line ||--o{ customer_sms : "is told by"
+    usage_record ||--o| usage_rating : "is rated once"
+    line ||--o{ usage_rating : "is billed for"
+    call_record ||--o| call_charge : "is charged once"
+    line |o--o{ call_charge : pays
+```
+
+## Customers and lines
+
+```mermaid
+erDiagram
+    customer ||--o{ customer_audit : "history"
+    customer ||--o| customer_nimc_record : "matched NIN"
+    customer ||--o{ line : owns
+    sim ||--o{ line : "iccid"
+    number ||--o{ line : "msisdn"
+    plan ||--o{ line : "plan_id"
+    line ||--o{ line_audit : "state changes"
+    line ||--o{ customer_sms : "outbox"
+
+    customer {
+        int customer_id PK
+        varchar name
+        varchar id_type "demo value NIN"
+        varchar id_number "NIN"
+        date date_of_birth "needed for the NIN check"
+        varchar kyc_status "pending, verified, rejected"
+        bool blocked "stored, not enforced yet"
+    }
+    customer_nimc_record {
+        int customer_id PK,FK
+        date date_of_birth
+        text photo "base64"
+        varchar source "bia"
+        timestamptz matched_at
+    }
+    customer_audit {
+        int id PK
+        int customer_id FK
+        varchar action "registered, nin_checked, kyc_verified, kyc_rejected"
+        varchar actor "staff or bia"
+        varchar reason
+    }
+    sim {
+        varchar iccid PK
+        varchar imsi UK
+        varchar batch
+        varchar state "in_stock, in_use, retired"
+    }
+    number {
+        varchar msisdn PK
+        varchar state "available, in_use, quarantined"
+    }
+    plan {
+        int plan_id PK
+        bigint price_kobo
+        int validity_days
+        bigint data_bytes
+        varchar on_exhaustion "slow or stop"
+        varchar state "on_sale, retired"
+    }
+    line {
+        int line_id PK
+        int customer_id FK
+        varchar iccid FK
+        varchar imsi "copied from the SIM"
+        varchar msisdn FK
+        int plan_id FK
+        varchar state "one of six"
+        varchar state_before_suspension
+    }
+    line_audit {
+        int id PK
+        int line_id FK
+        varchar from_state
+        varchar to_state
+        varchar actor
+        varchar reason
+    }
+    customer_sms {
+        int sms_id PK
+        int line_id FK
+        varchar dedupe_key UK "each text once"
+        timestamptz sent_at "empty until sent"
+    }
+```
+
+- `bundle` (data bundles) and `idempotent_create` (which `Idempotency-Key` created which customer or
+  line) stand alone: no foreign key points to them. `allowance_bucket.source_id` names a plan or a
+  bundle depending on `source_kind`, which a foreign key cannot say.
+- A SIM and a number may appear on more than one line row over time. That one is used by only one live
+  line is kept by its `state`: selling claims it in one statement that only one caller can win
+  (`services/app/bss_lines/services/line_sales.py`).
+- Nothing writes `line.expires_at` today, so it is always empty. When a line expires is decided by the
+  `valid_to` of its allowance buckets (`services/app/bss_money/domain/exhaustion.py`).
+- After a termination the SIM is `retired` and the number stays `in_use`: how long it is quarantined is
+  compliance's decision, still open (`TODO`, [PRODUCT_RULES.md](../PRODUCT_RULES.md), open decision 4).
+
+## Money
+
+```mermaid
+erDiagram
+    line ||--o| wallet : has
+    wallet ||--o{ ledger_entry : "sum of"
+    line ||--o{ allowance_bucket : has
+    line ||--o{ payment : "paid for"
+    line ||--o{ call_reservation : holds
+    line |o--o{ sms_charge : pays
+    line |o--o{ call_charge : pays
+    line ||--o{ usage_rating : "rated for"
+    usage_record ||--o| usage_rating : "rated once"
+    call_record ||--o| call_charge : "charged once"
+
+    wallet {
+        int line_id PK,FK
+        bigint balance_kobo
+    }
+    ledger_entry {
+        bigint entry_id PK
+        int line_id FK "unique with kind and reference"
+        bigint amount_kobo "plus in, minus out, never 0"
+        varchar kind "top_up, purchase, vat, call, sms, correction"
+        varchar reference
+    }
+    allowance_bucket {
+        bigint bucket_id PK
+        int line_id FK
+        varchar source_kind "plan or bundle"
+        int source_id
+        bigint data_bytes_total
+        bigint data_bytes_used
+        timestamptz valid_to
+    }
+    payment {
+        bigint payment_id PK
+        varchar public_id UK
+        int line_id FK
+        varchar provider_ref UK
+        varchar idempotency_key UK
+        bigint amount_kobo
+        varchar status "pending, succeeded, failed"
+        timestamptz credited_at
+    }
+    call_reservation {
+        bigint reservation_id PK
+        varchar call_id UK
+        int line_id FK
+        int max_seconds
+        bigint reserved_kobo
+        varchar state "open, ended, settled"
+        timestamptz expires_at
+    }
+    call_charge {
+        bigint call_record_id PK,FK
+        int line_id FK "empty if not our line"
+        int seconds
+        bool on_net
+        bigint charged_kobo
+        bigint uncovered_kobo
+    }
+    sms_charge {
+        bigint sms_charge_id PK
+        varchar message_id UK
+        int line_id FK "empty if not our line"
+        varchar outcome
+        bigint charged_kobo
+    }
+    usage_rating {
+        bigint usage_record_id PK,FK
+        int line_id FK
+        bigint deducted_bytes
+        bigint uncovered_bytes
+    }
+```
+
+- Two tables stand alone: `catalogue_setting` (exactly one row: airtime limits, call and SMS rates, the
+  voucher values) and `catalogue_audit` (every catalogue change, append only by convention).
+- `ledger_entry` refuses `UPDATE`, `DELETE` and `TRUNCATE` by database triggers
+  ([ADR 0009](../adr/0009-ledger-append-only-in-the-database.md)). DBML cannot draw a trigger, so the
+  diagram does not show them.
+- A wallet row is created with the line's first ledger entry.
+
+## Vouchers
+
+```mermaid
+erDiagram
+    voucher_batch ||..o{ voucher : "name = batch, no foreign key"
+    voucher_batch |o--o{ voucher_event : "steps on a batch"
+    voucher |o--o{ voucher_event : "steps on a card"
+    line |o--o{ voucher : "used by"
+
+    voucher_batch {
+        bigint batch_id PK
+        varchar name UK "V-00007"
+        bigint face_value_kobo
+        int card_count "1 to 240"
+        varchar state
+        varchar requested_by
+        varchar approved_by
+        varchar printed_by
+        varchar idempotency_key UK
+    }
+    voucher {
+        bigint voucher_id PK
+        varchar card_number UK "20 digits, the serial"
+        varchar pin_hash "scrypt"
+        varchar pin_lookup UK "HMAC, finds a card by its PIN"
+        bigint face_value_kobo
+        varchar state
+        varchar batch
+        int used_by_line_id FK
+        timestamptz used_at
+    }
+    voucher_event {
+        bigint event_id PK
+        bigint batch_id FK
+        bigint voucher_id FK
+        varchar actor
+        varchar action
+        varchar reason
+    }
+```
+
+`voucher_attempt` (failures per card number) and `voucher_pin_attempt` (failures per phone number) stand
+alone on purpose: what was typed may belong to no card and no line. Cards made with the command line
+tool have a `batch` name with no `voucher_batch` row.
+
+## Metering, staff and network
+
+```mermaid
+erDiagram
+    staff_user ||--o{ staff_session : "signed in"
+    usage_record {
+        bigint id PK
+        varchar imsi "unique with period_start"
+        timestamptz period_start
+        timestamptz period_end
+        bigint bytes_up
+        bigint bytes_down
+    }
+    call_record {
+        bigint id PK
+        varchar call_id UK "the SIP Call-ID"
+        varchar from_msisdn
+        varchar to_msisdn
+        timestamptz started_at
+        timestamptz answered_at
+        timestamptz ended_at
+        varchar end_reason "one of six"
+    }
+    staff_user {
+        int staff_id PK
+        varchar email UK
+        varchar role "agent, admin, noc, auditor"
+        varchar password_hash "scrypt"
+        bool active
+        int failed_logins
+        timestamptz locked_until
+    }
+    staff_session {
+        int session_id PK
+        varchar token_hash UK "SHA-256"
+        int staff_id FK
+        timestamptz expires_at
+        timestamptz last_seen_at
+    }
+    network_report {
+        varchar host PK "core-cp, core-up, voice"
+        timestamptz taken_at
+        timestamptz received_at
+        text body "JSON"
+    }
+    network_enb {
+        varchar address PK
+        bool up
+        timestamptz since
+        timestamptz last_seen
+    }
+```
+
+`usage_record` and `call_record` have no foreign key to `line`. The meter knows an IMSI or a phone number,
+not a line, and a record must be kept even when no line matches. RatelBSS joins them when it rates or
+charges: `usage_record.imsi = line.imsi`, and a number in its national form `= line.msisdn`.
+
+## Rules the database keeps by itself
+
+| Rule | How |
+| ---- | --- |
+| A usage interval is stored once | unique (`imsi`, `period_start`) on `usage_record` |
+| A call is stored once | unique `call_id` on `call_record` |
+| A usage record is rated once, a call is charged once | the record's id is the primary key of `usage_rating` and `call_charge` |
+| One money movement per business event | unique (`line_id`, `kind`, `reference`) on `ledger_entry` |
+| The ledger is never changed | triggers on `ledger_entry` |
+| A payment is credited exactly when it succeeded | check `credited_iff_succeeded` on `payment` |
+| A used card says who used it and when | check `used_has_user` on `voucher` |
+| A bucket never gives more than it holds | check `used_within_total` on `allowance_bucket` |
+| A text to the SMS centre is charged once | unique `message_id` on `sms_charge` |
+| A customer text is queued once | unique `dedupe_key` on `customer_sms` |
+| A line with money, usage or history is never deleted | foreign keys with `ON DELETE RESTRICT` |
+| Deleting a staff account ends its sessions | `staff_session` is the only `ON DELETE CASCADE` |
+
+Conventions (names, types, migrations): [DATABASE_AND_MIGRATIONS.md](../DATABASE_AND_MIGRATIONS.md).
+
+## Personal data
+
+`customer`, `customer_nimc_record`, `customer_audit`, `customer_sms`, `usage_record`, `call_record` and
+`voucher_pin_attempt` describe a person. `line`, `sim` and `number` identify one through the phone
+number. Who may see what is in [data-flow.md](data-flow.md#personal-data). How long each is kept is not
+decided (`TODO` compliance, [PRODUCT_RULES.md](../PRODUCT_RULES.md), open decision 5).
+
+## RatelLink: MongoDB on core-cp
+
+Two databases on the same server, which answers on the local host only. MongoDB has no foreign keys; the
+lines below are the shared `imsi`.
+
+```mermaid
+erDiagram
+    sim_key ||--o| line_state : imsi
+    sim_key ||--o| ip_allocation : imsi
+    sim_key ||--o| subscribers : imsi
+    api_key ||--o{ audit_log : "made the change"
+
+    sim_key {
+        string imsi UK
+        object ki "encrypted envelope"
+        object opc "encrypted envelope"
+        date created_at
+    }
+    line_state {
+        string imsi UK
+        string status "provisioned, active, barred"
+        string msisdn
+        array apns
+        string ue_ip
+        string data_mode "full, slow, off"
+        date updated_at
+    }
+    ip_allocation {
+        string ue_ip UK
+        string imsi UK
+        string state "active, released"
+        date allocated_at
+        date released_at "held 24 hours"
+    }
+    api_key {
+        string api_key_id UK
+        string system_name
+        string status
+        array generations "hashes only"
+    }
+    audit_log {
+        date at
+        string api_key_id
+        string action
+        string imsi
+        object before
+        object after
+    }
+    subscribers {
+        string imsi UK
+        object security "keys in plain text, HSS fields"
+        array slice "data and ims sessions"
+        object ambr "speeds"
+    }
+```
+
+- `sim_key`, `line_state`, `ip_allocation`, `api_key` and `audit_log` are in the `ratel_link` database.
+- `subscribers` is in the `open5gs` database and belongs to RatelCore. RatelLink is its only writer, changes
+  named fields only, and deletes a document only when a line is deactivated.
+- Ki and OPc are encrypted in `sim_key` ([ADR 0006](../adr/0006-ki-opc-encryption-at-rest.md)). Open5GS needs
+  them in plain text in `subscribers`, so a backup of that database must be encrypted before it leaves
+  core-cp ([SECURITY_AND_PRIVACY.md](../SECURITY_AND_PRIVACY.md)).
