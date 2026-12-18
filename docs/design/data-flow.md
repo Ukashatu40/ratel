@@ -265,7 +265,7 @@ flowchart LR
 | NIMC's record with a **photo** | `customer_nimc_record`, in PostgreSQL | No screen shows it. An admin gets most of its text fields in the NCC file | NCC, without the photo |
 | NIN check outcomes and KYC decisions | `customer_audit` | agent, admin, auditor | nobody |
 | Phone number, IMSI, ICCID | `line`, `sim`, `number`; RatelLink | roles that read lines | core network; the number also to the carrier on a call to another network |
-| Who called whom, when, how long | `call_record`, MySQL on voice | roles that read lines, on the line page | nobody |
+| Who called whom, when, how long | `call_record`, MySQL on voice | agent, admin, auditor, on the line page | nobody |
 | Data used per interval | `usage_record` | roles that read lines | nobody |
 | Texts we send | `customer_sms` | nobody on screen | the customer |
 | Texts between phones | SMS centre on voice, until delivered, up to 72 hours | nobody | the receiver |

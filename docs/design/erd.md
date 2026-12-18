@@ -1,14 +1,23 @@
 # Entity relationship diagrams
 
-The database of the `app` deployable: one PostgreSQL database on bss-app, 32 tables. RatelLink's own
-MongoDB data is at the [end of this page](#ratellink-mongodb-on-core-cp).
+One diagram per database we own, not per service: a service without its own database has no ERD.
+
+| Service | Stores its data in | Diagram |
+| ------- | ------------------ | ------- |
+| RatelBSS, with RatelDesk, RatelPay and the Network page | PostgreSQL on bss-app, 32 tables | [ratelbss.dbml](ratelbss.dbml) |
+| RatelMeter | The **same** PostgreSQL: `usage_record` and `call_record`. RatelBSS's rating and charging tables have foreign keys to them, so they cannot be drawn apart. Its agents keep files only (spool, last reading) | [ratelbss.dbml](ratelbss.dbml), group `metering` |
+| RatelLink | MongoDB on core-cp, database `ratel_link`, 5 collections | [ratellink.dbml](ratellink.dbml) |
+| LTE core (Open5GS) | MongoDB on core-cp, database `open5gs`. Open5GS's own design | [subscribers](#ratellink-mongodb-on-core-cp), only what RatelLink writes |
+| Voice (Kamailio IMS) | MySQL on the voice VM. Kamailio's own design | [Call rows](#voice-mysql-on-the-voice-vm), only what we read |
+| `netwatch` | Nothing. Its reports are kept by RatelBSS | group `network` |
 
 ## See the full diagram
 
 1. Open [dbdiagram.io/d](https://dbdiagram.io/d).
-2. Copy all of [ratelbss.dbml](ratelbss.dbml) and paste it in the editor on the left.
+2. Copy all of [ratelbss.dbml](ratelbss.dbml), or [ratellink.dbml](ratellink.dbml), and paste it in the editor
+   on the left. To see one area, such as metering, hide the other table groups there.
 
-That file has every column, type, default, key, index and check, in six coloured groups. It is
+`ratelbss.dbml` has every column, type, default, key, index and check, in six coloured groups. It is
 generated from the SQLAlchemy models, so do not edit it by hand:
 
 ```bash
@@ -407,3 +416,34 @@ erDiagram
 - Ki and OPc are encrypted in `sim_key` ([ADR 0006](../adr/0006-ki-opc-encryption-at-rest.md)). Open5GS needs
   them in plain text in `subscribers`, so a backup of that database must be encrypted before it leaves
   core-cp ([SECURITY_AND_PRIVACY.md](../SECURITY_AND_PRIVACY.md)).
+
+## Voice: MySQL on the voice VM
+
+Kamailio makes these tables and most of their columns. We added three columns to its two accounting tables and read
+them for call records; we write nothing. Everything else in that MySQL belongs to the IMS.
+
+```mermaid
+erDiagram
+    acc {
+        int id PK "the agent remembers the last one read"
+        varchar method "INVITE or BYE"
+        varchar sip_code
+        varchar callid "the SIP Call-ID"
+        varchar from_tag
+        datetime time "the final reply"
+        varchar from_user "added by us"
+        varchar to_user "added by us"
+        int start_ts "added by us, when it arrived"
+    }
+    missed_calls {
+        int id PK
+        varchar callid
+        varchar sip_code "why it failed"
+        varchar from_user "added by us"
+        varchar to_user "added by us"
+        int start_ts "added by us"
+    }
+```
+
+`acc` has the answered calls and their ends, `missed_calls` the ones that failed. The call agent joins them into one
+`call_record` per Call-ID ([call-record-agreement.md](../call-record-agreement.md)).

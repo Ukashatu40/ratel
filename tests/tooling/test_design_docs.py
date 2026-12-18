@@ -24,6 +24,12 @@ from app.bss_lines.domain.state_machine import (
     OnExhaustion,
     validate_transition,
 )
+from ratel_link.domain.api_keys import ApiKeyRecord
+from ratel_link.domain.audit import AuditEntry
+from ratel_link.domain.ip_pool import IpAllocation
+from ratel_link.domain.line_state import LineState as RatelLinkLineState
+from ratel_link.domain.sim_keys import SimKeyDocument
+from ratel_link.repositories import mongo
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN = ROOT / "docs" / "design"
@@ -56,6 +62,31 @@ def test_the_database_diagram_matches_the_models() -> None:
     generator = _generator()
     expected = generator.render(generator.metadata())
     assert generator.OUTPUT.read_text() == expected, "run python scripts/docs/generate_dbml.py"
+
+
+def test_the_ratellink_diagram_matches_its_collections() -> None:
+    """MongoDB has no models to generate from, so the hand-written file is compared instead."""
+    text = (DESIGN / "ratellink.dbml").read_text()
+    tables = {
+        name: dict(
+            re.findall(r"^  ([a-z_]+) (?:string|object|date|number|array)\b(.*)$", body, re.M)
+        )
+        for name, body in re.findall(r"^Table (\w+) .*?\{\n(.*?)^\}", text, re.M | re.S)
+    }
+    stored = {
+        mongo.SIM_KEY: SimKeyDocument.__annotations__,
+        mongo.API_KEY: ApiKeyRecord.__annotations__,
+        mongo.AUDIT_LOG: AuditEntry.__annotations__,
+        mongo.IP_ALLOCATION: IpAllocation.__annotations__,
+        mongo.LINE_STATE: RatelLinkLineState.__annotations__,
+    }
+    assert {t: set(fields) for t, fields in tables.items()} == {
+        t: set(fields) for t, fields in stored.items()
+    }
+    unique = {
+        (t, f) for t, fs in tables.items() for f, s in fs.items() if re.search("pk|unique", s)
+    }
+    assert unique == set(mongo.UNIQUE_INDEXES)
 
 
 def test_every_table_is_in_the_erd_document() -> None:
@@ -110,7 +141,9 @@ def test_the_line_state_diagram_matches_the_state_machine() -> None:
     assert drawn == allowed
 
 
-@pytest.mark.parametrize("document", [*DOCUMENTS, DESIGN / "ratelbss.dbml"], ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "document", [*DOCUMENTS, *sorted(DESIGN.glob("*.dbml"))], ids=lambda p: p.name
+)
 def test_no_address_or_subscriber_number_is_published(document: Path) -> None:
     """The repository is public: no host address, phone number, IMSI or ICCID in the documents."""
     text = document.read_text()
