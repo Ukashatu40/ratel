@@ -1,0 +1,63 @@
+// RatelLink's own data: MongoDB on core-cp, database `ratel_link`. Paste into https://dbdiagram.io
+// MongoDB has no tables and no foreign keys. A table here is a collection, a column is a field, and a
+// line between two is the same IMSI or key id, which nothing in the database enforces.
+// tests/tooling/test_design_docs.py compares the fields and unique indexes with services/ratel_link.
+
+Project ratellink {
+  database_type: 'MongoDB'
+  Note: 'Contract 1 provisioning. No value here ever reaches RatelBSS except through the API.'
+}
+
+Table sim_key [headercolor: #B45309] {
+  imsi string [pk]
+  ki object [not null, note: 'Encrypted envelope v, alg, kid, nonce, ct']
+  opc object [not null, note: 'Encrypted envelope v, alg, kid, nonce, ct']
+  created_at date [not null]
+  Note: 'A SIM and its keys. Write only: no operation returns them (ADR 0006)'
+}
+
+Table line_state [headercolor: #1D4ED8] {
+  imsi string [pk]
+  status string [not null, note: 'provisioned, active, barred']
+  msisdn string
+  apns array [not null]
+  ue_ip string
+  speed_ul_mbps number
+  speed_dl_mbps number
+  data_mode string [note: 'full, slow, off']
+  updated_at date [not null]
+  Note: 'What RatelLink last wrote for the line'
+}
+
+Table ip_allocation [headercolor: #1D4ED8] {
+  ue_ip string [pk]
+  imsi string [unique, not null]
+  state string [not null, note: 'active, released']
+  allocated_at date [not null]
+  released_at date [note: 'Held for this line 24 hours']
+  Note: 'The fixed address of each line'
+}
+
+Table api_key [headercolor: #475569] {
+  api_key_id string [pk]
+  system_name string [not null]
+  status string [not null, note: 'active, disabled']
+  created_at date [not null]
+  generations array [not null, note: 'generation, secret_hash, created_at, expires_at, revoked_at']
+  Note: 'One calling system. Hashes only (ADR 0007)'
+}
+
+Table audit_log [headercolor: #475569] {
+  at date [not null]
+  api_key_id string [not null]
+  action string [not null]
+  imsi string [not null]
+  before object
+  after object
+  Note: 'Every change. Insert only, never holds a key'
+}
+
+Ref: line_state.imsi - sim_key.imsi
+Ref: ip_allocation.imsi - sim_key.imsi
+Ref: audit_log.imsi > sim_key.imsi
+Ref: audit_log.api_key_id > api_key.api_key_id
