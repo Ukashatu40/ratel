@@ -49,7 +49,9 @@ sudo systemd-run --wait --pipe --quiet -p User=ratel-netwatch -p EnvironmentFile
   /usr/bin/python3 -m netwatch.main --dry-run   # voice VM: add -p SupplementaryGroups=docker
 ```
 
-Units the VM does not have show as `inactive`: list the ones it has in `NETWATCH_SERVICES`. Then:
+Units the VM does not have show as `inactive`: list the ones it has in `NETWATCH_SERVICES`. A route the VM
+must have (the voice VM's way back to the phones through core-up) goes in `NETWATCH_ROUTES` and shows as
+`route:<name>`. Then:
 
 ```bash
 sudo systemctl enable --now ratel-netwatch.timer

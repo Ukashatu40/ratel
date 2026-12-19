@@ -14,7 +14,9 @@ from netwatch.collect import (
     container_states,
     gather,
     kamailio_stats,
+    parse_routes,
     prometheus,
+    route_state,
     s1_peers,
     unit_states,
 )
@@ -151,3 +153,60 @@ def test_core_up_reports_its_services_only() -> None:
 def test_an_unknown_role_is_refused() -> None:
     with pytest.raises(ValueError, match="NETWATCH_ROLE"):
         gather("bss-app", {}, _runner({}), lambda u: "", 1)
+
+
+def test_a_route_through_the_right_gateway_is_active_and_any_other_is_not() -> None:
+    assert route_state("10.46.0.0/16 via 192.0.2.43 dev eth0 \n", "192.0.2.43") == "active"
+    assert route_state("10.46.0.0/16 via 192.0.2.43 dev eth0", "192.0.2.43") == "active"
+    assert route_state("", "192.0.2.43") == "inactive"  # gone: the default gateway takes it
+    assert route_state("10.46.0.0/16 via 192.0.2.1 dev eth0 \n", "192.0.2.43") == "inactive"
+    # an address that only starts the same is another host
+    assert route_state("10.46.0.0/16 via 192.0.2.43 dev eth0 \n", "192.0.2.4") == "inactive"
+    assert route_state(None, "192.0.2.43") == "unknown"  # `ip` could not be run
+
+
+def test_the_routes_setting_is_read_strictly() -> None:
+    assert parse_routes("") == []
+    assert parse_routes(" ims-pool=10.46.0.0/16,192.0.2.43 ; ims=172.22.0.0/24, 192.0.2.44;") == [
+        ("ims-pool", "10.46.0.0/16", "192.0.2.43"),
+        ("ims", "172.22.0.0/24", "192.0.2.44"),
+    ]
+    for wrong in (
+        "ims-pool",
+        "ims-pool=10.46.0.0/16",
+        "ims-pool=10.46.0.1/16,192.0.2.43",  # not a network address
+        "ims-pool=10.46.0.0/16,core-up",
+        "bad name=10.46.0.0/16,192.0.2.43",
+        "=10.46.0.0/16,192.0.2.43",
+    ):
+        with pytest.raises(ValueError, match="NETWATCH_ROUTES"):
+            parse_routes(wrong)
+
+
+def test_a_vm_reports_the_routes_it_must_have_next_to_its_services() -> None:
+    asked: list[Sequence[str]] = []
+
+    def run(cmd: Sequence[str]) -> str:
+        asked.append(cmd)
+        if cmd[0] == "ip":
+            return "" if cmd[-1] == "172.22.0.0/24" else "10.46.0.0/16 via 192.0.2.43 dev eth0 \n"
+        if cmd[0] == "systemctl":
+            return "active\n"
+        return ""
+
+    conf = {
+        "NETWATCH_SERVICES": "docker",
+        "NETWATCH_ROUTES": "ims-pool=10.46.0.0/16,192.0.2.43;ims=172.22.0.0/24,192.0.2.44",
+    }
+    report = gather("core-up", conf, run, lambda url: "", 1)
+    assert report["services"] == [
+        {"name": "docker", "state": "active"},
+        {"name": "route:ims-pool", "state": "active"},
+        {"name": "route:ims", "state": "inactive"},
+    ]
+    assert ["ip", "-4", "route", "show", "exact", "10.46.0.0/16"] in asked
+
+
+def test_a_wrong_routes_setting_stops_the_report_like_a_wrong_role() -> None:
+    with pytest.raises(ValueError, match="NETWATCH_ROUTES"):
+        gather("voice", {"NETWATCH_ROUTES": "ims-pool"}, lambda cmd: "", lambda url: "", 1)
