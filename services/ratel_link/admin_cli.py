@@ -10,6 +10,8 @@
     python -m ratel_link.admin_cli api-key check-expiry
     python -m ratel_link.admin_cli rename-data-apn            (dry run: counts only)
     python -m ratel_link.admin_cli rename-data-apn --apply
+    python -m ratel_link.admin_cli router-mode --imsi 621002064730000 on     (ADR 0019)
+    python -m ratel_link.admin_cli router-mode --imsi 621002064730000 off
 
 A new API key is printed once, to stdout, and never goes through the logging system. No option
 accepts a key. Nothing here prints a hash or the encryption key.
@@ -23,18 +25,24 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from pydantic import ValidationError
+from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
 from common.logging import configure_logging
 from common.timeutil import utc_now
 from ratel_link.config import Settings
 from ratel_link.domain.api_keys import ApiKeyGeneration
+from ratel_link.domain.ip_pool import IpPool
 from ratel_link.repositories.mongo import (
+    ATTACH_IP_ALLOCATION,
     MongoApiKeyRepository,
+    MongoAuditLogRepository,
+    MongoIpAllocationRepository,
     MongoLineStateRepository,
+    MongoSimKeyRepository,
     MongoSubscriberRepository,
     ensure_indexes,
     open_database,
@@ -43,7 +51,12 @@ from ratel_link.repositories.ports import ApiKeyRepository
 from ratel_link.security.key_provider import write_new_key_file
 from ratel_link.services import api_key_admin
 from ratel_link.services.api_key_admin import ApiKeyError, KeyPolicy
+from ratel_link.services.audit_log import AuditLog
 from ratel_link.services.data_apn_rename import RenameReport, rename_data_apn
+from ratel_link.services.data_mode import SubscriberMissingError
+from ratel_link.services.ip_allocation import IpAllocator
+from ratel_link.services.line_activation import RouterModeUnavailableError, UnknownSimError
+from ratel_link.services.router_mode import RouterModeService
 
 
 @dataclass(frozen=True)
@@ -56,6 +69,8 @@ class Services:
     err: TextIO
     # apply -> report. Built only when this command runs: the other commands never open RatelCore.
     rename_data_apn: Callable[[bool], RenameReport] | None = None
+    # (imsi, enabled) -> None. Raises the router-mode service's errors.
+    set_router_mode: Callable[[str, bool], None] | None = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -91,6 +106,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="rename the data APN from internet to ratelplus.net (dry run unless --apply)",
     )
     rename.add_argument("--apply", action="store_true", help="make the change (default: count)")
+    router = commands.add_parser(
+        "router-mode", help="give a line an attach-only session first, for routers (ADR 0019)"
+    )
+    router.add_argument("--imsi", required=True, help="the line's IMSI")
+    router.add_argument("state", choices=["on", "off"])
     return parser
 
 
@@ -135,6 +155,22 @@ def run(args: argparse.Namespace, svc: Services) -> int:
                     f"dry run, nothing changed. subscribers to rename: {r.subscribers_found}, "
                     f"line records to rename: {r.lines_found}. Run again with --apply.\n"
                 )
+        elif args.command == "router-mode":
+            if svc.set_router_mode is None:
+                svc.err.write("error: router-mode is not available\n")
+                return 1
+            try:
+                svc.set_router_mode(args.imsi, args.state == "on")
+            except RouterModeUnavailableError:
+                svc.err.write("error: RATEL_LINK_ATTACH_POOL is not set\n")
+                return 1
+            except UnknownSimError:
+                svc.err.write("error: unknown line\n")
+                return 1
+            except SubscriberMissingError:
+                svc.err.write("error: the network has no record for this line; activate it\n")
+                return 1
+            svc.out.write(f"router mode {args.state}. It reaches the phone at its next attach.\n")
         elif args.action == "create":
             token = api_key_admin.create_system(svc.api_keys, args.id, args.name, now, svc.policy)
             _show_new_key(svc, token, args.id, 1)
@@ -184,6 +220,26 @@ def _generate_key_file(path: Path, err: TextIO) -> int:
     return 0
 
 
+# Who an admin CLI change is recorded as in RatelLink's audit log.
+ADMIN_CLI_ACTOR = "admin_cli"
+
+
+def _router_mode_service(settings: Settings, database: Database[Any]) -> RouterModeService:
+    attach = None
+    if settings.ratel_link_attach_pool is not None:
+        attach = IpAllocator(
+            MongoIpAllocationRepository(database, ATTACH_IP_ALLOCATION),
+            IpPool.from_cidr(settings.ratel_link_attach_pool),
+        )
+    return RouterModeService(
+        MongoSimKeyRepository(database),
+        MongoSubscriberRepository(database.client[settings.open5gs_db_name]),
+        MongoLineStateRepository(database),
+        attach,
+        AuditLog(MongoAuditLogRepository(database)),
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if (args.command, getattr(args, "action", None)) == ("key", "generate"):
@@ -210,6 +266,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             MongoLineStateRepository(database),
             apply,
         ),
+        set_router_mode=lambda imsi, enabled: _router_mode_service(
+            settings, database
+        ).set_router_mode(imsi, enabled, ADMIN_CLI_ACTOR),
     )
     try:
         return run(args, services)

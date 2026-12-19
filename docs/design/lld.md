@@ -51,7 +51,7 @@ flowchart LR
 | `app.bss_money` | Wallet, ledger, allowance, vouchers, payments, catalogue, prepaid control | `services/purchase.py`, `rating_job.py`, `call_charging.py`, `prepaid.py`, `payments.py`, `vouchers.py`, `voucher_batches.py`, `catalogue.py`; `gateways/paystack.py` |
 | `app.meter_api` | Usage and call records | `services/ingest.py`, `query.py`, `calls.py`, `reconcile.py` |
 | `app.network_watch` | The Network page | `services/network.py`; `domain/reports.py`, `registrations.py` |
-| `ratel_link` | SIM keys, addresses, subscriber documents | `services/line_activation.py`, `line_deactivation.py`, `data_mode.py`, `sim_import.py`, `ip_allocation.py`, `authentication.py` |
+| `ratel_link` | SIM keys, addresses, subscriber documents | `services/line_activation.py`, `line_deactivation.py`, `data_mode.py`, `router_mode.py`, `sim_import.py`, `ip_allocation.py`, `authentication.py` |
 | `meter_agent` | Reading counters and call records, the data gate | `agent.py`, `calls/agent.py`, `gate/agent.py`, `spool/` |
 | `netwatch` | The report of each network VM | `collect.py`, `main.py` |
 | `common` | Error shape, JSON logs with redaction, UTC time, kobo, password hashing | |
@@ -742,7 +742,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 
 | Module | Who calls | Operations |
 | ------ | --------- | ---------- |
-| `ratel_link.api` | RatelBSS, meter agent (API key) | `link_create_sim`, `link_activate_line`, `link_set_data_mode`, `link_deactivate_line`, `link_get_line`, `link_list_assignments` |
+| `ratel_link.api` | RatelBSS, meter agent (API key) | `link_create_sim`, `link_activate_line`, `link_set_data_mode`, `link_set_router_mode`, `link_deactivate_line`, `link_get_line`, `link_list_assignments` |
 | `meter_api.api` | Meter agents (API key) | `meter_ingest_usage`, `meter_get_usage`, `meter_ingest_calls`, `meter_get_calls` |
 | `bss_lines.api.data_gate` | Gate agent (API key) | `meter_get_data_blocks` |
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |

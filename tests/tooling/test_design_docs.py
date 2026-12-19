@@ -69,7 +69,9 @@ def test_the_ratellink_diagram_matches_its_collections() -> None:
     text = (DESIGN / "ratellink.dbml").read_text()
     tables = {
         name: dict(
-            re.findall(r"^  ([a-z_]+) (?:string|object|date|number|array)\b(.*)$", body, re.M)
+            re.findall(
+                r"^  ([a-z_]+) (?:string|object|date|number|array|boolean)\b(.*)$", body, re.M
+            )
         )
         for name, body in re.findall(r"^Table (\w+) .*?\{\n(.*?)^\}", text, re.M | re.S)
     }
@@ -78,6 +80,7 @@ def test_the_ratellink_diagram_matches_its_collections() -> None:
         mongo.API_KEY: ApiKeyRecord.__annotations__,
         mongo.AUDIT_LOG: AuditEntry.__annotations__,
         mongo.IP_ALLOCATION: IpAllocation.__annotations__,
+        mongo.ATTACH_IP_ALLOCATION: IpAllocation.__annotations__,
         mongo.LINE_STATE: RatelLinkLineState.__annotations__,
     }
     assert {t: set(fields) for t, fields in tables.items()} == {

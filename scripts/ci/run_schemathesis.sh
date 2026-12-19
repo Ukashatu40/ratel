@@ -94,6 +94,9 @@ with open(sys.argv[1], "w", encoding="utf-8") as out:
     json.dump({"slice": [{"session": [SYNTHETIC_IMS_SESSION]}]}, out)
 PY
   export RATEL_LINK_VOICE_TEMPLATE_FILE="$workdir/ims_template.json"
+  # Router mode (ADR 0019) answers 503 without an attach pool, and Schemathesis counts any 5xx as a
+  # server error, as for voice above. Any private network apart from the line pool will do here.
+  export RATEL_LINK_ATTACH_POOL=10.47.0.0/24
   export RATEL_LINK_KEY_FILE="$workdir/ratel_link.key"
 
   local up=""

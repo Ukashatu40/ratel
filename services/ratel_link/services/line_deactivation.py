@@ -47,7 +47,9 @@ class LineDeactivationService:
         allocator: IpAllocator,
         audit: AuditLog,
         now: Callable[[], datetime] = utc_now,
+        attach_allocator: IpAllocator | None = None,
     ) -> None:
+        self._attach_allocator = attach_allocator
         self._sims = sims
         self._subscribers = subscribers
         self._lines = lines
@@ -63,6 +65,8 @@ class LineDeactivationService:
 
         removed = self._subscribers.remove_line(imsi)
         self._allocator.release(imsi)
+        if self._attach_allocator is not None:
+            self._attach_allocator.release(imsi)
 
         if before is None or before.status == "provisioned":
             if removed:
@@ -71,7 +75,13 @@ class LineDeactivationService:
             log_event(log, logging.INFO, "line.deactivate.unchanged", api_key_id=api_key_id)
             return
 
-        after = LineState(imsi=imsi, status="provisioned", updated_at=self._now())
+        # A router line stays one (ADR 0019): its next activation puts the attach session back.
+        after = LineState(
+            imsi=imsi,
+            status="provisioned",
+            updated_at=self._now(),
+            router_mode=before.router_mode,
+        )
         self._lines.put(after)
         self._audit.append(
             "line.deactivate",

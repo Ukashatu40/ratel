@@ -13,6 +13,8 @@ from ratel_link.admin_cli import Services, build_parser, main, run
 from ratel_link.security.key_provider import read_key_file
 from ratel_link.services.api_key_admin import KeyPolicy
 from ratel_link.services.authentication import ApiPrincipal, authenticate
+from ratel_link.services.data_mode import SubscriberMissingError
+from ratel_link.services.line_activation import RouterModeUnavailableError, UnknownSimError
 from tests.ratel_link.fakes import FakeClock, InMemoryApiKeyRepository
 
 TOKEN_RE = re.compile(r"rlk_[a-z][a-z0-9-]{2,31}\.[A-Za-z0-9_-]{43}")
@@ -191,7 +193,7 @@ def test_no_option_accepts_a_key_or_a_secret() -> None:
                     walk(child)
 
     walk(build_parser())
-    assert options == {"--help", "--id", "--name", "--generation", "--out", "--apply"}
+    assert options == {"--help", "--id", "--name", "--generation", "--out", "--apply", "--imsi"}
 
 
 # --- key generate (needs no database) -----------------------------------------------------------
@@ -328,3 +330,41 @@ def test_rename_data_apn_without_the_service_fails_cleanly() -> None:
     h = Harness()
     assert h.cli("rename-data-apn") == 1
     assert "not available" in h.err.getvalue()
+
+
+# --- router-mode (ADR 0019) -----------------------------------------------------------------------
+
+
+def _router_harness(error: Exception | None = None) -> tuple[Harness, list[tuple[str, bool]]]:
+    h = Harness()
+    calls: list[tuple[str, bool]] = []
+
+    def switch(imsi: str, enabled: bool) -> None:
+        calls.append((imsi, enabled))
+        if error is not None:
+            raise error
+
+    h.services = dataclasses.replace(h.services, set_router_mode=switch)
+    return h, calls
+
+
+def test_router_mode_on_and_off_call_the_service() -> None:
+    h, calls = _router_harness()
+    assert h.cli("router-mode", "--imsi", "001010000000001", "on") == 0
+    assert "next attach" in h.out.getvalue()
+    assert h.cli("router-mode", "--imsi", "001010000000001", "off") == 0
+    assert calls == [("001010000000001", True), ("001010000000001", False)]
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (RouterModeUnavailableError(), "RATEL_LINK_ATTACH_POOL"),
+        (UnknownSimError(), "unknown line"),
+        (SubscriberMissingError(), "no record"),
+    ],
+)
+def test_router_mode_errors_are_one_line_and_exit_1(error: Exception, message: str) -> None:
+    h, _ = _router_harness(error)
+    assert h.cli("router-mode", "--imsi", "001010000000001", "on") == 1
+    assert message in h.err.getvalue() and h.out.getvalue() == ""

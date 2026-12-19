@@ -119,9 +119,14 @@ class SubscriberRepository(Protocol):
         ...
 
     def set_internet_speeds(
-        self, imsi: str, ambr: Mapping[str, Any], session_if_absent: Mapping[str, Any]
+        self,
+        imsi: str,
+        ambr: Mapping[str, Any],
+        session_if_absent: Mapping[str, Any],
+        position: int = 0,
     ) -> bool:
-        """Set the speed of the data session, or insert it at position 0 if it is not there.
+        """Set the speed of the data session, or insert it at `position` if it is not there
+        (0, or 1 after the attach session of a router line).
 
         A data session still named `internet` (OLD_DATA_APN) is renamed to DATA_APN in the same
         step. False if the line has no subscriber document.
@@ -131,6 +136,15 @@ class SubscriberRepository(Protocol):
     def remove_internet(self, imsi: str) -> bool:
         """Remove the data session, under either name, and leave the ims session. False if there
         is no document."""
+        ...
+
+    def set_attach_session(self, imsi: str, session: Mapping[str, Any]) -> bool:
+        """Put the attach-only session first, replacing any attach session there was (ADR 0019).
+        False if there is no document."""
+        ...
+
+    def remove_attach(self, imsi: str) -> bool:
+        """Remove the attach-only session. False if there is no document."""
         ...
 
     def imsis_with_old_data_apn(self) -> list[str]:

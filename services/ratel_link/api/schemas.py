@@ -43,6 +43,15 @@ class LineStatusResponse(BaseModel):
     ue_ip: str | None
     speed_ul_mbps: float | None
     speed_dl_mbps: float | None
+    router_mode: bool
+
+
+class RouterModeBody(BaseModel):
+    """Body of POST /v1/lines/{imsi}/router-mode (contract: RouterModeRequest). ADR 0019."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
 
 
 class AssignmentItem(BaseModel):

@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     ratel_link_key_id: str = Field(default="1", pattern=r"^[a-z0-9][a-z0-9._-]{0,31}$")
     # The pool of fixed addresses given to lines (Build Plan: 10.45.0.0/16 in the lab).
     ratel_link_ue_pool: str = "10.45.0.0/16"
+    # The pool of attach-only addresses of router lines (ADR 0019), apart from the line pool and
+    # inside the SMF's data pool. Unset: router mode is off. core-up must drop its traffic.
+    ratel_link_attach_pool: str | None = None
     # A subscriber document exported from the lab that has the ims session. Only that session is
     # used, for lines activated with voice; keep the file outside the repository. Without it,
     # activating a line with voice is refused (docs/RATELCORE_INTEGRATION_FACTS.md, N1).
@@ -56,6 +59,31 @@ class Settings(BaseSettings):
                 "RATEL_LINK_UE_POOL must be a private IPv4 network of at least 4 addresses"
             )
         return v
+
+    @field_validator("ratel_link_attach_pool", mode="before")
+    @classmethod
+    def _an_empty_attach_pool_is_unset(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("ratel_link_attach_pool")
+    @classmethod
+    def _attach_pool_is_a_private_ipv4_network(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        net = ipaddress.ip_network(v, strict=True)
+        if not isinstance(net, ipaddress.IPv4Network) or net.prefixlen > 30 or not net.is_private:
+            raise ValueError(
+                "RATEL_LINK_ATTACH_POOL must be a private IPv4 network of at least 4 addresses"
+            )
+        return v
+
+    @model_validator(mode="after")
+    def _attach_pool_is_apart_from_the_line_pool(self) -> Settings:
+        if self.ratel_link_attach_pool is not None and ipaddress.ip_network(
+            self.ratel_link_attach_pool
+        ).overlaps(ipaddress.ip_network(self.ratel_link_ue_pool)):
+            raise ValueError("RATEL_LINK_ATTACH_POOL must not overlap RATEL_LINK_UE_POOL")
+        return self
 
     @model_validator(mode="after")
     def _overlap_fits_in_key_lifetime(self) -> Settings:

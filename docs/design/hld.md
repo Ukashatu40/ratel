@@ -209,5 +209,6 @@ Each VM is a single point of failure: there is no second bss-app, core-cp, core-
 | Recharge cards with one 16-digit PIN | [0015](../adr/0015-recharge-cards-have-one-16-digit-pin.md) |
 | Data stops on core-up, not in the HSS | [0016](../adr/0016-data-is-stopped-on-core-up-not-in-the-hss.md) |
 | Calls to other networks through a trunk gateway | [0018](../adr/0018-off-net-calls-through-a-trunk-gateway-on-the-voice-vm.md) |
+| Router lines get an attach-only session first | [0019](../adr/0019-router-lines-get-an-attach-only-session-first.md) |
 
 Not decided yet: [DECISIONS_PENDING.md](../DECISIONS_PENDING.md).

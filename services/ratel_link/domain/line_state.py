@@ -29,6 +29,10 @@ class LineState:
     speed_ul_mbps: float | None = None
     speed_dl_mbps: float | None = None
     data_mode: DataMode | None = None
+    # A router line (ADR 0019): an attach-only session comes first. Kept when the line is
+    # deactivated, so the line is a router line again when it comes back.
+    router_mode: bool = False
+    attach_ip: str | None = None
 
     def to_document(self) -> dict[str, Any]:
         return {
@@ -40,6 +44,8 @@ class LineState:
             "speed_ul_mbps": self.speed_ul_mbps,
             "speed_dl_mbps": self.speed_dl_mbps,
             "data_mode": self.data_mode,
+            "router_mode": self.router_mode,
+            "attach_ip": self.attach_ip,
             "updated_at": self.updated_at,
         }
 
@@ -55,6 +61,8 @@ class LineState:
             speed_ul_mbps=doc.get("speed_ul_mbps"),
             speed_dl_mbps=doc.get("speed_dl_mbps"),
             data_mode=doc.get("data_mode"),
+            router_mode=bool(doc.get("router_mode", False)),
+            attach_ip=doc.get("attach_ip"),
         )
 
 
@@ -68,6 +76,7 @@ class LineView:
     ue_ip: str | None = None
     speed_ul_mbps: float | None = None
     speed_dl_mbps: float | None = None
+    router_mode: bool = False
 
     @classmethod
     def provisioned(cls) -> LineView:
@@ -83,4 +92,5 @@ class LineView:
             ue_ip=state.ue_ip,
             speed_ul_mbps=state.speed_ul_mbps,
             speed_dl_mbps=state.speed_dl_mbps,
+            router_mode=state.router_mode,
         )

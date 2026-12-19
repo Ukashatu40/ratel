@@ -25,6 +25,8 @@ Table line_state [headercolor: #1D4ED8] {
   speed_ul_mbps number
   speed_dl_mbps number
   data_mode string [note: 'full, slow, off']
+  router_mode boolean [note: 'A router line: attach-only session first (ADR 0019)']
+  attach_ip string [note: 'Address of the attach-only session, while active']
   updated_at date [not null]
   Note: 'What RatelLink last wrote for the line'
 }
@@ -36,6 +38,15 @@ Table ip_allocation [headercolor: #1D4ED8] {
   allocated_at date [not null]
   released_at date [note: 'Held for this line 24 hours']
   Note: 'The fixed address of each line'
+}
+
+Table attach_ip_allocation [headercolor: #1D4ED8] {
+  ue_ip string [pk]
+  imsi string [unique, not null]
+  state string [not null, note: 'active, released']
+  allocated_at date [not null]
+  released_at date [note: 'Held for this line 24 hours']
+  Note: 'The attach-only address of each router line (ADR 0019). Never in /v1/assignments'
 }
 
 Table api_key [headercolor: #475569] {
@@ -59,5 +70,6 @@ Table audit_log [headercolor: #475569] {
 
 Ref: line_state.imsi - sim_key.imsi
 Ref: ip_allocation.imsi - sim_key.imsi
+Ref: attach_ip_allocation.imsi - sim_key.imsi
 Ref: audit_log.imsi > sim_key.imsi
 Ref: audit_log.api_key_id > api_key.api_key_id
