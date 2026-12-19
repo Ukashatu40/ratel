@@ -51,7 +51,7 @@ class RouterModeBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool
+    enabled: StrictBool
 
 
 class AssignmentItem(BaseModel):

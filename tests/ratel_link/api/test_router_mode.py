@@ -215,6 +215,11 @@ def test_the_body_takes_only_enabled(env: Env) -> None:
     assert r.status_code == 422
 
 
+@pytest.mark.parametrize("value", [0, 1, "true", None])
+def test_enabled_must_be_a_real_boolean(env: Env, value: object) -> None:
+    assert env.post(f"{LINE}/router-mode", {"enabled": value}).status_code == 422
+
+
 def test_it_needs_an_api_key(env: Env) -> None:
     r = env.client.post(f"{LINE}/router-mode", json={"enabled": True})
     assert r.status_code == 401

@@ -242,6 +242,7 @@ def test_the_roles_file_names_nothing_but_the_collections_ratellink_uses() -> No
         ("{{RATEL_DB}}", "sim_key"),
         ("{{RATEL_DB}}", "api_key"),
         ("{{RATEL_DB}}", "ip_allocation"),
+        ("{{RATEL_DB}}", "attach_ip_allocation"),
         ("{{RATEL_DB}}", "line_state"),
         ("{{RATEL_DB}}", "audit_log"),
         ("{{CORE_DB}}", "subscribers"),
