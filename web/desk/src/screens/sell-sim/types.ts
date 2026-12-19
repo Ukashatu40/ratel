@@ -39,7 +39,8 @@ export interface Plan {
   slowDlMbps: number;
 }
 
-export interface CreateLineRequest { customerId: string; iccid: string; msisdn: string; planId: string }
+// routerDevice: a desk phone with WiFi (router mode, ADR 0019). A handset on such a line gets no internet.
+export interface CreateLineRequest { customerId: string; iccid: string; msisdn: string; planId: string; routerDevice?: boolean }
 
 // A line as the sale sees it. `lineId` is the API's integer id; the line page is still reached by IMSI.
 export interface CreatedLine { lineId: number; imsi: string; msisdn: string; planId: string; state: LineState; expiresAt: number | null } // expiresAt: Unix seconds, UTC

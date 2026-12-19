@@ -130,6 +130,26 @@ class RatelLinkClient:
             status=response.status_code,
         )
 
+    def set_router_mode(self, imsi: str, *, enabled: bool, idempotency_key: str) -> None:
+        """Send POST /v1/lines/{imsi}/router-mode (ADR 0019). Raise RatelLinkError on failure."""
+        url = f"{self._base}/v1/lines/{imsi}/router-mode"
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Idempotency-Key": idempotency_key,
+        }
+        try:
+            response = httpx.post(
+                url, json={"enabled": enabled}, headers=headers, timeout=self._timeout
+            )
+        except httpx.HTTPError as exc:
+            raise RatelLinkError(f"router-mode request failed ({type(exc).__name__})") from exc
+        if response.status_code == 200:
+            return
+        raise RatelLinkError(
+            f"RatelLink refused the router mode change ({response.status_code})",
+            status=response.status_code,
+        )
+
     def get_line(self, imsi: str) -> dict[str, Any]:
         url = f"{self._base}/v1/lines/{imsi}"
         headers = {"Authorization": f"Bearer {self._api_key}"}

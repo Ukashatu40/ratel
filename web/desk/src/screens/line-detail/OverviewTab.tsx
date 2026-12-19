@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, type Tone } from "../../components/ui";
 import { BarChart, RingChart } from "../../components/charts/charts";
+import { newIdempotencyKey } from "../../lib/api";
 import { formatBytesAuto, formatWAT, weekdayShort } from "../../lib/format";
-import { getNetwork } from "./api";
+import { useCan } from "../../lib/permissions";
+import { getNetwork, setRouterMode } from "./api";
 import type { LineDetail, NetworkCheck, NetworkDifference } from "./types";
 
 const STATUS: Record<NetworkCheck["status"], [Tone, string]> = {
@@ -92,6 +94,55 @@ function NetworkRows({ lineKey }: { lineKey: string }) {
   );
 }
 
+// What the SIM is in: a phone, or a desk phone with WiFi (router mode, ADR 0019). Staff who can sell lines can
+// switch it, to fix a wrong choice at the counter. The phone picks it up when it is powered off and on.
+function DeviceRow({ line, lineKey }: { line: LineDetail; lineKey: string }) {
+  const can = useCan();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const change = useMutation({
+    mutationFn: () => setRouterMode(lineKey, !line.routerDevice, newIdempotencyKey()),
+    onSuccess: () => {
+      setConfirming(false);
+      void queryClient.invalidateQueries({ queryKey: ["line", line.lineId] });
+      void queryClient.invalidateQueries({ queryKey: ["line"] });
+    },
+  });
+  const allowed = can("create_line") && line.state !== "terminated";
+  const to = line.routerDevice ? "a phone" : "a desk phone with WiFi";
+  return (
+    <>
+      <div className="ld-kv">
+        <span>Device</span>
+        <span>
+          {line.routerDevice ? "Desk phone with WiFi" : "Phone"}
+          {allowed && !confirming && (
+            <button type="button" className="btn btn--outline btn--sm" style={{ marginLeft: 8 }} onClick={() => setConfirming(true)}>Change</button>
+          )}
+        </span>
+      </div>
+      {confirming && (
+        <div className="ld-info" role="group" aria-label="Change device">
+          <p>
+            Make this line {to}?{" "}
+            {line.routerDevice
+              ? "Only do this if the SIM is in a phone or tablet: a desk phone's WiFi will lose the internet."
+              : "Only do this if the SIM is in a desk phone with WiFi: a phone on this line gets no internet."}{" "}
+            Then power the device off and on.
+          </p>
+          <div className="sell-actions">
+            <button type="button" className="btn" disabled={change.isPending} onClick={() => change.mutate()}>
+              {change.isPending ? "Changing..." : `Make it ${to}`}
+            </button>
+            <button type="button" className="btn btn--outline" disabled={change.isPending} onClick={() => { setConfirming(false); change.reset(); }}>Cancel</button>
+          </div>
+          {change.isError && <div className="alert alert--danger" role="alert">Not changed: {change.error.message}</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: string }) {
   const allowance = allowanceView(line);
   const used = allowance.fraction >= 1;
@@ -131,6 +182,7 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
         </section>
         <section className="card">
           <h2>Line profile</h2>
+          <DeviceRow line={line} lineKey={lineKey} />
           <div className="ld-kv"><span>Speed profile (plan)</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
           <NetworkRows lineKey={lineKey} />
         </section>

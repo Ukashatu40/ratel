@@ -13,7 +13,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from app.bss_lines.api.deps import get_db, require
@@ -108,6 +108,8 @@ class CreateLineRequest(BaseModel):
     iccid: str = Field(min_length=1, max_length=20)
     msisdn: str = Field(pattern=r"^234[0-9]{10}$")
     plan_id: int = Field(ge=1)
+    # A desk phone with WiFi (ADR 0019). Leave out for a handset.
+    router_device: StrictBool = False
 
 
 class LineOut(BaseModel):
@@ -120,6 +122,7 @@ class LineOut(BaseModel):
     state: str
     state_before_suspension: str | None
     expires_at: int | None
+    router_device: bool
 
 
 def _customer_out(c: CustomerRecord) -> CustomerOut:
@@ -145,6 +148,7 @@ def line_out(line: LineRecord) -> LineOut:
         state=line.state,
         state_before_suspension=line.state_before_suspension,
         expires_at=None if line.expires_at is None else to_epoch(line.expires_at),
+        router_device=line.router_device,
     )
 
 

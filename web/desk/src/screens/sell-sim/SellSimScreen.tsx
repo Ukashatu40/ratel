@@ -15,6 +15,24 @@ import "./SellSimScreen.css";
 const CONTINUE = ["Continue", "Continue", "Continue to review", "Create line"];
 const KYC_MESSAGE = "A line cannot be activated until KYC is verified.";
 
+// What the SIM goes into. A desk phone with WiFi needs router mode (ADR 0019) for its WiFi to reach the
+// internet; a phone must not have it, or it gets no internet. It can be changed later on the line's page.
+export function DeviceChoice({ deskPhone, onChange }: { deskPhone: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <fieldset className="card sell-device">
+      <legend><h2>Device</h2></legend>
+      <label className="sell-device__opt">
+        <input type="radio" name="device" checked={!deskPhone} onChange={() => onChange(false)} />
+        <span><b>Phone</b><span className="muted">A mobile phone or tablet.</span></span>
+      </label>
+      <label className="sell-device__opt">
+        <input type="radio" name="device" checked={deskPhone} onChange={() => onChange(true)} />
+        <span><b>Desk phone with WiFi</b><span className="muted">A fixed wireless desk phone that shares its internet over WiFi.</span></span>
+      </label>
+    </fieldset>
+  );
+}
+
 export default function SellSimScreen() {
   const queryClient = useQueryClient();
   const [step, setStep] = useState(0);
@@ -22,11 +40,12 @@ export default function SellSimScreen() {
   const [sim, setSim] = useState<FreeSim | null>(null);
   const [msisdn, setMsisdn] = useState("");
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [deskPhone, setDeskPhone] = useState(false); // router mode (ADR 0019): only for desk phones with WiFi
   const slot = useRef<KeySlot>({ signature: null, key: null }); // one key per distinct sale; a retry of the same sale reuses it
 
   const create = useMutation({
     mutationFn: () => {
-      const req = { customerId: customer!.id, iccid: sim!.iccid, msisdn, planId: plan!.planId };
+      const req = { customerId: customer!.id, iccid: sim!.iccid, msisdn, planId: plan!.planId, ...(deskPhone ? { routerDevice: true } : {}) };
       return createLine(req, keyFor(slot.current, JSON.stringify(req)));
     },
     onSuccess: () => {
@@ -42,7 +61,7 @@ export default function SellSimScreen() {
   const canContinue = [!!customer && !blocked, !!sim && !!msisdn, !!plan && kycVerified && !blocked, !!plan && kycVerified && !blocked][step];
 
   const reset = () => {
-    setStep(0); setCustomer(null); setSim(null); setMsisdn(""); setPlan(null);
+    setStep(0); setCustomer(null); setSim(null); setMsisdn(""); setPlan(null); setDeskPhone(false);
     create.reset();
   };
   const next = () => (step < 3 ? setStep(step + 1) : create.mutate());
@@ -59,12 +78,13 @@ export default function SellSimScreen() {
           {step === 0 && customer && <CustomerCard customer={customer} onChange={() => setCustomer(null)} />}
           {step > 0 && customer && <CustomerCard customer={customer} />}
           {step === 1 && <SimNumberStep sim={sim} msisdn={msisdn} onSim={setSim} onMsisdn={setMsisdn} />}
+          {step === 1 && <DeviceChoice deskPhone={deskPhone} onChange={setDeskPhone} />}
           {step === 2 && <PlanStep plan={plan} onPlan={setPlan} />}
           {step === 3 && (
             <div className="card">
               <h2>Review</h2>
               <p className="muted">Check the details on the right, then create the line. Next you collect the payment and activate it.</p>
-              {plan && <p style={{ marginTop: 8 }}>{plan.name} for {customer?.name}.</p>}
+              {plan && <p style={{ marginTop: 8 }}>{plan.name} for {customer?.name}, on {deskPhone ? "a desk phone with WiFi" : "a phone"}.</p>}
             </div>
           )}
         </div>

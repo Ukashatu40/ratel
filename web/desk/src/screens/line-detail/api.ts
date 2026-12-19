@@ -14,3 +14,5 @@ export const getHistory = (key: string): Promise<HistoryEntry[]> => (isMock() ? 
 // `msisdn` is the line's own number (the page has it already), so the mapper can tell outgoing from incoming.
 export const getCalls = (key: string, msisdn: string, cursor: string | null): Promise<CallsPage> =>
   isMock() ? mock.mockGetCalls(key, cursor) : real.getCalls(key, msisdn, cursor);
+export const setRouterMode = (key: string, enabled: boolean, idempotencyKey: string): Promise<void> =>
+  isMock() ? mock.mockSetRouterMode(key, enabled) : real.setRouterMode(key, enabled, idempotencyKey);

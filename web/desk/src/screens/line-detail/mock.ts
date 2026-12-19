@@ -1,5 +1,5 @@
 import { ApiError } from "../../lib/api";
-import { mockFindLine } from "../lines/mock";
+import { mockFindLine, mockRouterLines } from "../lines/mock";
 import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -34,6 +34,7 @@ export async function mockGetLine(key: string): Promise<LineDetail> {
     planEndsEpoch: current ? ends : null, allowanceEndedEpoch: !current && ends !== null && l.state !== "awaiting_activation" ? ends : null,
     allowanceTotalBytes: current ? p.total : 0, allowanceUsedBytes: current ? used : 0,
     buckets: current && ends !== null ? [{ bucketId: n, kind: "plan", name: l.planName, totalBytes: p.total, usedBytes: used, validFrom: ends - 7 * 86400, validTo: ends }] : [],
+    routerDevice: mockRouterLines.has(l.lineId),
     speedUlMbps: p.ul, speedDlMbps: p.dl,
     dailyUsage: Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10), bytes: Math.round((used / 7) * (0.4 + r() * 1.2)) })),
   };
@@ -96,4 +97,10 @@ export async function mockGetHistory(key: string): Promise<HistoryEntry[]> {
     if (l.state === "suspended") h.push({ at: now - 2 * 86400, from: "active", to: "suspended", actor: "Amina Yusuf", reason: "Customer request" });
   }
   return h.sort((a, b) => b.at - a.at);
+}
+
+export async function mockSetRouterMode(key: string, enabled: boolean): Promise<void> {
+  await wait(300);
+  const l = need(key);
+  if (enabled) mockRouterLines.add(l.lineId); else mockRouterLines.delete(l.lineId);
 }

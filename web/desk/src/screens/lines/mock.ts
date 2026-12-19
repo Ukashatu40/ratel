@@ -65,6 +65,8 @@ export const mockFindLine = (key: string | number): LineRow | undefined =>
 // For the sale: a line created by the sell journey, and its later states.
 export const mockNextLineId = (): number => Math.max(...lines.map((l) => l.lineId)) + 1;
 export const mockAddLine = (line: LineRow): void => { lines = [line, ...lines]; };
+// Lines sold or switched to desk phone mode (router mode, ADR 0019), by line id.
+export const mockRouterLines = new Set<number>();
 export const mockSetLineState = (lineId: number, state: LineState, planEndsEpoch: number | null): void => {
   lines = lines.map((l) => (l.lineId === lineId ? { ...l, state, planEndsEpoch } : l));
 };

@@ -348,6 +348,7 @@ def _line(row: Line) -> LineRecord:
         state=row.state,
         state_before_suspension=row.state_before_suspension,
         expires_at=None if row.expires_at is None else _utc(row.expires_at),
+        router_device=bool(row.router_device),
     )
 
 
@@ -398,9 +399,17 @@ class SqlLineSalesRepository:
         return row is not None
 
     def add_line(
-        self, *, customer_id: int, iccid: str, imsi: str, msisdn: str, plan_id: int
+        self,
+        *,
+        customer_id: int,
+        iccid: str,
+        imsi: str,
+        msisdn: str,
+        plan_id: int,
+        router_device: bool = False,
     ) -> LineRecord:
         row = Line(
+            router_device=router_device,
             customer_id=customer_id,
             iccid=iccid,
             imsi=imsi,

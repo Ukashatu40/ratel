@@ -1179,6 +1179,47 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/router-mode:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_line_router_mode
+      security:
+        - StaffSession: []
+      summary: Mark a line as a desk phone with WiFi, or not (ADR 0019).
+      description: |
+        Calls RatelLink's `link_set_router_mode` first; if it refuses, nothing changes (`502`, like
+        activation).
+        Anyone who can sell lines may do it, to fix a wrong choice at the counter (decided
+        2026-12-19). The phone picks it up at its next attach (power it off and on). A real change
+        is in the line's history; a repeat changes nothing. A terminated line answers `409`.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouterModeLineRequest"
+      responses:
+        "200":
+          description: The line, with the new setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/suspend:
     post:
       tags: [RatelBSS]
@@ -4286,6 +4327,19 @@ components:
         plan_id:
           type: integer
           minimum: 1
+        router_device:
+          type: boolean
+          default: false
+          description: |
+            A desk phone with WiFi (RatelLink router mode, ADR 0019). Leave out for a handset: a
+            handset on a router line has no internet.
+    RouterModeLineRequest:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
     ActivateLineRequest:
       type: object
       additionalProperties: false
@@ -4488,6 +4542,9 @@ components:
           type: [integer, "null"]
           minimum: 0
           description: Unix epoch seconds, UTC.
+        router_device:
+          type: boolean
+          description: A desk phone with WiFi (router mode, ADR 0019).
     TerminateLineRequest:
       type: object
       required: [reason]

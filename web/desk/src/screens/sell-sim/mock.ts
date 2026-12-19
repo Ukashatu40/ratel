@@ -1,6 +1,6 @@
 import { ApiError } from "../../lib/api";
 import { formatNaira } from "../../lib/format";
-import { mockAddLine, mockFindLine, mockNextLineId, mockSetLineState } from "../lines/mock";
+import { mockAddLine, mockFindLine, mockNextLineId, mockRouterLines, mockSetLineState } from "../lines/mock";
 import type { CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,6 +54,7 @@ export async function mockCreateLine(req: CreateLineRequest): Promise<CreatedLin
   const sim = mockSims.find((s) => s.iccid === req.iccid);
   const customer = mockCustomers.find((c) => c.id === req.customerId);
   const lineId = mockNextLineId();
+  if (req.routerDevice) mockRouterLines.add(lineId);
   const imsi = sim?.imsi ?? "621000000000150";
   mockAddLine({
     lineId, planId: req.planId, imsi, iccid: req.iccid, msisdn: req.msisdn, customerName: customer?.name ?? "Customer",
