@@ -124,6 +124,9 @@ class Line(Base, TimestampMixin):
     state: Mapped[str] = mapped_column(String(30))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     state_before_suspension: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # A desk phone with WiFi (ADR 0019): RatelLink gives it an attach-only session first, so its
+    # router can open the data session. Set at sale, switchable later. Not for handsets.
+    router_device: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     customer: Mapped[Customer] = relationship(back_populates="lines")
     plan: Mapped[Plan] = relationship()

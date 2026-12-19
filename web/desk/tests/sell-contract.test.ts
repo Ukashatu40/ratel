@@ -88,6 +88,15 @@ describe("stock and plans", () => {
 });
 
 describe("the sale", () => {
+  it("marks a desk phone sale, and leaves the field out for a phone", async () => {
+    answer(201, lineCreated);
+    await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1", routerDevice: true }, "k1");
+    expect(lastCall().body).toMatchObject({ router_device: true });
+    answer(201, lineCreated);
+    await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1", routerDevice: false }, "k2");
+    expect(lastCall().body).not.toHaveProperty("router_device");
+  });
+
   it("creates the line with integer ids and the stored number", async () => {
     answer(201, lineCreated);
     const line = await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1" }, "sale-key");

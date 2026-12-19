@@ -63,6 +63,25 @@ describe("Line detail page (mock mode)", () => {
     expect(screen.getByText(/from the last 30 days/i)).toBeInTheDocument();
   }, 15000);
 
+  it("shows the device and lets a seller switch it to a desk phone and back", async () => {
+    renderLineDetail("103");
+    const row = (await screen.findByText("Device", {}, { timeout: 5000 })).parentElement!;
+    expect(within(row).getByText("Phone")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Change" }));
+    expect(screen.getByText(/a phone on this line gets no internet/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Make it a desk phone with WiFi" }));
+    expect(await screen.findByText("Desk phone with WiFi", {}, { timeout: 5000 })).toBeInTheDocument();
+    await userEvent.click(within(screen.getByText("Device").parentElement!).getByRole("button", { name: "Change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Make it a phone" }));
+    await waitFor(() => expect(within(screen.getByText("Device").parentElement!).getByText("Phone")).toBeInTheDocument(), { timeout: 5000 });
+  });
+
+  it("does not offer the device switch to a role that cannot sell", async () => {
+    renderLineDetail("104", "Network Operations");
+    const row = (await screen.findByText("Device", {}, { timeout: 5000 })).parentElement!;
+    expect(within(row).queryByRole("button", { name: "Change" })).toBeNull();
+  });
+
   it("is still reachable by IMSI for the screens that link that way", async () => {
     renderLineDetail("621000000000100");
     expect(await screen.findByRole("heading", { name: /234 700 000 0100/ }, { timeout: 5000 })).toBeInTheDocument();
@@ -169,7 +188,7 @@ describe("Line detail page (mock mode)", () => {
 describe("Overview: the allowance from RatelBSS and the network check from RatelLink", () => {
   const PLAN_END = 1795000000;
   const base: LineDetail = {
-    lineId: 7, planId: "1", imsi: "621000000000150", iccid: "8923400000000000150", msisdn: "2347000000150", state: "active",
+    lineId: 7, planId: "1", imsi: "621000000000150", iccid: "8923400000000000150", msisdn: "2347000000150", state: "active", routerDevice: false,
     customerId: "1", customerName: "Demo Customer Three", planName: "Lab weekly",
     planEndsEpoch: PLAN_END, allowanceEndedEpoch: null, allowanceTotalBytes: 2e9, allowanceUsedBytes: 5e8,
     buckets: [{ bucketId: 1, kind: "plan", name: "Lab weekly", totalBytes: 2e9, usedBytes: 5e8, validFrom: PLAN_END - 7 * 86400, validTo: PLAN_END }],
@@ -182,7 +201,9 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
   function renderOverview(line: LineDetail, network: () => Promise<NetworkCheck>) {
     vi.spyOn(api, "getNetwork").mockImplementation(network);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(<QueryClientProvider client={queryClient}><OverviewTab line={line} lineKey="7" /></QueryClientProvider>);
+    // The device switch (router mode) reads the signed-in role, so the tab is rendered signed in.
+    const auth = { user: { name: "Test Staff", email: "staff@example.test", role: "Super Admin" as const }, ready: true, signIn: async () => {}, signOut: async () => {} };
+    return render(<AuthContext.Provider value={auth}><QueryClientProvider client={queryClient}><OverviewTab line={line} lineKey="7" /></QueryClientProvider></AuthContext.Provider>);
   }
   afterEach(() => vi.restoreAllMocks());
 

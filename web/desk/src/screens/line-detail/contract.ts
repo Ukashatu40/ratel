@@ -64,6 +64,7 @@ export function buildLineDetail(line: WireLine, customerName: string, plan: Wire
       bucketId: b.bucket_id, kind: b.source_kind, name: b.name, totalBytes: b.data_bytes_total, usedBytes: b.data_bytes_used, validFrom: b.valid_from, validTo: b.valid_to,
     })),
     speedUlMbps: plan?.speed_ul_mbps ?? 0, speedDlMbps: plan?.speed_dl_mbps ?? 0,
+    routerDevice: line.router_device ?? false,
     dailyUsage: Array.from({ length: 7 }, (_, i) => {
       const date = watDate(now - (6 - i) * DAY);
       return { date, bytes: perDay.get(date) ?? 0 };

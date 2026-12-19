@@ -15,7 +15,7 @@ export interface WirePlan {
   speed_ul_mbps: number; speed_dl_mbps: number; slow_ul_mbps: number; slow_dl_mbps: number;
   channels: string; on_exhaustion: "slow" | "stop"; state: "on_sale" | "retired";
 }
-export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null }
+export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null; router_device?: boolean }
 export interface WireLineWallet { line_id: number; balance_kobo: number; ledger_sum_kobo: number }
 export interface WirePurchase { price_kobo: number; net_kobo: number; vat_kobo: number; balance_kobo: number; valid_to: number | null; replayed: boolean }
 
@@ -57,7 +57,10 @@ export const planFromWire = (p: WirePlan): Plan => ({
   speedUlMbps: p.speed_ul_mbps, speedDlMbps: p.speed_dl_mbps, onExhaustion: p.on_exhaustion, slowUlMbps: p.slow_ul_mbps, slowDlMbps: p.slow_dl_mbps,
 });
 
-export const toWireCreateLine = (r: CreateLineRequest) => ({ customer_id: wireId(r.customerId), iccid: r.iccid, msisdn: r.msisdn, plan_id: wireId(r.planId) });
+export const toWireCreateLine = (r: CreateLineRequest) => ({
+  customer_id: wireId(r.customerId), iccid: r.iccid, msisdn: r.msisdn, plan_id: wireId(r.planId),
+  ...(r.routerDevice ? { router_device: true } : {}),
+});
 
 export const lineFromWire = (l: WireLine): CreatedLine => ({
   lineId: l.line_id, imsi: l.imsi, msisdn: l.msisdn, planId: String(l.plan_id), state: l.state, expiresAt: l.expires_at ?? null,

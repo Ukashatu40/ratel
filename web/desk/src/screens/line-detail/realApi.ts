@@ -1,4 +1,4 @@
-import { ApiError, apiGet } from "../../lib/api";
+import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { HIDDEN_CUSTOMER } from "../../lib/messages";
 import { wireId, type WireCustomer, type WireLine, type WirePlan } from "../sell-sim/contract";
 import { buildLineDetail, callsFromWire, historyFromWire, networkFromWire, usageFromWire, type WireCallList, type WireLineAllowance, type WireLineHistory, type WireLineNetworkCheck, type WireLineUsageList, type WireUsageRecord } from "./contract";
@@ -65,3 +65,8 @@ export const getCalls = (key: string, msisdn: string, cursor: string | null): Pr
 
 export const getHistory = (key: string): Promise<HistoryEntry[]> =>
   apiGet<WireLineHistory>(`/v1/lines/${wireId(key)}/history?page=1&page_size=200`).then(historyFromWire);
+
+// Mark the line as a desk phone with WiFi, or not (bss_set_line_router_mode, ADR 0019).
+export const setRouterMode = async (key: string, enabled: boolean, idempotencyKey: string): Promise<void> => {
+  await apiPost<WireLine>(`/v1/lines/${wireId(key)}/router-mode`, { enabled }, idempotencyKey);
+};

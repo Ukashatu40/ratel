@@ -40,6 +40,8 @@ class RatelLinkClientProto(Protocol):
         idempotency_key: str,
     ) -> None: ...
 
+    def set_router_mode(self, imsi: str, *, enabled: bool, idempotency_key: str) -> None: ...
+
 
 class ActivationError(Exception):
     """A legitimate refusal: KYC not verified, wrong state, RatelLink said no."""
@@ -120,6 +122,12 @@ def activate_line(
 
     for call in transition.calls:
         if call.endpoint == "/activate":
+            if line.router_device:
+                # A desk phone (ADR 0019): RatelLink records it first, so the activation writes
+                # the attach-only session ahead of the data session. Repeating it changes nothing.
+                client.set_router_mode(
+                    line.imsi, enabled=True, idempotency_key=f"{idempotency_key}:router"
+                )
             client.activate(
                 imsi=line.imsi,
                 msisdn=line.msisdn,

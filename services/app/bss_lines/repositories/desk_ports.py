@@ -193,6 +193,7 @@ class LineRecord:
     state: str
     state_before_suspension: str | None
     expires_at: datetime | None
+    router_device: bool = False
 
 
 class LineSalesRepository(Protocol):
@@ -209,7 +210,14 @@ class LineSalesRepository(Protocol):
         ...
 
     def add_line(
-        self, *, customer_id: int, iccid: str, imsi: str, msisdn: str, plan_id: int
+        self,
+        *,
+        customer_id: int,
+        iccid: str,
+        imsi: str,
+        msisdn: str,
+        plan_id: int,
+        router_device: bool = False,
     ) -> LineRecord:
         """A new line in `awaiting_activation`."""
         ...

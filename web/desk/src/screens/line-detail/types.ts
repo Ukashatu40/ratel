@@ -21,6 +21,7 @@ export interface LineDetail {
   buckets: AllowanceBucket[];         // valid now or still to come, soonest end first
   speedUlMbps: number;                // the plan's speeds, as sold
   speedDlMbps: number;
+  routerDevice: boolean;              // a desk phone with WiFi (router mode, ADR 0019)
   dailyUsage: { date: string; bytes: number }[];       // last 7 days, oldest first, date as YYYY-MM-DD
 }
 

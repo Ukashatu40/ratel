@@ -14,7 +14,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
 from app.bss_lines.api.deps import get_db, get_settings, now_utc, require
@@ -43,6 +43,8 @@ from app.bss_lines.services.lifecycle import (
     terminate_line,
 )
 from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkError
+from app.bss_lines.services.router_line import LineNotFound as RouterLineNotFound
+from app.bss_lines.services.router_line import LineTerminated, set_router_device
 from app.config import Settings
 from common.errors import ApiError
 
@@ -108,6 +110,14 @@ class ActivateLineRequest(BaseModel):
 
     speed_ul_mbps: float | None = Field(default=None, gt=0)
     speed_dl_mbps: float | None = Field(default=None, gt=0)
+
+
+class RouterModeRequest(BaseModel):
+    """The body of `bss_set_line_router_mode` (ADR 0019)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
 
 
 class CareActionRequest(BaseModel):
@@ -188,6 +198,39 @@ def activate(
         raise _refused(exc) from None
     except IdempotencyConflictError:
         raise _same_key_other_line() from None
+    except RatelLinkError:
+        raise _network_said_no() from None
+    return _the_line(session, line_id)
+
+
+@router.post("/lines/{line_id}/router-mode", response_model=LineOut)
+def set_router_mode(
+    line_id: LineId,
+    body: RouterModeRequest,
+    staff: Annotated[StaffRecord, Depends(require(Permission.CREATE_LINE))],
+    session: Db,
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+    client: Annotated[RatelLinkClient, Depends(get_client)],
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> LineOut:
+    """Mark the line as a desk phone with WiFi, or not (contract `bss_set_line_router_mode`).
+
+    Anyone who can sell lines may do it. RatelLink is told first; the phone picks it up at its next
+    attach (power it off and on). A repeat changes nothing.
+    """
+    try:
+        set_router_device(
+            lines,
+            client,
+            line_id,
+            enabled=body.enabled,
+            actor=f"staff:{staff.staff_id}",
+            idempotency_key=_key(idempotency_key),
+        )
+    except RouterLineNotFound:
+        raise _not_found() from None
+    except LineTerminated:
+        raise ApiError(409, "conflict", "The line is terminated.") from None
     except RatelLinkError:
         raise _network_said_no() from None
     return _the_line(session, line_id)

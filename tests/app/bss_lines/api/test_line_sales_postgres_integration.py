@@ -81,7 +81,7 @@ def test_a_sale_takes_the_sim_and_the_number_and_waits_for_activation(
     assert response.json() == {
         "line_id": 1, "customer_id": 1, "iccid": "8923400000000000001", "imsi": "621000000000001",
         "msisdn": "2348000000001", "plan_id": 1, "state": "awaiting_activation",
-        "state_before_suspension": None, "expires_at": None,
+        "state_before_suspension": None, "expires_at": None, "router_device": False,
     }  # fmt: skip
     assert states(db) == {
         "sims": ["in_use", "in_stock"], "numbers": ["in_use", "available"],
@@ -211,3 +211,16 @@ def test_a_line_row_in_a_session_matches_the_contract(desk: TestClient) -> None:
     session: Session = desk.factory()  # type: ignore[attr-defined]
     with session:
         assert session.execute(text("SELECT count(*) FROM line")).scalar() == 1
+
+
+def test_a_desk_phone_sale_keeps_the_setting(desk: TestClient) -> None:
+    response = desk.post("/v1/lines", json=sale(router_device=True))
+    assert response.status_code == 201 and response.json()["router_device"] is True
+    assert desk.get("/v1/lines/1").json()["router_device"] is True
+
+
+def test_a_repeat_with_another_device_choice_is_not_the_same_sale(desk: TestClient) -> None:
+    headers = {"Idempotency-Key": "sale-desk"}
+    assert desk.post("/v1/lines", json=sale(router_device=True), headers=headers).status_code == 201
+    other = desk.post("/v1/lines", json=sale(), headers=headers)
+    assert other.status_code == 409  # the same key with a different body
