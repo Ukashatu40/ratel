@@ -199,7 +199,7 @@ The data APN is `ratelplus.net` from the release that carries ADR 0017. Subscrib
 it still have `internet`. After installing that release on core-cp:
 
 1. Dry run, as the service user with the service's own settings (counts only, changes nothing):
-   `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli rename-data-apn`
+   `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current -p Environment=PYTHONPATH=/opt/ratel-link/current/services /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli rename-data-apn`
 2. Change the phones still set to APN `internet` to `ratelplus.net` (type `default,supl`).
 3. Run it again with `--apply`. It prints how many subscribers and line records it renamed.
 4. Each phone picks it up at its next attach (airplane mode off and on). The MME log must show
@@ -215,7 +215,7 @@ For fixed wireless routers (desk phones with WiFi) whose WiFi gets no internet w
 `ratel-attach.nft` loaded on core-up first, see deploy/core-up/README.md) and the indexes of
 `attach_ip_allocation` (`admin_cli init-db`, safe to run again).
 
-1. `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli router-mode --imsi <imsi> on`
+1. `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current -p Environment=PYTHONPATH=/opt/ratel-link/current/services /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli router-mode --imsi <imsi> on`
 2. Power-cycle the phone. The SMF log shows `APN[attach]` with an address in the attach pool, then
    `APN[ratelplus.net]` with the line's own address, and no more `APN duplicated`.
 3. Browse on the phone's WiFi: traffic on `ogstun` uses the line's own address. The counters of

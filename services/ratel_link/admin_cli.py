@@ -220,8 +220,9 @@ def _generate_key_file(path: Path, err: TextIO) -> int:
     return 0
 
 
-# Who an admin CLI change is recorded as in RatelLink's audit log.
-ADMIN_CLI_ACTOR = "admin_cli"
+# Who an admin CLI change is recorded as in RatelLink's audit log. It must be a valid api_key_id
+# (is_api_key_id: lowercase letters, digits and hyphens), or the audit entry is refused.
+ADMIN_CLI_ACTOR = "admin-cli"
 
 
 def _router_mode_service(settings: Settings, database: Database[Any]) -> RouterModeService:
