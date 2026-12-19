@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.bss_money.domain.entries import new_posting
+from app.bss_money.domain.money_sms import top_up_sms
 from app.bss_money.domain.payments import (
     ABANDON_AFTER_SECONDS,
     CURRENCY,
@@ -228,11 +229,19 @@ def settle_payment(
                 got_kobo=verification.amount_kobo,
             )
             return SettleStatus.MISMATCH
-        post_entry(
+        posted = post_entry(
             repositories.ledger,
             new_posting(
                 locked.line_id, locked.amount_kobo, "top_up", f"payment-{locked.payment_id}"
             ),
+        )
+        sms = top_up_sms(
+            entry_id=posted.entry_id,
+            amount_kobo=locked.amount_kobo,
+            balance_kobo=posted.balance_kobo,
+        )
+        repositories.sms.add(
+            line_id=locked.line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
         )
         repositories.payments.mark_succeeded(locked.payment_id, verification.provider_txn_id, now)
     log_event(

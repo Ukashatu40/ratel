@@ -23,6 +23,7 @@ from datetime import datetime
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_money.domain.allowance import bucket_for
 from app.bss_money.domain.entries import new_posting
+from app.bss_money.domain.money_sms import purchase_sms
 from app.bss_money.domain.plans import Bundle, Plan
 from app.bss_money.domain.purchase import OfferKind, split_vat
 from app.bss_money.repositories.ports import PurchaseRepositories, PurchaseScope
@@ -173,6 +174,19 @@ def _buy_locked(
         post_entry(repositories.ledger, new_posting(line_id, -vat, "vat", reference))
     bucket = bucket_for(offer, 0, now)
     bucket_id = repositories.purchases.add_bucket(line_id, bucket)
+    # The customer is told in the same transaction, so the SMS exists exactly when the purchase
+    # does. A replay (the same reference) returned above and queues nothing.
+    sms = purchase_sms(
+        bucket_id=bucket_id,
+        offer_name=offer.name,
+        is_plan=isinstance(offer, Plan),
+        data_bytes=bucket.data_bytes_total,
+        valid_to=bucket.valid_to,
+        balance_kobo=balance - price,
+    )
+    repositories.sms.add(
+        line_id=line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
+    )
     log_event(
         log,
         logging.INFO,

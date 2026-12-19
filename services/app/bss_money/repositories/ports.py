@@ -312,6 +312,7 @@ class RedemptionRepositories:
     vouchers: VoucherRepository
     ledger: LedgerRepository
     lines: LineLookup
+    sms: CustomerSmsRepository  # the top-up SMS, queued with the credit (domain/money_sms.py)
 
 
 RedemptionScope = Callable[[], AbstractContextManager[RedemptionRepositories]]
@@ -379,6 +380,7 @@ class PaymentRepositories:
     payments: PaymentRepository
     ledger: LedgerRepository
     lines: LineLookup
+    sms: CustomerSmsRepository  # the top-up SMS, queued with the credit (domain/money_sms.py)
 
 
 PaymentScope = Callable[[], AbstractContextManager[PaymentRepositories]]
@@ -409,6 +411,7 @@ class PurchaseRepositories:
 
     purchases: PurchaseRepository
     ledger: LedgerRepository
+    sms: CustomerSmsRepository  # the purchase SMS, queued with the bucket (domain/money_sms.py)
 
 
 PurchaseScope = Callable[[], AbstractContextManager[PurchaseRepositories]]

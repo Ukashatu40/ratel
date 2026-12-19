@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from app.bss_lines.models.lines import CustomerSms
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry
@@ -166,6 +167,7 @@ def test_crediting_a_wallet_buying_a_plan_and_reading_the_balance(
     assert "bought for 100000 kobo (VAT 6977); balance 150000" in capsys.readouterr().out
     assert _count(database, AllowanceBucket) == 1
     assert _count(database, LedgerEntry) == 3  # the credit, the purchase and its VAT
+    assert _count(database, CustomerSms) == 2  # one top-up SMS (not two) and one purchase SMS
 
 
 def test_what_cannot_be_credited_or_bought_is_refused(

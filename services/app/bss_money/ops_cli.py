@@ -41,10 +41,15 @@ from sqlalchemy.orm import Session
 from app.bss_lines.models.lines import Bundle as BundleRow
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.domain.entries import InvalidPosting, new_posting
+from app.bss_money.domain.money_sms import top_up_sms
 from app.bss_money.domain.plans import Bundle, OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import PurchaseRepositories
-from app.bss_money.repositories.sql import SqlLedgerRepository, SqlPurchaseRepository
+from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
+    SqlLedgerRepository,
+    SqlPurchaseRepository,
+)
 from app.bss_money.services.ledger import post_entry
 from app.bss_money.services.purchase import PurchaseError, buy_offer
 from app.config import Settings
@@ -119,7 +124,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
         with sessions() as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), SqlLedgerRepository(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session),
+                SqlLedgerRepository(session),
+                SqlCustomerSmsRepository(session),
+            )
 
     try:
         with sessions() as session, session.begin():
@@ -254,6 +263,13 @@ def _wallet(args: argparse.Namespace, session: Session) -> int:
         raise ValueError("a credit must be a positive amount")
     posting = new_posting(args.line_id, args.amount_kobo, "top_up", f"manual:{args.reference}")
     result = post_entry(ledger, posting)
+    sms = top_up_sms(
+        entry_id=result.entry_id, amount_kobo=args.amount_kobo, balance_kobo=result.balance_kobo
+    )
+    # Queued once per ledger entry: a replayed reference queues nothing new.
+    SqlCustomerSmsRepository(session).add(
+        line_id=args.line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
+    )
     log_event(
         log,
         logging.WARNING,
