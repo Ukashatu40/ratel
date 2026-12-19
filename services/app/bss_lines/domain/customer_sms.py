@@ -21,6 +21,8 @@ class SmsKind(StrEnum):
     DATA_FINISHED = "data_finished"  # the data ran out
     PLAN_ENDING = "plan_ending"  # the plan ends within a day
     PLAN_ENDED = "plan_ended"  # the plan ended
+    TOP_UP = "top_up"  # money added to the wallet (voucher, payment, manual credit)
+    PURCHASE = "purchase"  # a plan or bundle bought (desk, 555, RatelPay, auto-renew)
 
 
 def national_number(msisdn: str) -> str:

@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 vouchers=SqlVoucherRepository(session),
                 ledger=SqlLedgerRepository(session),
                 lines=SqlLineLookup(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     app.state.redemption_scope = redemption_scope
@@ -174,7 +175,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # One transaction per purchase: the debit, its VAT entry and the bucket go together or not.
         with app.state.session_factory() as session, session.begin():
             yield PurchaseRepositories(
-                purchases=SqlPurchaseRepository(session), ledger=SqlLedgerRepository(session)
+                purchases=SqlPurchaseRepository(session),
+                ledger=SqlLedgerRepository(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     app.state.purchase_scope = purchase_scope
@@ -249,6 +252,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 payments=SqlPaymentRepository(session),
                 ledger=SqlLedgerRepository(session),
                 lines=SqlLineLookup(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     app.state.payment_scope = payment_scope

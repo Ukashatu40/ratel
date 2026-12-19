@@ -1,4 +1,4 @@
-# SMS to customers: welcome, call summaries and data warnings
+# SMS to customers: welcome, call summaries, data warnings, top-ups and purchases
 
 Decided by the project lead on 2026-11-25. The app sends two kinds of SMS to customers, from the
 short number 555 (647 until 2026-11-25; changed before launch, so nothing announced 647):
@@ -11,10 +11,18 @@ short number 555 (647 until 2026-11-25; changed before launch, so nothing announ
 | `data_finished` | the line ran out of data | `Ratelplus: your data is finished. Calls and texts still work. Text MENU to 555 to buy a bundle.` (on a plan that slows: browsing is now slow) |
 | `plan_ending` | the plan ends within a day and no renewal is waiting | `Ratelplus: your plan ends on 13 Dec at 18:00. Text MENU to 555 to renew and keep browsing.` |
 | `plan_ended` | the line expired (only within a day of the end) | `Ratelplus: your plan has ended. Calls and texts still work. Text MENU to 555 to renew and browse again.` |
+| `top_up` | money added to the wallet: a voucher, a payment through RatelPay, a manual credit (`ops_cli wallet credit`) | `N25,000 added to your Ratelplus line. Balance N25,000. Text MENU to 555.` |
+| `purchase` | a plan or a bundle bought: RatelDesk, 555, RatelPay or the automatic renewal | `Ratel Max 30 is active: 1TB until 18 Jan. Balance N0. Text MENU to 555.` |
 
 The four data warnings were added on 2026-12-11 (customer satisfaction work, project lead). The rating
 job queues them after it has judged each line (`bss_money/domain/data_warnings.py`), once per bucket
 or end date, so a warning arrives within about five minutes of the change. Times are West Africa Time.
+
+The top-up and purchase SMS were added on 2026-12-19 (project lead), because a customer who
+topped up or bought a bundle was told nothing (`bss_money/domain/money_sms.py`). Money is shown in
+whole naira when it is whole (N25,000, not N25,000.00). An offer name the SMS cannot carry (other
+characters than plain ASCII, or too long for one SMS) is replaced by "Your plan" or "Your bundle",
+so a name can never make a purchase fail.
 
 When the wallet could not cover the whole call, the summary says so and how to top up:
 `Last call to 08031234567: 2m 15s, cost N22.50, N7.50 unpaid. Balance N0.00. Text BUY 500 to 555 to top up.`
@@ -31,6 +39,10 @@ do not show it.
    - activation (bss_lines, `services/activation.py`): the welcome, key `welcome:<line>`;
    - call charging (bss_money, `services/call_charging.py`): the summary, key `call:<call record>`,
      with the balance after the charge.
+   - a top-up (bss_money, `services/vouchers.py`, `services/payments.py`, `ops_cli.py`): key
+     `top_up:<ledger entry>`, with the balance after the credit;
+   - a purchase (bss_money, `services/purchase.py`): key `purchase:<bucket>`, with the offer's data,
+     its end date and the balance after the purchase.
    The key is unique, so a replayed activation or a call handled twice queues nothing more. An SMS
    problem can never fail what it reports. The text is final when queued.
 2. The voice VM asks bss-app what is due (`GET /v1/pay/customer-sms`): unsent SMS of lines in
@@ -58,6 +70,8 @@ No call summary is sent while call charging is off (`CALL_CHARGING_FROM` unset).
 ## Rules
 
 - One welcome per line, ever. Lines activated before this was deployed get none (no backfill).
+- One top-up SMS per credit and one purchase SMS per plan or bundle bought. A replayed credit or
+  purchase (the same reference) queues nothing more.
 - One summary per charged call. Calls that cost nothing (unanswered, before charging started, from
   another network) get none.
 - A line not in service (suspended, terminated) is not sent anything while it is not.

@@ -34,6 +34,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.bss_money.domain.entries import new_posting
+from app.bss_money.domain.money_sms import top_up_sms
 from app.bss_money.domain.pins import decoy_hash, hash_pin, pin_lookup, verify_pin
 from app.bss_money.domain.vouchers import (
     ATTEMPT_WINDOW_SECONDS,
@@ -48,6 +49,7 @@ from app.bss_money.domain.vouchers import (
     new_pin,
 )
 from app.bss_money.repositories.ports import (
+    CustomerSmsRepository,
     LedgerRepository,
     NewVoucher,
     RedemptionScope,
@@ -96,6 +98,7 @@ def redeem_voucher(
     card_number: str,
     pin: str,
     now: datetime,
+    sms: CustomerSmsRepository | None = None,
 ) -> RedeemResult:
     """Credit the card's face value to the line's wallet, once, if the number and PIN are right.
 
@@ -121,6 +124,7 @@ def redeem_voucher(
         pin=pin,
         now=now,
         record_failure=lambda: vouchers.record_failed_attempt(card_number, now),
+        sms=sms,
     )
 
 
@@ -133,6 +137,7 @@ def redeem_single_pin(
     pin: str,
     pin_key: bytes,
     now: datetime,
+    sms: CustomerSmsRepository | None = None,
 ) -> RedeemResult:
     """Credit the card whose PIN this is (typed alone, ADR 0015) to the line's wallet, once.
 
@@ -156,6 +161,7 @@ def redeem_single_pin(
         pin=pin,
         now=now,
         record_failure=lambda: vouchers.record_pin_failure(msisdn, now),
+        sms=sms,
     )
 
 
@@ -168,6 +174,7 @@ def _redeem_found(
     pin: str,
     now: datetime,
     record_failure: Callable[[], None],
+    sms: CustomerSmsRepository | None = None,
 ) -> RedeemResult:
     """Everything after the card (or no card) is found, under its lock: check, then credit."""
     # The same slow hash whether or not the card exists, so the time taken says nothing.
@@ -204,7 +211,17 @@ def _redeem_found(
         record_failure()
         return RedeemResult(RedeemStatus.REFUSED)
     posting = new_posting(line_id, card.face_value_kobo, "top_up", f"voucher-{card.voucher_id}")
-    _, balance = ledger.append(posting)
+    stored, balance = ledger.append(posting)
+    if sms is not None:  # the scopes below always pass it; direct callers (tests) may not
+        message = top_up_sms(
+            entry_id=stored.entry_id, amount_kobo=card.face_value_kobo, balance_kobo=balance
+        )
+        sms.add(
+            line_id=line_id,
+            kind=message.kind.value,
+            dedupe_key=message.dedupe_key,
+            text=message.text,
+        )
     log_event(log, logging.INFO, "voucher.redeemed", line_id=line_id, voucher_id=card.voucher_id)
     return RedeemResult(RedeemStatus.REDEEMED, card.face_value_kobo, balance)
 
@@ -296,6 +313,7 @@ def redeem_for_number(
             card_number=card_number,
             pin=pin,
             now=now,
+            sms=repositories.sms,
         )
 
 
@@ -317,4 +335,5 @@ def redeem_single_pin_for_number(
             pin=pin,
             pin_key=pin_key,
             now=now,
+            sms=repositories.sms,
         )

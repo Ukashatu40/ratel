@@ -10,14 +10,18 @@ import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from app.bss_lines.models.lines import Line
+from app.bss_lines.models.lines import CustomerSms, Line
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.domain.entries import new_posting
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.repositories.ports import PurchaseRepositories
-from app.bss_money.repositories.sql import SqlLedgerRepository, SqlPurchaseRepository
+from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
+    SqlLedgerRepository,
+    SqlPurchaseRepository,
+)
 from app.bss_money.services.ledger import post_entry
 from app.bss_money.services.purchase import (
     InsufficientFunds,
@@ -48,7 +52,11 @@ class Shop:
     @contextmanager
     def scope(self) -> Iterator[PurchaseRepositories]:
         with Session(self.engine) as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), SqlLedgerRepository(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session),
+                SqlLedgerRepository(session),
+                SqlCustomerSmsRepository(session),
+            )
 
     def seed(self, state: str = "active") -> SeededLine:
         with Session(self.engine) as session, session.begin():
@@ -88,6 +96,15 @@ class Shop:
             rows = session.execute(
                 select(LedgerEntry.kind, LedgerEntry.amount_kobo, LedgerEntry.reference).order_by(
                     LedgerEntry.entry_id
+                )
+            )
+            return [tuple(r) for r in rows]  # type: ignore[misc]
+
+    def sms(self) -> list[tuple[str, str, str]]:
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(CustomerSms.kind, CustomerSms.dedupe_key, CustomerSms.text).order_by(
+                    CustomerSms.sms_id
                 )
             )
             return [tuple(r) for r in rows]  # type: ignore[misc]
@@ -374,3 +391,32 @@ def test_no_renewal_for_a_line_with_no_wallet_or_no_line(shop: Shop, engine: Eng
     assert renew_plan_if_covered(shop.scope, line_id=999, now=T0, vat_rate_bps=VAT) is None
     with Session(engine) as session:
         assert session.scalar(select(func.count(LedgerEntry.entry_id))) == 0
+
+
+def test_a_purchase_texts_the_customer_once_in_the_same_transaction(
+    shop: Shop, engine: Engine
+) -> None:
+    line = shop.seed()
+    with Session(engine) as session, session.begin():
+        bundle_id = add_bundle(session, price_kobo=30_000, data_bytes=2_000_000_000, days=7)
+    shop.fund(line, 50_000)
+
+    shop.buy(line, kind=OfferKind.BUNDLE, offer_id=bundle_id)
+    shop.buy(line, kind=OfferKind.BUNDLE, offer_id=bundle_id)  # the same reference: a replay
+
+    [bucket] = shop.buckets()
+    assert shop.sms() == [
+        (
+            "purchase",
+            f"purchase:{bucket.bucket_id}",
+            "Test bundle is active: 2GB until 9 Nov. Balance N200. Text MENU to 555.",
+        )
+    ]
+
+
+def test_a_refused_purchase_texts_nothing(shop: Shop) -> None:
+    line = shop.seed()
+    shop.fund(line, 1_000)
+    with pytest.raises(InsufficientFunds):
+        shop.buy(line)
+    assert shop.sms() == []

@@ -75,13 +75,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 payments=SqlPaymentRepository(session),
                 ledger=SqlLedgerRepository(session),
                 lines=SqlLineLookup(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
         with sessions() as session, session.begin():
             yield PurchaseRepositories(
-                purchases=SqlPurchaseRepository(session), ledger=SqlLedgerRepository(session)
+                purchases=SqlPurchaseRepository(session),
+                ledger=SqlLedgerRepository(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     @contextmanager
