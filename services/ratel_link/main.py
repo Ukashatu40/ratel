@@ -20,6 +20,7 @@ from ratel_link.config import Settings
 from ratel_link.domain.ip_pool import IpPool
 from ratel_link.domain.subscriber import VoiceTemplateError
 from ratel_link.repositories.mongo import (
+    ATTACH_IP_ALLOCATION,
     MongoApiKeyRepository,
     MongoAuditLogRepository,
     MongoIpAllocationRepository,
@@ -52,6 +53,7 @@ from ratel_link.services.line_activation import LineActivationService
 from ratel_link.services.line_deactivation import LineDeactivationService
 from ratel_link.services.line_status import LineStatusService
 from ratel_link.services.readiness import ReadinessService
+from ratel_link.services.router_mode import RouterModeService
 from ratel_link.services.sim_import import SimImportService
 from ratel_link.services.sim_keys import SimKeyStore
 
@@ -95,6 +97,7 @@ def create_app(
     audit: AuditLogRepository | None = None,
     line_states: LineStateRepository | None = None,
     ip_allocations: IpAllocationRepository | None = None,
+    attach_ip_allocations: IpAllocationRepository | None = None,
     subscribers: SubscriberRepository | None = None,
     voice_template: VoiceTemplateSource | None = None,
     store_health: StoreHealth | None = None,
@@ -162,6 +165,17 @@ def create_app(
     app.state.assignments = AssignmentService(ip_allocations, clock)
     audit_log = AuditLog(audit, clock)
     allocator = IpAllocator(ip_allocations, IpPool.from_cidr(settings.ratel_link_ue_pool), clock)
+    # Router lines' attach-only addresses (ADR 0019). Off when no attach pool is configured.
+    attach_allocator = None
+    if settings.ratel_link_attach_pool is not None:
+        attach_allocations = (
+            attach_ip_allocations
+            if attach_ip_allocations is not None
+            else MongoIpAllocationRepository(mongo(), ATTACH_IP_ALLOCATION)
+        )
+        attach_allocator = IpAllocator(
+            attach_allocations, IpPool.from_cidr(settings.ratel_link_attach_pool), clock
+        )
     app.state.line_activation = LineActivationService(
         SimKeyStore(sim_keys, key_provider, clock),
         subscribers,
@@ -170,9 +184,13 @@ def create_app(
         voice_template,
         audit_log,
         clock,
+        attach_allocator,
     )
     app.state.line_deactivation = LineDeactivationService(
-        sim_keys, subscribers, line_states, allocator, audit_log, clock
+        sim_keys, subscribers, line_states, allocator, audit_log, clock, attach_allocator
+    )
+    app.state.router_mode = RouterModeService(
+        sim_keys, subscribers, line_states, attach_allocator, audit_log, clock
     )
     app.state.data_mode = DataModeService(subscribers, line_states, audit_log, clock)
     app.state.readiness = ReadinessService(store_health, key_provider)

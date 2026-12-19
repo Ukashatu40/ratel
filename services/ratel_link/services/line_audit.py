@@ -19,4 +19,6 @@ def audit_view(state: LineState | None) -> dict[str, Any] | None:
         "speed_ul_mbps": state.speed_ul_mbps,
         "speed_dl_mbps": state.speed_dl_mbps,
         "data_mode": state.data_mode,
+        "router_mode": state.router_mode,
+        "attach_ip": state.attach_ip,
     }

@@ -22,6 +22,7 @@ from common.logging import log_event
 from common.timeutil import utc_now
 from ratel_link.domain.line_state import DataMode
 from ratel_link.domain.subscriber import (
+    ATTACH_APN,
     DATA_APN,
     DATA_APN_NAMES,
     SpeedError,
@@ -81,12 +82,15 @@ class DataModeService:
                 raise SpeedError("full and slow need both speeds")
             ambr = ambr_document(speed_from_mbps(speed_ul_mbps), speed_from_mbps(speed_dl_mbps))
             session = internet_session(ambr, state.ue_ip)
-            if not self._subscribers.set_internet_speeds(imsi, ambr, session):
+            # A router line keeps its attach session first; the data session goes after it.
+            position = 1 if state.router_mode else 0
+            if not self._subscribers.set_internet_speeds(imsi, ambr, session, position):
                 raise SubscriberMissingError
+            rest = tuple(apn for apn in others if apn != ATTACH_APN)
             new = replace(
                 state,
                 data_mode=mode,
-                apns=(DATA_APN, *others),
+                apns=(ATTACH_APN, DATA_APN, *rest) if state.router_mode else (DATA_APN, *rest),
                 speed_ul_mbps=speed_ul_mbps,
                 speed_dl_mbps=speed_dl_mbps,
                 updated_at=self._now(),

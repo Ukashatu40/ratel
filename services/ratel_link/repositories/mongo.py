@@ -21,12 +21,15 @@ from ratel_link.domain.audit import AuditEntry
 from ratel_link.domain.ip_pool import IpAllocation
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.sim_keys import SimKeyDocument
-from ratel_link.domain.subscriber import DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
+from ratel_link.domain.subscriber import ATTACH_APN, DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
 
 SIM_KEY = "sim_key"
 API_KEY = "api_key"
 AUDIT_LOG = "audit_log"
 IP_ALLOCATION = "ip_allocation"
+# Addresses of router lines' attach-only sessions (ADR 0019). Same shape and rules as
+# IP_ALLOCATION, a separate pool. Kept apart so `/v1/assignments` lists data addresses only.
+ATTACH_IP_ALLOCATION = "attach_ip_allocation"
 LINE_STATE = "line_state"
 
 # (collection, field) pairs that must be unique. Created by `admin_cli init-db`, checked at startup.
@@ -36,6 +39,8 @@ UNIQUE_INDEXES: list[tuple[str, str]] = [
     (API_KEY, "api_key_id"),
     (IP_ALLOCATION, "ue_ip"),
     (IP_ALLOCATION, "imsi"),
+    (ATTACH_IP_ALLOCATION, "ue_ip"),
+    (ATTACH_IP_ALLOCATION, "imsi"),
     (LINE_STATE, "imsi"),
 ]
 
@@ -138,8 +143,8 @@ class MongoAuditLogRepository:
 
 
 class MongoIpAllocationRepository:
-    def __init__(self, database: Database[Any]) -> None:
-        self._collection = database[IP_ALLOCATION]
+    def __init__(self, database: Database[Any], collection: str = IP_ALLOCATION) -> None:
+        self._collection = database[collection]
 
     def find_by_imsi(self, imsi: str) -> IpAllocation | None:
         doc: Any = self._collection.find_one({"imsi": imsi}, {"_id": 0})
@@ -261,7 +266,11 @@ class MongoSubscriberRepository:
         )
 
     def set_internet_speeds(
-        self, imsi: str, ambr: Mapping[str, Any], session_if_absent: Mapping[str, Any]
+        self,
+        imsi: str,
+        ambr: Mapping[str, Any],
+        session_if_absent: Mapping[str, Any],
+        position: int = 0,
     ) -> bool:
         names = list(DATA_APN_NAMES)
         has_data = {"imsi": imsi, f"{_SESSIONS}.name": {"$in": names}}
@@ -285,7 +294,9 @@ class MongoSubscriberRepository:
                 no_data,
                 {
                     "$set": {"ambr": dict(ambr)},
-                    "$push": {_SESSIONS: {"$each": [dict(session_if_absent)], "$position": 0}},
+                    "$push": {
+                        _SESSIONS: {"$each": [dict(session_if_absent)], "$position": position}
+                    },
                 },
             )
             if added.matched_count:
@@ -297,6 +308,26 @@ class MongoSubscriberRepository:
     def remove_internet(self, imsi: str) -> bool:
         result = self._collection.update_one(
             {"imsi": imsi}, {"$pull": {_SESSIONS: {"name": {"$in": list(DATA_APN_NAMES)}}}}
+        )
+        return result.matched_count == 1
+
+    def set_attach_session(self, imsi: str, session: Mapping[str, Any]) -> bool:
+        # Two steps, each atomic: take out any attach session, then put the new one first. The
+        # HSS reads the document at the next attach, so the moment between them does not matter.
+        found = self._collection.update_one(
+            {"imsi": imsi}, {"$pull": {_SESSIONS: {"name": ATTACH_APN}}}
+        )
+        if found.matched_count != 1:
+            return False
+        self._collection.update_one(
+            {"imsi": imsi},
+            {"$push": {_SESSIONS: {"$each": [dict(session)], "$position": 0}}},
+        )
+        return True
+
+    def remove_attach(self, imsi: str) -> bool:
+        result = self._collection.update_one(
+            {"imsi": imsi}, {"$pull": {_SESSIONS: {"name": ATTACH_APN}}}
         )
         return result.matched_count == 1
 

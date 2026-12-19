@@ -1,0 +1,23 @@
+# Router lines' attach-only sessions get no internet (ADR 0019). Install as
+# /etc/ratel-meter/ratel-attach.nft; ratel-attach-nft.service loads it at boot (README.md).
+#
+# On a router line the phone attaches on the `attach` session, whose address comes from
+# RATEL_LINK_ATTACH_POOL on core-cp (10.45.127.0/24 here), and its WiFi router then opens the data
+# session on the line's usual address, which is metered and gated as for any line. The attach
+# address carries nothing on purpose: everything to or from the pool is dropped, both directions,
+# so it can never be an unmetered way out. Priority -30 runs before the data gate (-20) and the
+# counters (-10). No other address is ever matched: the policy is accept.
+#
+# Keep the pool here equal to RATEL_LINK_ATTACH_POOL. Check without applying:
+#   sudo nft -c -f /etc/ratel-meter/ratel-attach.nft
+# The first two lines make a reload replace the table instead of stacking a second copy.
+table inet ratel_attach
+delete table inet ratel_attach
+
+table inet ratel_attach {
+    chain attach_drop {
+        type filter hook forward priority -30; policy accept;
+        ip saddr 10.45.127.0/24 counter drop comment "router lines: attach-only sessions, ADR 0019"
+        ip daddr 10.45.127.0/24 counter drop comment "router lines: attach-only sessions, ADR 0019"
+    }
+}

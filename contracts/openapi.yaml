@@ -153,6 +153,46 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{imsi}/router-mode:
+    post:
+      tags: [RatelLink]
+      operationId: link_set_router_mode
+      summary: Give the line an attach-only session first, for fixed wireless routers (ADR 0019).
+      description: |
+        Some fixed wireless routers (desk phones with WiFi) attach without naming an APN, then ask
+        for the data APN again for their WiFi; the core refuses a second session on one APN, so
+        the WiFi never gets internet. On a router line the subscriber document starts with an
+        `attach` session (its own address from RATEL_LINK_ATTACH_POOL, no internet: core-up drops
+        its traffic), so the router's request opens the data session on the line's usual address.
+        Metering and the data gate are unchanged. Activation, data changes and deactivation keep
+        the setting. On an active line the change reaches the phone at its next attach; on a
+        provisioned line only the setting is recorded. Repeating a request changes nothing. 404
+        for an unknown IMSI, 409 when RatelLink records the line as active but the network has no
+        record for it, 503 when no attach pool is configured or no address is free.
+      parameters:
+        - $ref: "#/components/parameters/Imsi"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouterModeRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/OkEmpty"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{imsi}/deactivate:
     post:
       tags: [RatelLink]
@@ -3698,6 +3738,19 @@ components:
         speed_dl_mbps:
           type: [number, "null"]
           examples: [10]
+        router_mode:
+          type: boolean
+          description: |
+            A router line (ADR 0019): its subscriber document starts with an attach-only session.
+            Then `apns` starts with `attach`, and `ue_ip` is still the data address.
+          examples: [false]
+    RouterModeRequest:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
     Assignment:
       type: object
       required: [ue_ip, imsi]

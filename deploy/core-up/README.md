@@ -34,6 +34,8 @@ unmetered until it is counted. A check on a real phone is still pending.
 | `ratel-gate.nft` | The data gate (ADR 0016): drops the internet traffic of the addresses in its `blocked` set, except DNS and HTTPS to the RatelPay host. Never touches calls |
 | `ratel-gate-nft.service` | Loads that table at boot with empty sets, removes it on stop (runs as root, does only that) |
 | `ratel-gate.service` | The agent in gate mode: keeps `blocked` equal to bss-app's `GET /v1/data-blocks`, every 30 seconds |
+| `ratel-attach.nft` | Router lines (ADR 0019): drops everything to or from the attach-only pool (`RATEL_LINK_ATTACH_POOL`), so that session never reaches the internet. Never touches any other address |
+| `ratel-attach-nft.service` | Loads that table at boot, removes it on stop (runs as root, does only that) |
 | `ratel-gate-lab.sh` | Proves the gate table and agent in throwaway namespaces on a test machine, never on core-up |
 
 ## Layout on core-up
@@ -44,6 +46,7 @@ unmetered until it is counted. A check on a real phone is still pending.
 /etc/ratel-meter/ratel-meter.env       settings and the two API keys (mode 0600)
 /etc/ratel-meter/ratel-meter.nft       the counting table
 /etc/ratel-meter/ratel-gate.nft        the data gate table (ADR 0016)
+/etc/ratel-meter/ratel-attach.nft      no internet for router lines' attach-only sessions (ADR 0019)
 /var/spool/ratel-meter/                usage waiting to be sent (service user only, mode 0700)
 /var/spool/ratel-meter/readings/       the previous counter reading of every address, so a restart loses nothing
 ```
@@ -215,3 +218,23 @@ The last command needs the capability the unit grants, so run under the unit, no
 reports "Operation not permitted". `journalctl` must not show `meter.counters.nft_failed`.
 
 Refer to [docs/runbooks/ratel-meter.md](../../docs/runbooks/ratel-meter.md) for diagnostics and troubleshooting.
+
+## Router lines: no internet for the attach-only session (ADR 0019)
+
+Install this before setting `RATEL_LINK_ATTACH_POOL` on core-cp. Keep the pool in
+`ratel-attach.nft` equal to that setting. On core-up:
+
+```bash
+# from the Mac
+scp deploy/core-up/ratel-attach.nft deploy/core-up/ratel-attach-nft.service <core-up>:/tmp/
+# on core-up
+sudo install -m 0644 -o root -g root /tmp/ratel-attach.nft /etc/ratel-meter/ratel-attach.nft
+sudo nft -c -f /etc/ratel-meter/ratel-attach.nft && echo SYNTAX OK
+sudo cp /tmp/ratel-attach-nft.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/ratel-attach-nft.service
+sudo systemctl enable --now ratel-attach-nft.service && sudo nft list table inet ratel_attach
+```
+
+The reload replaces a table of the same name loaded by hand, so a hand-made `ratel_attach` table
+is taken over. Check: `sudo nft list table inet ratel_attach` shows the pool and counters that stay
+at 0. Undo: `sudo systemctl disable --now ratel-attach-nft.service`.

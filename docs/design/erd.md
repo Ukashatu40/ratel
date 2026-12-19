@@ -363,6 +363,7 @@ lines below are the shared `imsi`.
 erDiagram
     sim_key ||--o| line_state : imsi
     sim_key ||--o| ip_allocation : imsi
+    sim_key ||--o| attach_ip_allocation : imsi
     sim_key ||--o| subscribers : imsi
     api_key ||--o{ audit_log : "made the change"
 
@@ -379,9 +380,18 @@ erDiagram
         array apns
         string ue_ip
         string data_mode "full, slow, off"
+        boolean router_mode "ADR 0019"
+        string attach_ip
         date updated_at
     }
     ip_allocation {
+        string ue_ip UK
+        string imsi UK
+        string state "active, released"
+        date allocated_at
+        date released_at "held 24 hours"
+    }
+    attach_ip_allocation {
         string ue_ip UK
         string imsi UK
         string state "active, released"
@@ -405,12 +415,13 @@ erDiagram
     subscribers {
         string imsi UK
         object security "keys in plain text, HSS fields"
-        array slice "data and ims sessions"
+        array slice "attach (router lines), data and ims sessions"
         object ambr "speeds"
     }
 ```
 
-- `sim_key`, `line_state`, `ip_allocation`, `api_key` and `audit_log` are in the `ratel_link` database.
+- `sim_key`, `line_state`, `ip_allocation`, `attach_ip_allocation`, `api_key` and `audit_log` are in the `ratel_link`
+  database. `attach_ip_allocation` holds router lines' attach-only addresses (ADR 0019).
 - `subscribers` is in the `open5gs` database and belongs to RatelCore. RatelLink is its only writer, changes
   named fields only, and deletes a document only when a line is deactivated.
 - Ki and OPc are encrypted in `sim_key` ([ADR 0006](../adr/0006-ki-opc-encryption-at-rest.md)). Open5GS needs

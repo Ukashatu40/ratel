@@ -29,11 +29,14 @@ from ratel_link.domain.line_state import LineState
 from ratel_link.domain.subscriber import (
     activation_fields,
     ambr_document,
+    attach_session,
     ims_session_from_template,
     internet_session,
     speed_from_mbps,
 )
 from ratel_link.repositories.mongo import (
+    ATTACH_IP_ALLOCATION,
+    IP_ALLOCATION,
     MongoApiKeyRepository,
     MongoAuditLogRepository,
     MongoIpAllocationRepository,
@@ -70,6 +73,8 @@ ALL_INDEXES = [
     "api_key.api_key_id",
     "ip_allocation.ue_ip",
     "ip_allocation.imsi",
+    "attach_ip_allocation.ue_ip",
+    "attach_ip_allocation.imsi",
     "line_state.imsi",
 ]
 HEX_KI = SYNTHETIC_KI_HEX
@@ -950,3 +955,63 @@ def test_startup_reports_a_missing_subscriber_index_and_voice_template(
         assert absent not in database.client.list_database_names()  # looking created nothing
     finally:
         database.client.drop_database(absent)
+
+
+# --- router lines (ADR 0019) ------------------------------------------------------------------
+
+
+def test_the_attach_session_goes_first_and_replaces_any_earlier_one(core: Database[Any]) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    hand = {"name": "attach", "type": 1, "ue": {"ipv4": "10.45.127.250"}, "pcc_rule": []}
+    core["subscribers"].update_one(
+        {"imsi": SYNTHETIC_IMSI}, {"$push": {"slice.0.session": {"$each": [hand], "$position": 0}}}
+    )
+    assert repo.set_attach_session(SYNTHETIC_IMSI, attach_session("10.45.127.2"))
+    assert _names(core) == ["attach", "ratelplus.net", "ims"]
+    doc = core["subscribers"].find_one({"imsi": SYNTHETIC_IMSI})
+    assert doc is not None
+    assert doc["slice"][0]["session"][0]["ue"] == {"ipv4": "10.45.127.2"}
+    assert _count(core, {"imsi": SYNTHETIC_IMSI, "slice.0.session.0.ambr.uplink.value": 1}) == 1
+
+
+def test_data_back_on_a_router_line_goes_after_the_attach_session(core: Database[Any]) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    assert repo.set_attach_session(SYNTHETIC_IMSI, attach_session("10.45.127.2"))
+    assert repo.remove_internet(SYNTHETIC_IMSI)
+    assert _names(core) == ["attach", "ims"]
+    ambr = ambr_document(speed_from_mbps(5), speed_from_mbps(10))
+    assert repo.set_internet_speeds(
+        SYNTHETIC_IMSI, ambr, internet_session(ambr, "10.45.128.2"), position=1
+    )
+    assert _names(core) == ["attach", "ratelplus.net", "ims"]
+
+
+def test_removing_the_attach_session_leaves_the_rest(core: Database[Any]) -> None:
+    repo = MongoSubscriberRepository(core)
+    _activate(repo)
+    repo.set_attach_session(SYNTHETIC_IMSI, attach_session("10.45.127.2"))
+    assert repo.remove_attach(SYNTHETIC_IMSI)
+    assert _names(core) == ["ratelplus.net", "ims"]
+
+
+def test_attach_changes_on_a_missing_document_report_false_and_create_nothing(
+    core: Database[Any],
+) -> None:
+    repo = MongoSubscriberRepository(core)
+    assert repo.set_attach_session(SYNTHETIC_IMSI, attach_session("10.45.127.2")) is False
+    assert repo.remove_attach(SYNTHETIC_IMSI) is False
+    assert _count(core, {}) == 0
+
+
+def test_attach_addresses_have_their_own_collection_and_indexes(database: Database[Any]) -> None:
+    ensure_indexes(database)
+    attach = IpAllocator(
+        MongoIpAllocationRepository(database, ATTACH_IP_ALLOCATION),
+        IpPool.from_cidr("10.45.127.0/24"),
+    )
+    assert attach.allocate(SYNTHETIC_IMSI) == "10.45.127.2"
+    assert database[IP_ALLOCATION].count_documents({}) == 0
+    with pytest.raises(DuplicateKeyError):
+        database[ATTACH_IP_ALLOCATION].insert_one({"ue_ip": "10.45.127.2", "imsi": "x"})

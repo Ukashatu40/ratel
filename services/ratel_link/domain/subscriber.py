@@ -7,7 +7,8 @@ summarised without addresses in docs/RATELCORE_INTEGRATION_FACTS.md. The rules t
   writes `sqn`, `imeisv`, `mme_host`, `mme_realm`, `mme_timestamp` and `purge_flag` into it;
 - `security.sqn` is never written;
 - every integer is a Python `int` (stored as int32), never a float, and keys are strings;
-- the data session is always first in the session list;
+- the data session is first in the session list, except on a router line (ADR 0019), where an
+  attach-only session comes first and the data session second;
 - the voice (`ims`) session comes from a template exported from the lab, never from this file.
 
 The documents built here hold Ki and OPc. They are wrapped so that printing them shows nothing.
@@ -34,6 +35,12 @@ DATA_APN = "ratelplus.net"
 OLD_DATA_APN = "internet"
 DATA_APN_NAMES = (DATA_APN, OLD_DATA_APN)
 IMS = "ims"
+# The attach-only session of a router line (ADR 0019). Some fixed wireless routers attach without
+# naming an APN and then ask for the data APN again for their WiFi; the core refuses a second
+# session on one APN. On a router line the attach lands on this session, which has its own fixed
+# address and no internet (core-up drops its traffic), and the router's own request opens the data
+# session on the line's usual address, so metering and the data gate are unchanged.
+ATTACH_APN = "attach"
 
 # Speed units in the subscriber document: 0 bps, 1 Kbps, 2 Mbps, 3 Gbps, 4 Tbps.
 UNIT_BPS, UNIT_KBPS, UNIT_MBPS = 0, 1, 2
@@ -109,6 +116,18 @@ def internet_session(ambr: Mapping[str, Any], ue_ip: str) -> dict[str, Any]:
     }
 
 
+# The attach session carries no traffic (core-up drops it), so it gets the smallest speed.
+ATTACH_SPEED = Speed(1, UNIT_KBPS)
+
+
+def attach_session(ue_ip: str) -> dict[str, Any]:
+    """The attach-only session of a router line: like the data session, but with its own fixed
+    address from the attach pool, the smallest speed and no rules (ADR 0019)."""
+    session = internet_session(ambr_document(ATTACH_SPEED, ATTACH_SPEED), ue_ip)
+    session["name"] = ATTACH_APN
+    return session
+
+
 class VoiceTemplateError(ValueError):
     """The voice template is unusable. The message names the problem, never the content."""
 
@@ -166,10 +185,15 @@ def activation_fields(
     voice: bool,
     ue_ip: str,
     ims_session: Mapping[str, Any] | None,
+    attach_ip: str | None = None,
 ) -> SubscriberFields:
-    """The fields RatelLink owns, plus the ones it creates once and then leaves to the HSS."""
+    """The fields RatelLink owns, plus the ones it creates once and then leaves to the HSS.
+
+    With `attach_ip` (a router line, ADR 0019) the attach-only session comes first.
+    """
     ambr = ambr_document(upload, download)
-    sessions = [internet_session(ambr, ue_ip)]
+    sessions = [attach_session(attach_ip)] if attach_ip is not None else []
+    sessions.append(internet_session(ambr, ue_ip))
     if voice:
         if ims_session is None:
             raise VoiceTemplateError("voice was requested but there is no ims template")

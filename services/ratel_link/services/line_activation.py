@@ -24,6 +24,7 @@ from common.logging import log_event
 from common.timeutil import utc_now
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.subscriber import (
+    ATTACH_APN,
     DATA_APN,
     IMS,
     activation_fields,
@@ -50,6 +51,10 @@ class VoiceUnavailableError(Exception):
     """Voice was requested but RatelLink has no usable voice template."""
 
 
+class RouterModeUnavailableError(Exception):
+    """The line is a router line but no attach pool is configured (RATEL_LINK_ATTACH_POOL)."""
+
+
 class LineActivationService:
     def __init__(
         self,
@@ -60,7 +65,9 @@ class LineActivationService:
         voice_template: VoiceTemplateSource,
         audit: AuditLog,
         now: Callable[[], datetime] = utc_now,
+        attach_allocator: IpAllocator | None = None,
     ) -> None:
+        self._attach_allocator = attach_allocator
         self._keys = keys
         self._subscribers = subscribers
         self._lines = lines
@@ -78,8 +85,12 @@ class LineActivationService:
         voice: bool,
         api_key_id: str,
     ) -> None:
-        """Raises SpeedError (bad speed), UnknownSimError, VoiceUnavailableError (and the
-        allocator's errors when no address can be given)."""
+        """Raises SpeedError (bad speed), UnknownSimError, VoiceUnavailableError,
+        RouterModeUnavailableError (and the allocators' errors when no address can be given).
+
+        A router line (ADR 0019) keeps its attach-only session first: activating it again, as
+        the BSS does when an expired or suspended line comes back, never removes it.
+        """
         upload = speed_from_mbps(speed_ul_mbps)
         download = speed_from_mbps(speed_dl_mbps)
         keys = self._keys.get_keys(imsi)
@@ -95,6 +106,15 @@ class LineActivationService:
                 log_event(log, logging.ERROR, "voice.template.unavailable")
                 raise VoiceUnavailableError
 
+        before = self._lines.get(imsi)
+        router_mode = before is not None and before.router_mode
+        attach_ip = None
+        if router_mode:
+            if self._attach_allocator is None:
+                log_event(log, logging.ERROR, "router_mode.pool.not_configured")
+                raise RouterModeUnavailableError
+            attach_ip = self._attach_allocator.allocate(imsi)
+
         ue_ip = self._allocator.allocate(imsi)
         fields = activation_fields(
             msisdn=msisdn,
@@ -105,20 +125,23 @@ class LineActivationService:
             voice=voice,
             ue_ip=ue_ip,
             ims_session=ims,
+            attach_ip=attach_ip,
         )
         created = self._subscribers.upsert_line(imsi, fields.owned, fields.created_only)
 
-        before = self._lines.get(imsi)
+        apns = (DATA_APN, IMS) if voice else (DATA_APN,)
         state = LineState(
             imsi=imsi,
             status="active",
             updated_at=self._now(),
             msisdn=msisdn,
-            apns=(DATA_APN, IMS) if voice else (DATA_APN,),
+            apns=(ATTACH_APN, *apns) if router_mode else apns,
             ue_ip=ue_ip,
             speed_ul_mbps=speed_ul_mbps,
             speed_dl_mbps=speed_dl_mbps,
             data_mode="full",
+            router_mode=router_mode,
+            attach_ip=attach_ip,
         )
         if (
             before is not None

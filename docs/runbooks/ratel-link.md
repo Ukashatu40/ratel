@@ -124,6 +124,7 @@ environment loaded (the same file the unit uses). `PYTHONPATH=services` is assum
 | Show systems and key lifetimes (never keys) | `python -m ratel_link.admin_cli api-key list` |
 | Log keys close to expiry | `python -m ratel_link.admin_cli api-key check-expiry` |
 | Rename the data APN to `ratelplus.net` (once; dry run unless `--apply`) | `python -m ratel_link.admin_cli rename-data-apn` (see below) |
+| Make a line a router line, or not (ADR 0019) | `python -m ratel_link.admin_cli router-mode --imsi <imsi> on` (or `off`, see below) |
 
 Calling systems today: `bss-app` (RatelBSS) and `meter-agent` (the RatelMeter agent).
 
@@ -206,6 +207,22 @@ it still have `internet`. After installing that release on core-cp:
 
 Running it again finds nothing and changes nothing. Do not roll RatelLink back to an older release
 after step 3 without renaming back first (ADR 0017, Consequences).
+
+## Router lines (ADR 0019)
+
+For fixed wireless routers (desk phones with WiFi) whose WiFi gets no internet while the MME logs
+`APN duplicated [ratelplus.net]` for the line. Needs `RATEL_LINK_ATTACH_POOL` set (and
+`ratel-attach.nft` loaded on core-up first, see deploy/core-up/README.md) and the indexes of
+`attach_ip_allocation` (`admin_cli init-db`, safe to run again).
+
+1. `sudo systemd-run --pty --wait --collect -p User=ratellink -p EnvironmentFile=/etc/ratel-link/ratel-link.env -p WorkingDirectory=/opt/ratel-link/current /opt/ratel-link/current/venv/bin/python -m ratel_link.admin_cli router-mode --imsi <imsi> on`
+2. Power-cycle the phone. The SMF log shows `APN[attach]` with an address in the attach pool, then
+   `APN[ratelplus.net]` with the line's own address, and no more `APN duplicated`.
+3. Browse on the phone's WiFi: traffic on `ogstun` uses the line's own address. The counters of
+   `inet ratel_attach` on core-up stay at 0.
+
+Undo: the same command with `off`, then power-cycle the phone. Only for router devices: an ordinary
+handset on a router line has no internet.
 
 ## Proving a line works (the gate)
 

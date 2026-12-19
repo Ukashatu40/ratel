@@ -18,7 +18,7 @@ from ratel_link.domain.audit import AuditEntry
 from ratel_link.domain.ip_pool import IpAllocation
 from ratel_link.domain.line_state import LineState
 from ratel_link.domain.sim_keys import SimKeyDocument
-from ratel_link.domain.subscriber import DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
+from ratel_link.domain.subscriber import ATTACH_APN, DATA_APN, DATA_APN_NAMES, OLD_DATA_APN
 from ratel_link.security.key_provider import KEY_BYTES, KeyUnavailableError
 
 
@@ -217,7 +217,11 @@ class InMemorySubscriberRepository:
         return None if document is None else document["slice"][0]["session"]  # type: ignore[no-any-return]
 
     def set_internet_speeds(
-        self, imsi: str, ambr: Mapping[str, Any], session_if_absent: Mapping[str, Any]
+        self,
+        imsi: str,
+        ambr: Mapping[str, Any],
+        session_if_absent: Mapping[str, Any],
+        position: int = 0,
     ) -> bool:
         sessions = self._sessions(imsi)
         if sessions is None:
@@ -229,7 +233,22 @@ class InMemorySubscriberRepository:
                 session["ambr"] = copy.deepcopy(dict(ambr))
                 session["name"] = DATA_APN
                 return True
-        sessions.insert(0, copy.deepcopy(dict(session_if_absent)))
+        sessions.insert(position, copy.deepcopy(dict(session_if_absent)))
+        return True
+
+    def set_attach_session(self, imsi: str, session: Mapping[str, Any]) -> bool:
+        sessions = self._sessions(imsi)
+        if sessions is None:
+            return False
+        sessions[:] = [s for s in sessions if s["name"] != ATTACH_APN]
+        sessions.insert(0, copy.deepcopy(dict(session)))
+        return True
+
+    def remove_attach(self, imsi: str) -> bool:
+        sessions = self._sessions(imsi)
+        if sessions is None:
+            return False
+        sessions[:] = [s for s in sessions if s["name"] != ATTACH_APN]
         return True
 
     @staticmethod
