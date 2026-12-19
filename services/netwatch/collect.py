@@ -3,11 +3,13 @@ parsing is tested without a network VM.
 
 Each VM's report holds only the counters bss-app accepts from it (app/network_watch/domain):
 core-cp the core's counters and the eNBs with an S1 connection, the voice VM the IMS counters, every
-VM the state of its services. A number that cannot be read is sent as null, never guessed.
+VM the state of its services and of the routes it must have (NETWATCH_ROUTES). A number that cannot
+be read is sent as null, never guessed.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Callable, Sequence
 
@@ -111,11 +113,50 @@ def container_states(text: str) -> list[dict[str, str]]:
     return sorted(found, key=lambda s: s["name"])
 
 
+def parse_routes(text: str) -> list[tuple[str, str, str]]:
+    """`NETWATCH_ROUTES`: `ims-pool=10.46.0.0/16,192.0.2.43;other=...` -> (name, network, gateway).
+
+    The routes this VM must have for the service to work, each to a network through one gateway.
+    A malformed entry raises ValueError, so a typo is found at the first dry run, not as a route
+    that is silently never checked.
+    """
+    routes: list[tuple[str, str, str]] = []
+    for part in filter(None, (p.strip() for p in text.split(";"))):
+        name, sep, rest = part.partition("=")
+        network, comma, gateway = rest.partition(",")
+        name, network, gateway = name.strip(), network.strip(), gateway.strip()
+        if not sep or not comma or not name or not _SERVICE_NAME.match(f"route:{name}"):
+            raise ValueError("NETWATCH_ROUTES: each route is name=network,gateway")
+        try:
+            network = str(ipaddress.IPv4Network(network))
+            gateway = str(ipaddress.IPv4Address(gateway))
+        except ValueError:
+            raise ValueError(f"NETWATCH_ROUTES: {name} is not network,gateway") from None
+        routes.append((name, network, gateway))
+    return routes
+
+
+def route_state(shown: str | None, gateway: str) -> str:
+    """`ip -4 route show exact <network>`: active when it goes through `gateway`, else inactive.
+
+    On 2026-12-19 the voice VM's route back to the phones was gone and every answer to a phone's
+    registration went to the default gateway: no calls or texts, and nothing showed it. The words
+    are the ones RatelDesk already colours (active green, inactive red, unknown when unreadable).
+    """
+    if shown is None:
+        return "unknown"
+    return "active" if f"via {gateway} " in f"{shown.strip()} " else "inactive"
+
+
 def _safe(read: Callable[[], str]) -> str | None:
     try:
         return read()
     except Exception:  # a source that cannot be read gives null, never a stop
         return None
+
+
+def _route_shown(run: Run, network: str) -> str | None:
+    return _safe(lambda: run(["ip", "-4", "route", "show", "exact", network]))
 
 
 def _metrics(fetch: Fetch, url: str) -> dict[str, int]:
@@ -134,6 +175,9 @@ def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) ->
     if units:
         states = _safe(lambda: run(["systemctl", "is-active", *units]))
         services += unit_states(units, states or "")
+    for name, network, gateway in parse_routes(conf.get("NETWATCH_ROUTES") or ""):
+        shown = _route_shown(run, network)
+        services.append({"name": f"route:{name}", "state": route_state(shown, gateway)})
     if role == "core-cp":
         s1 = _safe(lambda: run(["ss", "-Hn", "--sctp"]))
         report["enbs"] = None if s1 is None else s1_peers(s1)

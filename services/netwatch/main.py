@@ -9,6 +9,7 @@ Settings come from the environment (the unit loads /etc/ratel-netwatch.env, root
     NETWATCH_KEY             this VM's key (the same one is in bss-app's NETWORK_COLLECTOR_KEYS)
     NETWATCH_CA_FILE         certificates to trust for bss-app (its self-signed one); optional
     NETWATCH_SERVICES        units to watch, space separated (a default per role)
+    NETWATCH_ROUTES          routes this VM must have: name=network,gateway;... (none by default)
     NETWATCH_MME_METRICS, NETWATCH_SMF_METRICS, NETWATCH_PCSCF_CONTAINER   where to read
 
 Exit 0: posted (or printed). 1: bss-app refused the report (the log says why). 2: could not post.

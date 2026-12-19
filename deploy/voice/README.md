@@ -84,6 +84,11 @@ than the last it read and at least 10 seconds old, and joins them per Call-ID:
 | `meter.calls.rows_skipped` | The export printed a line the agent cannot read (a column was added or removed) |
 | `meter.calls.open_calls_dropped` | An answered call with no hang-up for six hours: see the restart question in the call record agreement |
 
+## The route back to the phones
+
+Not part of the call meter, but on the same VM: `network/voice/ims-route/` keeps the route from the voice VM to the
+phones' IMS addresses in place and puts it back if it disappears. See [its README](../../network/voice/ims-route/README.md).
+
 ## Rules
 
 Secrets live in owner-only environment files on the host, never here. Production changes go through reviewed

@@ -1,0 +1,14 @@
+# Runs ratel-ims-net.service every 30 seconds. Install as /etc/systemd/system/ratel-ims-net.timer:
+#   sudo systemctl enable --now ratel-ims-net.timer
+# Check it: systemctl list-timers ratel-ims-net.timer
+[Unit]
+Description=Ratelplus voice VM: check the route back to the phones every 30 seconds
+
+[Timer]
+OnBootSec=20
+OnUnitActiveSec=30
+AccuracySec=1
+Unit=ratel-ims-net.service
+
+[Install]
+WantedBy=timers.target
