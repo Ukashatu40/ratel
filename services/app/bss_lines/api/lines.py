@@ -32,7 +32,7 @@ from app.bss_lines.repositories.idempotency import (
 )
 from app.bss_lines.repositories.ports import PaidPlanCheck
 from app.bss_lines.repositories.sql import SqlLinesRepository
-from app.bss_lines.services import line_sales
+from app.bss_lines.services import line_sales, plan_change
 from app.bss_lines.services.activation import ActivationError, activate_line
 from app.bss_lines.services.activation import LineNotFoundError as ActivationLineNotFound
 from app.bss_lines.services.lifecycle import (
@@ -112,6 +112,14 @@ class ActivateLineRequest(BaseModel):
     welcome: StrictBool = False
     speed_ul_mbps: float | None = Field(default=None, gt=0)
     speed_dl_mbps: float | None = Field(default=None, gt=0)
+
+
+class ChangePlanRequest(BaseModel):
+    """The body of `bss_change_line_plan`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: int = Field(ge=1)
 
 
 class RouterModeRequest(BaseModel):
@@ -240,6 +248,46 @@ def set_router_mode(
         raise _not_found() from None
     except LineTerminated:
         raise ApiError(409, "conflict", "The line is terminated.") from None
+    except RatelLinkError:
+        raise _network_said_no() from None
+    return _the_line(session, line_id)
+
+
+@router.post("/lines/{line_id}/plan", response_model=LineOut)
+def change_plan(
+    line_id: LineId,
+    body: ChangePlanRequest,
+    staff: Annotated[StaffRecord, Depends(require(Permission.SELL_OFFER))],
+    session: Db,
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+    client: Annotated[RatelLinkClient, Depends(get_client)],
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> LineOut:
+    """Move the line to another plan on sale (contract `bss_change_line_plan`).
+
+    Anyone who can sell a plan may do it. It moves no money: buying the new plan is the purchase
+    that follows. RatelLink is told the new speeds first when the line's state has speeds of its
+    own; the phone picks them up at its next attach. A repeat changes nothing.
+    """
+    try:
+        plan_change.change_plan(
+            lines,
+            client,
+            line_id,
+            plan_id=body.plan_id,
+            actor=f"staff:{staff.staff_id}",
+            idempotency_key=_key(idempotency_key),
+        )
+    except plan_change.LineNotFound:
+        raise _not_found() from None
+    except plan_change.LineTerminated:
+        raise ApiError(409, "conflict", "The line is terminated.") from None
+    except plan_change.PlanNotFound:
+        raise ApiError(404, "not_found", "No such plan.") from None
+    except plan_change.PlanNotOnSale:
+        raise ApiError(409, "conflict", "That plan is no longer on sale.") from None
+    except plan_change.PlanHasNoSlowSpeeds:
+        raise ApiError(409, "conflict", "That plan slows data but has no slow speeds.") from None
     except RatelLinkError:
         raise _network_said_no() from None
     return _the_line(session, line_id)

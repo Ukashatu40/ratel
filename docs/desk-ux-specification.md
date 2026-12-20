@@ -107,7 +107,7 @@ used by staff yet.
 | ------ | ----- | -------------------------- |
 | Dashboard | Built | No |
 | Lines | Built | No |
-| Line page | Built: header, "Renew plan", "Buy bundle", "More" menu, Usage, Calls and History tabs | "Recharge" is not built (needs the ADR below). The Overview tab keeps its old layout |
+| Line page | Built: header, "Renew or change plan", "Buy bundle", "More" menu, Usage, Calls and History tabs | "Recharge" is not built (needs the ADR below). The Overview tab keeps its old layout |
 | Customers | Built | 10 rows a page, as before |
 | Sell SIM | Step 1 form and step 2 built | Step 2 still offers "Use another number for this SIM" when the SIM's own number cannot be used: **needs a decision** (see below). The order summary does not become a bottom bar on small screens. The payment stage keeps its old layout |
 | Plans & Bundles | Built: settings are their own tab; Save needs a change and a reason | The offer drawer's form is unchanged |
@@ -170,11 +170,14 @@ Four steps stay. Changes:
 ### Line page
 
 - Header: number, state, customer (a link), plan, and the actions the person may take.
-- Actions, in this order: "Renew plan", "Buy bundle", "Recharge" (when it exists), then a "More" menu
+- Actions, in this order: "Renew or change plan", "Buy bundle", "Recharge" (when it exists), then a "More" menu
   holding Suspend or Reinstate, and Terminate for admins. Destructive actions are never the most
   prominent button.
-- "Renew plan" and "Buy bundle" use the existing purchase operation and take the price from the
+- "Renew or change plan" and "Buy bundle" use the existing purchase operation and take the price from the
   wallet; the dialog shows the wallet balance, the price with VAT and the balance after.
+- "Renew or change plan" lists the plans on sale with the line's own plan chosen. Choosing another plan
+  moves the line to it first, then buys it; "Change plan only" moves the line and buys nothing. A line
+  whose plan is retired must choose a plan that is still sold.
 - Tabs stay: Overview, Usage, Calls, History.
 - Overview keeps its three parts (allowance, data per day, line profile and network check).
 - The "Top-Up" button that opens the read-only Wallet page is removed.

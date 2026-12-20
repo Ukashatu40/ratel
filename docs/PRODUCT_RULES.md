@@ -108,6 +108,7 @@ says only that usage intervals align to UTC.
 - The **ledger** is append-only. A wallet's balance always equals the sum of its entries. A nightly job checks that and alerts on any mismatch ([ADR 0009](adr/0009-ledger-append-only-in-the-database.md)).
 - **VAT** is recorded as its own ledger entry so reports can separate it. Rate: 7.5% at the time of the Build Plan, to be confirmed by finance (decision 7). Demo value: 7.5%.
 - The kinds of ledger entry are not specified. Code marks them `TODO(PRD)`.
+- **Decided by the project lead (2026-12-20): a line can move to another plan.** Staff who may sell can move a line to any plan on sale (`POST /v1/lines/{line_id}/plan`); a retired plan cannot be moved to, and a terminated line cannot be moved. The move takes no money and adds no allowance: buying the new plan is a separate purchase, and RatelDesk does both in "Renew or change plan". What the line already bought stays valid until it ends. The new plan's speeds are sent to RatelLink first (full speeds for an active line, slow speeds for an out-of-data line on a plan that slows); if RatelLink refuses, the line stays on its old plan. The phone gets the new speed at its next attach. The move is written in the line's history with who made it. Before this, a line on a retired plan could not be renewed at all.
 
 ## Rating loop
 
@@ -256,3 +257,4 @@ the PRD" run through the screens without anyone touching the API by hand, but do
 | ---- | ------ |
 | 2026-10-23 | First draft by the project lead from the Build Plan and the network lead's extract. |
 | 2026-10-23 | Review by @CaptRaven against the Build Plan: addresses and sessions rule added, released-address rule corrected, quarantine demo value removed, UTC and NIN rules marked as engineering rules, extract authorship corrected. |
+| 2026-12-20 | A line can move to another plan on sale (plans section); the line page's "Renew plan" becomes "Renew or change plan". |
