@@ -226,3 +226,11 @@
 .sell-device legend{padding:0}
 .sell-device__opt{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .sell-device__opt > span{display:flex;flex-direction:column}
+
+.sell .sell-plans { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.sell .sell-plan__title, .sell .sell-actions { flex-wrap: wrap; }
+.sell .sell-kv { overflow-wrap: anywhere; flex-wrap: wrap; }
+.sell .sell-device { margin-top: 0; }
+@media (min-width:1101px) {
+    .sell .sell-summary { position: sticky; top: 16px; }
+}

@@ -1,6 +1,6 @@
 import * as real from "./realApi";
 import * as mock from "./mock";
-import type { CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet, NumberStanding } from "./types";
+import type { FirstPlanStatus, CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet, NumberStanding } from "./types";
 import { getNumbers } from "../stock/api";
 
 // With VITE_USE_MOCK=true these return fixture data. Otherwise they call the API, with the paths and shapes of
@@ -36,3 +36,8 @@ export const buyOffer = (lineId: number, offer: OfferToBuy, idempotencyKey: stri
 export const activateLine = (lineId: number, idempotencyKey: string): Promise<CreatedLine> =>
   isMock() ? mock.mockActivateLine(lineId) : real.activateLine(lineId, idempotencyKey);
 export const getPlan = (planId: string): Promise<Plan | null> => (isMock() ? mock.mockGetPlan(planId) : real.getPlan(planId));
+
+// Check the persisted first sale even after a cashier closes the tab or loses a reply.
+export async function firstPlanStatus(line: CreatedLine, plan: Plan): Promise<FirstPlanStatus> {
+  return isMock() ? mock.mockFirstPlanStatus(line.lineId) : real.firstPlanStatus(line, plan);
+}

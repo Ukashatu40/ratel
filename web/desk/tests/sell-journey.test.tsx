@@ -2,9 +2,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import * as sales from "../src/screens/sell-sim/api";
-import { mockSims } from "../src/screens/sell-sim/mock";
+import { mockSims, mockPlans, mockTopUp } from "../src/screens/sell-sim/mock";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CollectPayment } from "../src/screens/sell-sim/CollectPayment";
+import * as wire from "../src/lib/api";
+import { firstPlanStatus as readSale } from "../src/screens/sell-sim/realApi";
+import type { CreatedLine } from "../src/screens/sell-sim/types";
 import SellSimScreen from "../src/screens/sell-sim/SellSimScreen";
 
 afterEach(() => vi.restoreAllMocks());
@@ -36,14 +40,15 @@ describe("SIM and number step (mock mode)", () => {
     await user.type(await screen.findByLabelText(/last digits on the sim card/i), "0155");
     await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[5].iccid) }, { timeout: 5000 }));
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent(/\+234 700 000 0155, is in use by another line/);
-    expect(screen.getByRole("button", { name: /^continue$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^create line$/i })).toBeDisabled();
 
     // The exception, said as one: another free number, found by its digits, with a note to write it on the pack.
     await user.click(screen.getByRole("button", { name: /use another number for this sim/i }));
     await user.type(screen.getByLabelText(/digits of another free number/i), "0152");
     await user.click(await screen.findByRole("button", { name: /\+234 700 000 0152/ }, { timeout: 5000 }));
     expect(await screen.findByText(/not the sim's own number/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^continue$/i })).toBeEnabled();
+    await user.click(await screen.findByRole("radio", { name: /weekly 2gb/i }));
+    expect(screen.getByRole("button", { name: /^create line$/i })).toBeEnabled();
   }, 15000); // several server answers in a row
 
   it("lists the free SIMs before anything is typed, each with its own number, and typing narrows the list", async () => {
@@ -128,24 +133,106 @@ describe("Sell SIM journey (mock mode)", () => {
     await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[0].iccid) }, { timeout: 5000 }));
     expect(await screen.findByText("Free", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getAllByText("+234 700 000 0150").length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: /^continue$/i }));
-
     await user.click(await screen.findByRole("radio", { name: /weekly 2gb/i }));
-    await user.click(screen.getByRole("button", { name: /continue to review/i }));
     await user.click(screen.getByRole("button", { name: /^create line$/i }));
 
-    expect(await screen.findByRole("heading", { name: /collect payment and activate/i }, { timeout: 5000 })).toBeInTheDocument();
-    // Nothing can be bought or activated before the customer has paid.
-    expect(screen.getByRole("button", { name: /^buy plan$/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /^activate line$/i })).toBeDisabled();
-
-    await user.click(screen.getByRole("button", { name: /simulate a card top-up/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^buy plan$/i })).toBeEnabled(), { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: /^buy plan$/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^activate line$/i })).toBeEnabled(), { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: /^activate line$/i }));
-
+    const submit = await screen.findByRole("button", { name: /buy plan for/i }, { timeout: 5000 });
+    expect(submit).toBeDisabled();
+    await user.click(await screen.findByRole("button", { name: /simulate a card top-up/i }));
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
     expect(await screen.findByRole("heading", { name: /line activated/i }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(/of which VAT/i)).toBeInTheDocument();
+  }, 12000);
+
+  it("stops pending KYC before choosing a SIM", async () => {
+    const user = userEvent.setup();
+    renderSellSim();
+    await user.type(screen.getByRole("searchbox"), "aisha");
+    await user.click(await screen.findByRole("button", { name: /aisha sani/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Do not collect payment");
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(screen.queryByLabelText(/last digits on the sim/i)).toBeNull();
+  });
+});
+
+const checkout = (line: CreatedLine) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <MemoryRouter><CollectPayment line={line} customerName="Test" plan={mockPlans[0]} /></MemoryRouter>
+  </QueryClientProvider>
+);
+
+describe("first sale recovery", () => {
+  it("reopens a paid sale after activation failure without charging the wallet again", async () => {
+    const user = userEvent.setup();
+    const line = await sales.createLine({ customerId: "c2", iccid: mockSims[1].iccid, msisdn: "2347000000151", planId: "1" }, "test-sale");
+    mockTopUp(line.lineId, 2 * mockPlans[0].priceKobo);
+    const buy = vi.spyOn(sales, "buyPlan");
+    const activate = vi.spyOn(sales, "activateLine").mockRejectedValueOnce(new Error("No reply"));
+    const first = checkout(line);
+    const submit = await screen.findByRole("button", { name: /buy plan for/i });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await screen.findByText(/No reply/i, {}, { timeout: 4000 });
+    first.unmount();
+    checkout(line);
+    const retry = await screen.findByRole("button", { name: /activate paid line/i });
+    expect(screen.queryByRole("button", { name: /buy plan/i })).toBeNull();
+    await user.click(retry);
+    await screen.findByText("Line activated", {}, { timeout: 3000 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledTimes(2);
+    expect(activate.mock.calls[0]).toEqual(activate.mock.calls[1]);
+    expect((await sales.getWallet(line.lineId)).balanceKobo).toBe(mockPlans[0].priceKobo);
+  }, 10000);
+
+  it("checks the original sale when the debit succeeded but the response was lost", async () => {
+    const user = userEvent.setup();
+    const line = await sales.createLine({ customerId: "c2", iccid: mockSims[2].iccid, msisdn: "2347000000152", planId: "1" }, "test-loss");
+    mockTopUp(line.lineId, mockPlans[0].priceKobo);
+    const original = sales.buyPlan;
+    const buy = vi.spyOn(sales, "buyPlan").mockImplementationOnce(async (...args) => {
+      await original(...args);
+      throw new Error("Lost purchase response");
+    });
+    checkout(line);
+    const submit = await screen.findByRole("button", { name: /buy plan for/i });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    const retry = await screen.findByRole("button", { name: /activate paid line/i }, { timeout: 4000 });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await user.click(retry);
+    await screen.findByText("Line activated", {}, { timeout: 3000 });
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy).toHaveBeenCalledWith(line.lineId, "1", `first-plan-${line.lineId}`);
+    expect((await sales.getWallet(line.lineId)).balanceKobo).toBe(0);
+  }, 10000);
+
+  const line: CreatedLine = { lineId: 10, msisdn: "2347000000150", planId: "1", state: "awaiting_activation", imsi: mockSims[0].imsi, expiresAt: null };
+  it("offers no debit when sale status is unavailable", async () => {
+    vi.spyOn(sales, "firstPlanStatus").mockRejectedValue(new Error("Unavailable"));
+    checkout(line);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/needs review/i);
+    expect(screen.queryByRole("button", { name: /buy plan|activate paid line/i })).toBeNull();
+  });
+  it.each([
+    [false, "verified", 300, "paid"],
+    [true, "verified", 300, "review"],
+    [false, "pending", 300, "review"],
+    [false, "verified", 0, "review"],
+  ] as const)("reads allowance and customer status, blocked=%s KYC=%s remaining=%i", async (blocked, kyc, left, expected) => {
+    vi.spyOn(wire, "apiGet").mockResolvedValueOnce({ line_id: 10, customer_id: 1, plan_id: 1, msisdn: line.msisdn, imsi: line.imsi, state: line.state })
+      .mockResolvedValueOnce({ customer_id: 1, blocked, kyc_status: kyc })
+      .mockResolvedValueOnce({ line_id: 10, last_ended_at: null, buckets: [{ source_kind: "plan", name: mockPlans[0].name }], data_bytes_left: left, valid_to: 1800000000 });
+    expect(await readSale(line, mockPlans[0])).toBe(expected);
+  });
+
+  it.each([[120000, "unpaid"], [150000, "review"]] as const)("rechecks the current price of an unpaid plan at %i kobo", async (price, expected) => {
+    vi.spyOn(wire, "apiGet")
+      .mockResolvedValueOnce({ line_id: 10, customer_id: 1, plan_id: 1, msisdn: line.msisdn, imsi: line.imsi, state: line.state })
+      .mockResolvedValueOnce({ customer_id: 1, blocked: false, kyc_status: "verified" })
+      .mockResolvedValueOnce({ line_id: 10, last_ended_at: null, buckets: [], data_bytes_total: 0 })
+      .mockResolvedValueOnce({ plans: [{ plan_id: 1, price_kobo: price, state: "on_sale" }] });
+    expect(await readSale(line, mockPlans[0])).toBe(expected);
   });
 });

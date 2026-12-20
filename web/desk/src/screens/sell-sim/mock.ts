@@ -116,3 +116,8 @@ export async function mockActivateLine(lineId: number): Promise<CreatedLine> {
 
 // A plan by id, whatever its state: the line page needs the price of the plan a line is waiting on.
 export const mockGetPlan = async (planId: string): Promise<Plan | null> => mockPlans.find((p) => p.planId === planId) ?? null;
+
+export function mockFirstPlanStatus(lineId: number) {
+  if (mockFindLine(lineId)?.state === "active") return "active";
+  return walletOf(lineId).bought ? "paid" : "unpaid";
+}
