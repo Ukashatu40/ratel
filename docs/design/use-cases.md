@@ -264,7 +264,7 @@ RatelDesk.
 | UC-17 Plans and rates | `desk_get_catalogue`, `desk_create_offer`, `desk_retire_offer`, `desk_update_catalogue_settings` | `bss_money` | |
 | UC-18 Vouchers | `desk_request_voucher_batch`, `desk_advance_voucher_batch`, `desk_print_voucher_batch`, `desk_lock_voucher_batch`, `desk_lock_voucher` | `bss_money` | [9](sequences.md#9-request-approve-and-print-vouchers) |
 | UC-19 Stock | `desk_import_sims`, `desk_import_numbers` | `bss_lines` | |
-| UC-20 Money, reports | `bss_dashboard`, `bss_wallet_summary`, `bss_list_ledger` | `bss_money` | |
+| UC-20 Money, reports | `bss_dashboard`, `bss_wallet_summary`, `bss_list_ledger`, `bss_get_line_receipts` | `bss_money` | |
 | UC-21 NCC file | `bss_ncc_kyc_report` | `bss_lines` | |
 | UC-22 Network | `bss_get_network` | `network_watch` | [16](sequences.md#16-the-network-page) |
 | UC-23 Meter | `link_list_assignments`, `meter_ingest_usage`, `meter_ingest_calls` | `meter_agent`, `meter_api` | [6](sequences.md#6-metering-data) |

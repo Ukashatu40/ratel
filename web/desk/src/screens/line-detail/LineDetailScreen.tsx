@@ -18,10 +18,11 @@ import { CallsTab } from "./CallsTab";
 import { ContinueSale } from "./ContinueSale";
 import { HistoryTab } from "./HistoryTab";
 import { OverviewTab } from "./OverviewTab";
+import { ReceiptsTab } from "./ReceiptsTab";
 import { UsageTab } from "./UsageTab";
 import "./LineDetailScreen.css";
 
-const TABS = [{ key: "overview", label: "Overview" }, { key: "usage", label: "Usage" }, { key: "calls", label: "Calls" }, { key: "history", label: "History" }] as const;
+const TABS = [{ key: "overview", label: "Overview" }, { key: "usage", label: "Usage" }, { key: "calls", label: "Calls" }, { key: "receipts", label: "Recharges & bundles" }, { key: "history", label: "History" }] as const;
 type TabKey = (typeof TABS)[number]["key"];
 const isTab = (v: string | null): v is TabKey => TABS.some((t) => t.key === v);
 
@@ -30,7 +31,7 @@ export default function LineDetailScreen() {
   const can = useCan();
   const [params, setParams] = useSearchParams();
   // Who called whom needs read_customers, as the API asks (ADR 0014): without it there is no Calls tab.
-  const tabs = TABS.filter((t) => t.key !== "calls" || can("read_customers"));
+  const tabs = TABS.filter((t) => (t.key !== "calls" || can("read_customers")) && (t.key !== "receipts" || can("read_finance")));
   const wanted = params.get("tab");
   const tab: TabKey = isTab(wanted) && tabs.some((t) => t.key === wanted) ? wanted : "overview"; // the open tab lives in the URL
   const [acting, setActing] = useState<CareKind | null>(null);
@@ -67,7 +68,7 @@ export default function LineDetailScreen() {
   const number = formatMsisdn(line.msisdn);
 
   return (
-    <div className="page">
+    <div className="page ld-page">
       <PageHeader
         crumbs={<Breadcrumbs items={[{ label: "Lines", to: "/lines" }, { label: number }]} />}
         tabTitle="Line"
@@ -100,6 +101,7 @@ export default function LineDetailScreen() {
       {tab === "overview" && <OverviewTab line={line} lineKey={lineId} />}
       {tab === "usage" && <UsageTab lineKey={lineId} />}
       {tab === "calls" && <CallsTab lineKey={lineId} msisdn={line.msisdn} />}
+      {tab === "receipts" && <ReceiptsTab key={lineId} lineKey={lineId} lineId={line.lineId} />}
       {tab === "history" && <HistoryTab lineKey={lineId} />}
 
       {buying && <BuyOfferDialog key={buying} kind={buying} line={line} onClose={() => setBuying(null)} />}

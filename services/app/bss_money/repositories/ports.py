@@ -400,7 +400,7 @@ class PurchaseRepository(Protocol):
 
     def buckets(self, line_id: int) -> list[Bucket]: ...
 
-    def add_bucket(self, line_id: int, bucket: Bucket) -> int:
+    def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
         """Store a new bucket for the line and return its id (the id in `bucket` is ignored)."""
         ...
 
@@ -428,6 +428,23 @@ class BundleCatalog(Protocol):
 
 CatalogScope = Callable[[], AbstractContextManager[BundleCatalog]]
 """Opens one read-only transaction and yields the catalog."""
+
+
+@dataclass(frozen=True)
+class ReceiptRow:
+    entry_id: int
+    kind: str
+    channel: str
+    created_at: datetime
+    amount_kobo: int
+    vat_kobo: int
+    balance_after_kobo: int
+    offer_name: str | None
+    source_kind: str | None
+    data_bytes: int | None
+    used_bytes: int | None
+    valid_from: datetime | None
+    valid_to: datetime | None
 
 
 @dataclass(frozen=True)
@@ -508,6 +525,20 @@ class MoneyReadRepository(Protocol):
 
     def line_imsi(self, line_id: int) -> str | None:
         """The line's IMSI, or None if there is no such line."""
+        ...
+
+    def receipts(
+        self,
+        line_id: int,
+        *,
+        kind: str,
+        start: datetime | None,
+        end: datetime | None,
+        search: str,
+        before: int | None,
+        limit: int,
+    ) -> list[ReceiptRow]:
+        """Newest postings first, after filters. Balances include every ledger movement."""
         ...
 
     def wallet_figures(self, line_id: int) -> tuple[int, int]:

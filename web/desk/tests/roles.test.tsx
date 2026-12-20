@@ -97,6 +97,16 @@ describe("customers' details", () => {
     expect(await screen.findByRole("columnheader", { name: "Customer" })).toBeInTheDocument();
   });
 
+  it("keeps the receipts tab and its deep link behind the finance permission", async () => {
+    linePage("Network Operations", "/lines/100?tab=receipts");
+    expect(await screen.findByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: /recharges/i })).not.toBeInTheDocument();
+    cleanup();
+    linePage("Customer Care", "/lines/100?tab=receipts");
+    expect(await screen.findByRole("tab", { name: "Recharges & bundles" }, { timeout: 5000 })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("No recharges or bundles yet.")).toBeInTheDocument();
+  });
+
   it("leave network operations without the name or the calls, even at a typed-in address", async () => {
     linePage("Network Operations", "/lines/100?tab=calls");
     expect(await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })).toHaveAttribute("aria-selected", "true");

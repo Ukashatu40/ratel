@@ -750,7 +750,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `bss_lines.api.kyc`, `nin_check`, `reports` | RatelDesk | `bss_decide_kyc`, `bss_get_customer_history`, `bss_check_nin`, `bss_ncc_kyc_report` |
 | `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |
 | `bss_lines.api.stock` | RatelDesk | `desk_sim_stock_summary`, `desk_list_sim_batches`, `desk_import_sims`, `desk_number_inventory`, `desk_import_numbers` |
-| `bss_money.api.desk` | RatelDesk | `bss_get_line_usage`, `bss_get_line_calls`, `bss_get_line_wallet`, `bss_get_line_allowance`, `bss_list_ledger`, `bss_wallet_summary`, `bss_dashboard` |
+| `bss_money.api.desk` | RatelDesk | `bss_get_line_usage`, `bss_get_line_calls`, `bss_get_line_wallet`, `bss_get_line_receipts`, `bss_get_line_allowance`, `bss_list_ledger`, `bss_wallet_summary`, `bss_dashboard` |
 | `bss_money.api.purchases` | RatelDesk | `bss_buy_offer` |
 | `bss_money.api.catalogue` | RatelDesk | `desk_get_catalogue`, `desk_create_offer`, `desk_retire_offer`, `desk_update_catalogue_settings`, `desk_list_catalogue_audit` |
 | `bss_money.api.voucher_batches` | RatelDesk | `desk_list_voucher_batches`, `desk_request_voucher_batch`, `desk_advance_voucher_batch`, `desk_print_voucher_batch`, `desk_lock_voucher_batch`, `desk_lookup_voucher`, `desk_lock_voucher` |

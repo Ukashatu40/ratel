@@ -204,3 +204,16 @@ describe("the line page", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+it("asks for receipts using inclusive Lagos dates and an exclusive cursor", async () => {
+  fetchMock.mockResolvedValueOnce(json(200, { records: [], next_before: null }));
+  await detail.getReceipts("23", { kind: "renewal", from: "2026-12-20", to: "2026-12-20", q: "RD-12" }, 88);
+  const [{ url, init }] = calls();
+  expect(init.method).toBe("GET");
+  expect(url.pathname).toBe("/v1/lines/23/receipts");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    kind: "renewal", q: "RD-12", before: "88",
+    start: String(Date.parse("2026-12-19T23:00Z") / 1000),
+    end: String(Date.parse("2026-12-20T23:00Z") / 1000),
+  });
+});

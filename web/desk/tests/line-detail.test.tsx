@@ -36,12 +36,13 @@ const more = () => findButton(/^more actions for/i);
 afterEach(() => vi.restoreAllMocks());
 
 describe("Line detail page (mock mode)", () => {
-  it("shows the four tabs and the attach notice", async () => {
+  it("shows the five tabs and the attach notice", async () => {
     renderLineDetail();
     expect(await screen.findByText(/Changes take effect when the phone next attaches/i, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /overview/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /usage/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /calls/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /recharges & bundles/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /history/i })).toBeInTheDocument();
   });
 
@@ -277,4 +278,23 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     await user.click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByText("Matches RatelLink")).toBeInTheDocument();
   });
+});
+
+it("shows a single VAT-inclusive purchase receipt and filters by type", async () => {
+  const get = vi.spyOn(api, "getReceipts").mockResolvedValueOnce({ records: [{
+    kind: "purchase", channel: "USSD", reference: "RD-32", created_at: 1794700000, amount_kobo: -21500,
+    balance_before_kobo: 50000, balance_after_kobo: 28500, vat_kobo: 1500, data_bytes: 1000000000,
+    source_kind: "bundle", offer_name: "Daily 1GB", status: "Data expired", valid_from: 1794700000, valid_to: 1794786400,
+  }], next_before: null });
+  const user = userEvent.setup();
+  renderLineDetail(ACTIVE, "Customer Care");
+  await user.click(await screen.findByRole("tab", { name: /recharges/i }));
+  await user.click(await screen.findByText("Daily 1GB"));
+  expect(screen.getByText(/Includes ₦15.00 VAT/)).toBeVisible();
+  expect(screen.getByText("Data expired")).toBeVisible();
+  expect(screen.getByText("RD-32")).toBeVisible();
+  expect(screen.getByText("₦500.00")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Auto-renewals" }));
+  expect(await screen.findByText("No matching transactions.")).toBeInTheDocument();
+  expect(get).toHaveBeenLastCalledWith(ACTIVE, expect.objectContaining({ kind: "renewal" }), null);
 });

@@ -64,6 +64,12 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
     assert start(desk).status_code == 200
     assert start(desk, "another-agent").status_code == 409
     assert len(network.calls) == 1
+    (grant,) = desk.get("/v1/lines/1/receipts?kind=welcome").json()["records"]
+    assert grant["amount_kobo"] == 50_000 and grant["balance_before_kobo"] == 0
+    assert (
+        grant["data_bytes"] == 2_000_000_000 and grant["valid_to"] - grant["valid_from"] == 604800
+    )
+    assert desk.get("/v1/lines/1/receipts?kind=top_up").json()["records"] == []
     with factory() as s:
         b = s.scalars(select(AllowanceBucket)).one()
         assert b.data_bytes_total == 2_000_000_000 and b.data_bytes_used == 0

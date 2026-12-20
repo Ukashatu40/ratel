@@ -243,3 +243,87 @@ def test_a_purchase_asks_for_the_line_to_come_back_at_once_and_a_replay_does_not
 def test_a_purchase_without_ratel_link_configured_still_succeeds(care: TestClient) -> None:
     # The real restore_line_now is a no-op without a RatelLink key; the rating job restores later.
     assert buy(care, "k-no-link").status_code == 200
+
+
+RECEIPTS = "/v1/lines/1/receipts"
+
+
+def test_receipt_has_original_offer_and_one_vat_inclusive_charge(care, factory):
+    for _ in range(2):
+        assert buy(care, "private-idempotency-value").is_success
+    with factory() as s, s.begin():
+        s.get_one(Bundle, 1).name = "Changed"
+    response = care.get(RECEIPTS)
+    assert "private-idempotency-value" not in response.text
+    charge, recharge = response.json()["records"]
+    assert charge["kind"] == "purchase" and charge["channel"] == "RatelDesk"
+    assert charge["source_kind"] == "bundle" and charge["offer_name"] == "1GB"
+    assert charge["amount_kobo"] == -21_500 and charge["vat_kobo"] == 1_500
+    assert charge["balance_before_kobo"] == 200_000 and charge["balance_after_kobo"] == 178_500
+    assert charge["data_bytes"] == 1_000_000_000 and charge["status"] == "Active"
+    assert charge["valid_to"] - charge["valid_from"] == 3 * 86400
+    assert recharge["kind"] == "top_up" and recharge["balance_before_kobo"] == 0
+    for q in ["1gb", "rateldesk", charge["reference"]]:
+        assert care.get(RECEIPTS, params={"q": q}).json()["records"] == [charge]
+    for q in ["private-idempotency-value", "%", "_", "Changed"]:
+        assert care.get(RECEIPTS, params={"q": q}).json()["records"] == []
+    assert care.get(RECEIPTS + "?kind=renewal").json()["records"] == []
+    page = care.get(RECEIPTS + "?limit=1").json()
+    assert page["records"] == [charge]
+    assert care.get(RECEIPTS, params={"before": page["next_before"]}).json() == {
+        "records": [recharge],
+        "next_before": None,
+    }
+    with factory() as s, s.begin():
+        b = s.get_one(AllowanceBucket, 1)
+        b.data_bytes_used = b.data_bytes_total
+    assert care.get(RECEIPTS).json()["records"][0]["status"] == "Data used up"
+    with factory() as s, s.begin():
+        b = s.get_one(AllowanceBucket, 1)
+        b.valid_from = NOW - timedelta(days=3)
+        b.valid_to = NOW
+    assert care.get(RECEIPTS).json()["records"][0]["status"] == "Data expired"
+
+
+def test_receipt_filters_preserve_balance_and_hide_private_references(care, factory):
+    with factory() as s, s.begin():
+        for i, (kind, ref, value) in enumerate(
+            [
+                ("sms", "message", -10),
+                ("vat", "message", -1),
+                ("call", "conversation", -40),
+                ("correction", "adjust", 100),
+                ("purchase", "auto-renew-1-123", -10000),
+                ("vat", "auto-renew-1-123", -750),
+                ("top_up", "voucher-12", 5000),
+                ("top_up", "payment-10", 8000),
+            ]
+        ):
+            s.add(
+                LedgerEntry(
+                    line_id=1,
+                    kind=kind,
+                    reference=ref,
+                    amount_kobo=value,
+                    created_at=NOW + timedelta(seconds=i + 1),
+                )
+            )
+    (receipt,) = care.get(RECEIPTS + "?kind=renewal").json()["records"]
+    assert receipt["balance_before_kobo"] == 200049
+    assert receipt["balance_after_kobo"] == 189299
+    assert receipt["amount_kobo"] == -10750 and receipt["channel"] == "Automatic renewal"
+    assert receipt["offer_name"] is None and receipt["valid_to"] is None
+    assert receipt["status"] == "Charged"
+    response = care.get(RECEIPTS + "?kind=top_up")
+    assert "voucher-12" not in response.text and "payment-10" not in response.text
+    online, voucher, _ = response.json()["records"]
+    assert online["channel"] == "Online payment" and voucher["channel"] == "Voucher"
+    start = int(NOW.timestamp()) + 7
+    assert care.get(RECEIPTS, params={"start": start, "end": start + 1}).json()["records"] == [
+        voucher
+    ]
+    assert care.get(RECEIPTS + "?start=1&end=1").status_code == 422
+    assert care.get(RECEIPTS + "?limit=101").status_code == 422
+    assert care.get(RECEIPTS + "?kind=vat").status_code == 422
+    assert care.get("/v1/lines/42/receipts").status_code == 404
+    assert TestClient(make_app(factory)).get(RECEIPTS).status_code == 401

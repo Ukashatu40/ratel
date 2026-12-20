@@ -169,11 +169,13 @@ def _buy_locked(
     balance = repositories.ledger.balance(line_id) or 0
     if balance < price:
         raise InsufficientFunds(price - balance)
-    post_entry(repositories.ledger, new_posting(line_id, -net, "purchase", reference))
+    debit = post_entry(repositories.ledger, new_posting(line_id, -net, "purchase", reference))
     if vat > 0:
         post_entry(repositories.ledger, new_posting(line_id, -vat, "vat", reference))
     bucket = bucket_for(offer, 0, now)
-    bucket_id = repositories.purchases.add_bucket(line_id, bucket)
+    bucket_id = repositories.purchases.add_bucket(
+        line_id, bucket, entry_id=debit.entry_id, offer_name=offer.name
+    )
     # The customer is told in the same transaction, so the SMS exists exactly when the purchase
     # does. A replay (the same reference) returned above and queues nothing.
     sms = purchase_sms(

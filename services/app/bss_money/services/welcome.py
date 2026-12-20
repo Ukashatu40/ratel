@@ -33,5 +33,7 @@ def grant_welcome(
     result = post_entry(ledger, new_posting(line_id, AIRTIME_KOBO, "welcome", reference))
     if result.replayed:
         return False
-    purchases.add_bucket(line_id, bucket_for(plan, 0, now))
+    purchases.add_bucket(
+        line_id, bucket_for(plan, 0, now), entry_id=result.entry_id, offer_name=plan.name
+    )
     return True
