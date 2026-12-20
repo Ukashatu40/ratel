@@ -35,8 +35,8 @@ def factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[session
         seed_line(s, state="awaiting_activation")
         plan = s.get_one(Plan, 1)
         plan.validity_days = 7
-        plan.data_bytes = 2_000_000_000
-        plan.name = "Weekly 2GB"
+        plan.data_bytes = 3_000_000_000
+        plan.name = "Ratel Week"
     yield factory
     engine.dispose()
 
@@ -67,12 +67,12 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
     (grant,) = desk.get("/v1/lines/1/receipts?kind=welcome").json()["records"]
     assert grant["amount_kobo"] == 50_000 and grant["balance_before_kobo"] == 0
     assert (
-        grant["data_bytes"] == 2_000_000_000 and grant["valid_to"] - grant["valid_from"] == 604800
+        grant["data_bytes"] == 3_000_000_000 and grant["valid_to"] - grant["valid_from"] == 604800
     )
     assert desk.get("/v1/lines/1/receipts?kind=top_up").json()["records"] == []
     with factory() as s:
         b = s.scalars(select(AllowanceBucket)).one()
-        assert b.data_bytes_total == 2_000_000_000 and b.data_bytes_used == 0
+        assert b.data_bytes_total == 3_000_000_000 and b.data_bytes_used == 0
         assert b.valid_from.replace(tzinfo=UTC) == NOW
         assert b.valid_to.replace(tzinfo=UTC) == NOW + timedelta(days=7)
         assert s.get_one(Wallet, 1).balance_kobo == 50_000
@@ -86,7 +86,7 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
         assert reads.moved_between(begin, end).in_kobo == 0
         assert s.scalars(select(LineAudit)).one().actor == "staff:1"
         msg = s.scalars(select(CustomerSms)).one().text
-        assert "2 GB for 7 days" in msg and "N500 airtime" in msg
+        assert "3 GB for 7 days" in msg and "N500 airtime" in msg
 
 
 def test_credit_spendable_after_data_expires(factory, desk):
@@ -131,6 +131,7 @@ def test_network_failure_rolls_back_and_retry_works(factory, desk, network):
         "wrong_plan",
         "other_days",
         "more_data",
+        "old_2gb",
         "retired",
         "disabled",
         "previous_allowance",
@@ -148,6 +149,8 @@ def test_cannot_issue_to_ineligible_line(factory, network, desk, reason):
             desk.app.state.settings.welcome_plan_id = 2
         elif reason == "other_days":
             s.get_one(Plan, 1).validity_days = 30
+        elif reason == "old_2gb":
+            s.get_one(Plan, 1).data_bytes = 2_000_000_000
         elif reason == "more_data":
             s.get_one(Plan, 1).data_bytes *= 10
         elif reason == "retired":
@@ -158,6 +161,8 @@ def test_cannot_issue_to_ineligible_line(factory, network, desk, reason):
             from tests.app.bss_money.rating_data import SeededLine
 
             add_bucket(s, SeededLine(1, s.get_one(Line, 1).imsi, 1), 10)
+    if reason in ("retired", "old_2gb", "more_data", "other_days"):
+        assert desk.get("/v1/plans").json().get("welcome") is None
     assert start(desk).status_code == 409
     assert not network.calls
     with factory() as s:

@@ -23,7 +23,7 @@ export const getPlansOnSale = (): Promise<Plan[]> => (isMock() ? Promise.resolve
 
 // A welcome SIM has one staff action. The two server operations are independently retryable.
 export const getWelcomePlan = (): Promise<Plan | null> =>
-  isMock() ? Promise.resolve(mock.mockPlans[0]) : real.getWelcomePlan();
+  isMock() ? Promise.resolve(mock.mockWelcomePlan) : real.getWelcomePlan();
 export const activateWelcome = (id: number): Promise<CreatedLine> =>
   isMock() ? mock.mockActivateLine(id, true) : real.activateWelcome(id);
 

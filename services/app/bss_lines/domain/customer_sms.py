@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 
+from app.bss_lines.domain.welcome import AIRTIME_KOBO, DATA_GB, VALIDITY_DAYS
+
 SMS_LIMIT = 160
 _MSISDN = re.compile(r"^234[0-9]{10}$")
 
@@ -42,8 +44,9 @@ def check_text(text: str) -> str:
 def welcome_text(msisdn: str, *, welcome: bool = False) -> str:
     if welcome:
         return check_text(
-            f"Welcome to Ratelplus! {national_number(msisdn)} includes 2 GB for 7 days "
-            "and N500 airtime. Text MENU to 555 for balance, bundles and top-up."
+            f"Welcome to Ratelplus! {national_number(msisdn)} includes {DATA_GB} GB "
+            f"for {VALIDITY_DAYS} days and N{AIRTIME_KOBO // 100} airtime. "
+            "Text MENU to 555 for balance, bundles and top-up."
         )
     return check_text(
         f"Welcome to Ratelplus! Your number is {national_number(msisdn)}. "

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     # The staff cookie is sent over HTTPS only. Off for local and test, where there is no TLS.
     staff_cookie_secure: bool = True
-    # Existing Weekly 2GB plan used as the network profile for new SIMs.
+    # Existing Ratel Week (3 GB, 7 days) plan used as the network profile for new SIMs.
     # Omit to leave the existing paid flow in place until rollout.
     welcome_plan_id: int = Field(default=0, ge=0)
     # VAT in basis points (750 = 7.5%), recorded as its own ledger entry on every purchase.

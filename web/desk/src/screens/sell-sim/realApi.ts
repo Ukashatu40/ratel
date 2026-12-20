@@ -4,7 +4,7 @@ import {
   customerFromRow, customerFromWire, lineFromWire, planFromWire, purchaseFromWire, simFromWire, toWireCreateLine, toWireNewCustomer, walletFromWire, wireId,
   type WireCustomer, type WireCustomerRow, type WireLine, type WireLineWallet, type WirePlan, type WirePurchase, type WireSim,
 } from "./contract";
-import { FREE_SIM_LIMIT, type FirstPlanStatus, type CreatedLine, type CreateLineRequest, type Customer, type FreeSim, type NewCustomer, type Plan, type Purchase, type Wallet } from "./types";
+import { FREE_SIM_LIMIT, WELCOME_GB, WELCOME_DAYS, type FirstPlanStatus, type CreatedLine, type CreateLineRequest, type Customer, type FreeSim, type NewCustomer, type Plan, type Purchase, type Wallet } from "./types";
 
 // The real calls of the sell journey, to the paths and shapes of contracts/openapi.yaml.
 // The free SIMs cannot be searched on the server, so the Desk asks for as many as the contract allows (the lowest
@@ -34,7 +34,7 @@ export async function getWelcomePlan(): Promise<Plan | null> {
   const { plans, welcome } = await apiGet<{ plans: WirePlan[]; welcome?: { plan_id: number; airtime_kobo: number } | null }>("/v1/plans");
   if (welcome === undefined) return null;
   const plan = plans.find(p => p.plan_id === welcome?.plan_id && p.state === "on_sale");
-  if (!plan || welcome?.airtime_kobo !== 50_000 || plan.data_bytes !== 2_000_000_000 || plan.validity_days !== 7) {
+  if (!plan || welcome?.airtime_kobo !== 50_000 || plan.data_bytes !== WELCOME_GB * 1_000_000_000 || plan.validity_days !== WELCOME_DAYS) {
     throw new Error("Check the registration package with a supervisor.");
   }
   return planFromWire(plan);

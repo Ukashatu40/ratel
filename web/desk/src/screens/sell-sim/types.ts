@@ -1,5 +1,9 @@
 import type { LineState } from "../dashboard/types";
 
+export const WELCOME_GB = 3;
+export const WELCOME_DAYS = 7;
+export const WELCOME_DATA_LABEL = `${WELCOME_GB} GB for ${WELCOME_DAYS} days`;
+
 export type KycStatus = "pending" | "verified" | "rejected";
 
 export interface Customer {
