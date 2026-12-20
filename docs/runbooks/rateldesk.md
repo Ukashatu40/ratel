@@ -61,7 +61,18 @@ If an eNB is down, tell the network team with the time the page shows. If a VM i
 
 The PRD (PRODUCT_RULES.md) names four demo journeys. This section is written in the order a customer care agent would follow them.
 
-### 2.1 Buy and activate a new line
+### 2.1 Register and activate a SIM
+
+When the welcome package is enabled, use **Sell SIM** and follow these steps.
+
+1. Find or register the customer. Only verified, unblocked customers may proceed.
+2. Choose the SIM and confirm its number and device. The summary shows **2 GB for 7 days** and **₦500 airtime**. No initial recharge, voucher or plan purchase is needed.
+3. Select **Register and activate** once. Confirm **Line activated**, check data and a call, and hand over the SIM. The welcome SMS lists both benefits. Data expires after seven days. The airtime carries over.
+4. For a reserved SIM, open **Lines**, find the existing line and select **Activate SIM**. If the reply is lost, use **Retry activation** on that line. Never create a replacement sale for a timeout. Already paid lines retain their purchase.
+
+**Rollout.** Deploy the app and Desk together. Set `WELCOME_PLAN_ID` on the app to the ID of the on-sale Weekly 2GB profile (2,000,000,000 bytes and seven days). Confirm the plan ID in the target catalogue. Keep automatic renewal disabled unless authorised. Refresh Desk and verify an included registration and a retry in staging. A positive ID with the wrong terms stops new registrations. Set the value to 0 and restart the app to restore the previous flow. Existing grants remain valid.
+
+#### Paid registration when the welcome package is disabled
 
 *Use when a customer walks in to buy a new SIM.*
 
@@ -113,7 +124,7 @@ Read the customer the relevant tab. The **Overview** is usually enough.
 *Use when a customer asks about their balance or wants to see recent transactions. Top-ups themselves are done by the customer on RatelPay, not by you in RatelDesk.*
 
 1. Open the line (see 2.2).
-2. Click **Top-Up** in the header. You are taken to the **Wallet** screen with this line pre-selected.
+2. Select **More** and **View airtime and ledger**. You are taken to the **Airtime & ledger** screen with this line pre-selected.
 3. The customer's **balance** in Naira is shown at the top of the wallet card. Below it, a badge says whether the balance **matches the ledger** (it always should — if it does not, see "When something goes wrong").
 4. The **ledger** below the cards lists every entry for this line: top-ups (a card payment or a voucher), plan purchases, VAT, and corrections. Each row shows the entry ID, the line, the amount in both kobo and Naira (credits green, debits red), the entry type, a reference, and the time in WAT.
 5. Use the tabs to filter the ledger.
@@ -195,12 +206,12 @@ Only an admin sees the **Terminate** button. If you are an agent and a line must
 - If they still have allowance, check the **Usage** tab. If recent intervals are not "rated," the rating job hasn't processed them yet (it runs every 5 minutes). Ask them to try again in a few minutes.
 
 ### The customer says their balance does not match their ledger
-- Open the line's **Wallet** (see 2.3). The badge under the balance says **"Matches the ledger"** (green) or **"Does not match the ledger"** (red).
+- Open the line's **Airtime & ledger** (see 2.3). The badge under the balance says **"Matches the ledger"** (green) or **"Does not match the ledger"** (red).
 - If it says "Does not match the ledger": **do not attempt to fix it yourself.** Take a screenshot, note the entry IDs involved, and escalate to finance. The nightly reconciliation job will flag the same mismatch automatically, but you are seeing it first.
 
 ### The customer says they were not charged correctly
 - Open the line, look at **History**. Every change is audited.
-- For billing questions, look at **Wallet** for the line: the balance and the ledger. Every entry has a timestamp, amount, and reference.
+- For billing questions, look at **Airtime & ledger** for the line: the balance and the ledger. Every entry has a timestamp, amount, and reference.
 - If the ledger looks wrong, escalate to finance with the entry IDs. Do not adjust anything.
 
 ### A voucher will not redeem on RatelPay

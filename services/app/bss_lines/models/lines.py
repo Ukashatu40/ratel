@@ -51,7 +51,7 @@ class Customer(Base, TimestampMixin):
     lga: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # pending | verified | rejected
     kyc_status: Mapped[str] = mapped_column(String(20))
-    blocked: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    blocked: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     lines: Mapped[list[Line]] = relationship(back_populates="customer")
 

@@ -133,7 +133,7 @@ describe("Line detail page (mock mode)", () => {
     renderLineDetail("103");
     await user.click(await findButton(/^renew plan$/i));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText(/the wallet is short by/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await within(dialog).findByText(/the airtime balance is short by/i, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: /simulate a card top-up/i }));
     await waitFor(() => expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeEnabled(), { timeout: 5000 });
@@ -171,7 +171,19 @@ describe("Line detail page (mock mode)", () => {
     expect(buy.mock.calls[0][1].kind).toBe("bundle");
   });
 
+  it("resumes a reserved welcome SIM without a purchase", async () => {
+    const user = userEvent.setup();
+    const buy = vi.spyOn(sales, "buyPlan");
+    const activate = vi.spyOn(sales, "activateWelcome");
+    renderLineDetail("157");
+    await user.click(await findButton(/^activate sim$/i));
+    expect(await findButton(/^renew plan$/i)).toBeEnabled();
+    expect(activate).toHaveBeenCalledWith(157);
+    expect(buy).not.toHaveBeenCalled();
+  }, 10000);
+
   it("picks up a sale that stopped before activation", async () => {
+    vi.spyOn(sales, "getWelcomePlan").mockResolvedValue(null);
     const user = userEvent.setup();
     renderLineDetail(AWAITING);
     expect(await screen.findByRole("heading", { name: /payment and activation/i }, { timeout: 5000 })).toBeInTheDocument();

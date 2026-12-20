@@ -26,6 +26,7 @@ class EntryKind(StrEnum):
     the PRD fixes them; a wrong name could never be edited afterwards.
     """
 
+    WELCOME = "welcome"  # promotional airtime, never a paid recharge
     TOP_UP = "top_up"  # money in: a payment or a voucher redemption
     PURCHASE = "purchase"  # money out: a plan or a bundle bought from the wallet
     VAT = "vat"  # its own entry. TODO(finance): the rate (7.5% when the plan was written)

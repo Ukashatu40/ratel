@@ -83,7 +83,7 @@ export default function LineDetailScreen() {
         {canBuy && <button type="button" className="btn btn--outline" onClick={() => setBuying("bundle")}>Buy bundle</button>}
         {hasMore && (
           <Menu label={`More actions for ${number}`} trigger={<>More <span aria-hidden="true">▾</span></>} triggerClassName="btn btn--outline">
-            {can("read_finance") && <MenuLink to={`/finance/wallet?line=${line.lineId}`}>View wallet and ledger</MenuLink>}
+            {can("read_finance") && <MenuLink to={`/finance/wallet?line=${line.lineId}`}>View airtime and ledger</MenuLink>}
             {canReinstate && <MenuItem onSelect={() => setActing("reinstate")}>Reinstate line</MenuItem>}
             {can("suspend_line") && !canReinstate && line.state !== "terminated" && <MenuItem danger disabled={!canSuspend} onSelect={() => setActing("suspend")}>Suspend line</MenuItem>}
             {canTerminate && <MenuItem danger onSelect={() => setActing("terminate")}>Terminate line</MenuItem>}

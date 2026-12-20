@@ -46,6 +46,9 @@ class Settings(BaseSettings):
 
     # The staff cookie is sent over HTTPS only. Off for local and test, where there is no TLS.
     staff_cookie_secure: bool = True
+    # Existing Weekly 2GB plan used as the network profile for new SIMs.
+    # Omit to leave the existing paid flow in place until rollout.
+    welcome_plan_id: int = Field(default=0, ge=0)
     # VAT in basis points (750 = 7.5%), recorded as its own ledger entry on every purchase.
     # TODO(finance): the rate is finance's to confirm (decision 7).
     vat_rate_bps: int = Field(default=750, ge=0, le=10_000)

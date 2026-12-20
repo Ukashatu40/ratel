@@ -21,9 +21,12 @@ export const searchFreeNumbers = async (digits: string): Promise<string[]> =>
   (await getNumbers({ q: digits.replace(/^0+/, ""), tab: "available", page: 1, pageSize: 8 })).items.map((n) => n.msisdn);
 export const getPlansOnSale = (): Promise<Plan[]> => (isMock() ? Promise.resolve(mock.mockPlans) : real.getPlansOnSale());
 
-// The sale is four calls, each safe to repeat with its Idempotency-Key: create the line, (the customer tops up at
-// the RatelPay page), buy the plan from the line's wallet, activate.
-// TODO(PRD): how the first plan is paid for at the counter. This is the flow the project lead chose on 2026-11-01.
+// A welcome SIM has one staff action. The two server operations are independently retryable.
+export const getWelcomePlan = (): Promise<Plan | null> =>
+  isMock() ? Promise.resolve(mock.mockPlans[0]) : real.getWelcomePlan();
+export const activateWelcome = (id: number): Promise<CreatedLine> =>
+  isMock() ? mock.mockActivateLine(id, true) : real.activateWelcome(id);
+
 export const createLine = (req: CreateLineRequest, idempotencyKey: string): Promise<CreatedLine> =>
   isMock() ? mock.mockCreateLine(req) : real.createLine(req, idempotencyKey);
 export const getWallet = (lineId: number): Promise<Wallet> => (isMock() ? mock.mockGetWallet(lineId) : real.getWallet(lineId));

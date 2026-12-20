@@ -85,7 +85,7 @@ class SqlLinesRepository:
             )
         )
 
-    def add_welcome_sms(self, line_id: int, msisdn: str) -> None:
+    def add_welcome_sms(self, line_id: int, msisdn: str, *, welcome: bool = False) -> None:
         key = f"welcome:{line_id}"
         if self._session.scalar(select(CustomerSms.sms_id).where(CustomerSms.dedupe_key == key)):
             return
@@ -94,7 +94,7 @@ class SqlLinesRepository:
                 line_id=line_id,
                 kind=SmsKind.WELCOME.value,
                 dedupe_key=key,
-                text=welcome_text(msisdn),
+                text=welcome_text(msisdn, welcome=welcome),
             )
         )
 

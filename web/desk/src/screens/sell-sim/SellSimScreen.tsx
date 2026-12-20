@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { keyFor, type KeySlot } from "../../lib/api";
-import { createLine } from "./api";
+import { createLine, getWelcomePlan } from "./api";
+import { registerWelcome } from "./registerWelcome";
+import { WelcomeActivation } from "./WelcomeActivation";
 import { CollectPayment } from "./CollectPayment";
 import { CustomerCard, CustomerStep } from "./CustomerStep";
 import { OrderSummary } from "./OrderSummary";
@@ -36,16 +38,30 @@ export default function SellSimScreen() {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [sim, setSim] = useState<FreeSim | null>(null);
   const [msisdn, setMsisdn] = useState("");
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [selectedPlan, setPlan] = useState<Plan | null>(null);
+  const registration = useQuery({
+    queryKey: ["welcome-plan"], queryFn: getWelcomePlan, retry: false, gcTime: 0, refetchOnWindowFocus: false,
+  });
+  const welcome = !!registration.data;
+  const plan = registration.data ?? selectedPlan;
   const [deskPhone, setDeskPhone] = useState(false); // router mode (ADR 0019): only for desk phones with WiFi
   const slot = useRef<KeySlot>({ signature: null, key: null }); // one key per distinct sale; a retry of the same sale reuses it
 
   const eligible = customer?.kycStatus === "verified" && !customer.blocked;
   const create = useMutation({
-    mutationFn: () => {
+    retry: false,
+    mutationFn: async () => {
       if (!eligible || !customer || !sim || !msisdn || !plan) throw new Error("Review the customer, SIM and plan.");
       const req = { customerId: customer.id, iccid: sim.iccid, msisdn, planId: plan.planId, ...(deskPhone ? { routerDevice: true } : {}) };
-      return createLine(req, keyFor(slot.current, JSON.stringify(req)));
+      const line = await createLine(req, keyFor(slot.current, JSON.stringify(req)));
+      if (line.planId !== req.planId || line.msisdn !== msisdn || line.imsi !== sim.imsi) throw new Error("Check the reserved SIM and number.");
+      if (!welcome) return { line, plan, welcome };
+      try {
+        return { line: await registerWelcome(line), plan, welcome };
+      } catch {
+        // Keep the reservation even if activation failed or its response was lost.
+        return { line, plan, welcome };
+      }
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -60,12 +76,21 @@ export default function SellSimScreen() {
     create.reset();
   };
 
-  if (create.isSuccess) return <CollectPayment key={create.data.lineId} line={create.data} customerName={customer!.name} plan={plan!} onAnother={reset} />;
+  if (create.isSuccess) {
+    const { line, plan, welcome } = create.data;
+    return welcome
+      ? <WelcomeActivation line={line} customerName={customer!.name} failed={line.state !== "active"} onAnother={reset} />
+      : <CollectPayment key={line.lineId} line={line} customerName={customer!.name} plan={plan} onAnother={reset} />;
+  }
+  if (registration.isPending) return <p role="status">Checking registration package…</p>;
+  if (registration.isError) return <div role="alert" className="alert alert--warn">
+    Registration package unavailable. <button type="button" className="btn" onClick={() => void registration.refetch()}>Try again</button>
+  </div>;
 
   return (
     <div className="sell">
-      <PageHeader title="Sell SIM" context={setup ? "Check the SIM, device and plan with the customer before creating the line." : "Find an existing customer first. Only verified customers can proceed."} />
-      <Stepper current={setup ? 1 : 0} onGo={create.isPending ? undefined : () => setSetup(false)} />
+      <PageHeader title={welcome ? "Register SIM" : "Sell SIM"} context={setup ? (welcome ? "Confirm the SIM, number and device. The welcome package starts on activation." : "Check the SIM, device and plan with the customer before creating the line.") : "Find an existing customer first. Only verified customers can proceed."} />
+      <Stepper welcome={welcome} current={setup ? 1 : 0} onGo={create.isPending ? undefined : () => setSetup(false)} />
       {!setup ? (
         <div className="sell-done">
           {!customer ? <CustomerStep onSelect={setCustomer} /> : <>
@@ -87,18 +112,17 @@ export default function SellSimScreen() {
             <SimNumberStep sim={sim} msisdn={msisdn} onSim={setSim} onMsisdn={setMsisdn} />
             {sim && msisdn && <>
               <DeviceChoice deskPhone={deskPhone} onChange={setDeskPhone} />
-              <h2>First plan</h2>
-              <PlanStep plan={plan} onPlan={setPlan} />
+              {!welcome && <><h2>First plan</h2><PlanStep plan={plan} onPlan={setPlan} /></>}
             </>}
           </fieldset>
-          <OrderSummary sim={sim} msisdn={msisdn} plan={plan}>
+          <OrderSummary welcome={welcome} sim={sim} msisdn={msisdn} plan={plan}>
             <div className="sell-kv"><span>Device</span><b>{deskPhone ? "Desk phone with WiFi" : "Phone"}</b></div>
-            <p className="muted" style={{ marginTop: 12 }}>Creating the line reserves the SIM and number. No wallet charge yet.</p>
+            <p className="muted" style={{ marginTop: 12 }}>{welcome ? "Airtime stays on the line after the data expires." : "Creating the line reserves the SIM and number. No wallet charge yet."}</p>
             {create.isError && <div className="alert alert--danger" role="alert">Creation unconfirmed. Check Lines before retrying the same sale. {create.error.message}</div>}
             <div className="sell-actions" style={{ marginTop: 16 }}>
               <button type="button" className="btn btn--outline" disabled={create.isPending} onClick={() => setSetup(false)}>Back</button>
               <button type="button" className="btn sell-actions__main" disabled={!eligible || !sim || !msisdn || !plan || create.isPending} onClick={() => create.mutate()}>
-                {create.isPending ? "Creating..." : "Create line"}
+                {welcome ? (create.isPending ? "Registering…" : "Register and activate") : create.isPending ? "Creating..." : "Create line"}
               </button>
             </div>
           </OrderSummary>

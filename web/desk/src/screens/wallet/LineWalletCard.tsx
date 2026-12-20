@@ -9,12 +9,12 @@ import { getLineWallet } from "./api";
 export function LineWalletCard({ lineKey, onClear }: { lineKey: string; onClear: () => void }) {
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["wallet", "line", lineKey], queryFn: () => getLineWallet(lineKey) });
   if (isPending) return <div className="card skeleton" style={{ height: 96 }} aria-busy="true" />;
-  if (isError) return <div className="card wal-line"><ErrorNote onRetry={() => void refetch()}>This wallet could not be loaded.</ErrorNote><button type="button" className="btn btn--outline btn--sm" onClick={onClear}>Show all lines</button></div>;
+  if (isError) return <div className="card wal-line"><ErrorNote onRetry={() => void refetch()}>The airtime balance could not be loaded.</ErrorNote><button type="button" className="btn btn--outline btn--sm" onClick={onClear}>Show all lines</button></div>;
   const matches = data.balanceKobo === data.ledgerSumKobo; // a wallet's balance must always equal the sum of its ledger entries
   return (
-    <section className="card wal-line" aria-label={`Wallet of ${formatMsisdn(data.msisdn)}`}>
+    <section className="card wal-line" aria-label={`Airtime for ${formatMsisdn(data.msisdn)}`}>
       <div className="wal-line__who">
-        <span className="muted">Wallet of</span>
+        <span className="muted">Airtime for</span>
         <b className="num">{formatMsisdn(data.msisdn)}</b>
         {data.customerName && <span className="muted">{data.customerName}</span>}
       </div>
@@ -27,7 +27,7 @@ export function LineWalletCard({ lineKey, onClear }: { lineKey: string; onClear:
         <Link className="btn btn--outline btn--sm" to={`/lines/${data.lineId}`}>View line</Link>
         <button type="button" className="btn btn--outline btn--sm" onClick={onClear}>Show all lines</button>
       </div>
-      <p className="muted wal-line__note">Customers top up on RatelPay with a voucher or a card. Staff cannot add money from the Desk yet.</p>
+      <p className="muted wal-line__note">Welcome airtime and paid recharges appear separately in the ledger.</p>
     </section>
   );
 }

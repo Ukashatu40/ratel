@@ -58,7 +58,7 @@ describe("the shell", () => {
     shell();
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(["Daily work", "Catalogue and stock", "Money", "Administration"]);
-    expect(within(within(nav).getByRole("group", { name: "Money" })).getAllByRole("link").map((l) => l.textContent)).toContain("Wallet");
+    expect(within(within(nav).getByRole("group", { name: "Money" })).getAllByRole("link").map((l) => l.textContent)).toContain("Airtime & ledger");
   });
 
   it("puts the cursor in the search on a slash, and searches the lines", async () => {
