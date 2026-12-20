@@ -31,10 +31,12 @@ export async function mockCreateCustomer(input: NewCustomer): Promise<Customer> 
 export const mockSims: FreeSim[] = [0, 1, 2, 3, 4, 5].map((i) => ({ iccid: `892340007000000${150 + i}`, imsi: `621007000000${150 + i}`, batch: "SIM-2026-007" }));
 export const mockNumbers = ["2347000000150", "2347000000151", "2347000000152", "2347000000153", "2347000000154"]; // the stored form: digits, international, no plus
 
+export const mockWelcomePlan: Plan = { planId: "6", name: "Ratel Week", priceKobo: 70_000, validityDays: 7, dataBytes: 3_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "stop", slowUlMbps: 0, slowDlMbps: 0 };
 export const mockPlans: Plan[] = [
   { planId: "1", name: "Weekly 2GB", priceKobo: 120_000, validityDays: 7, dataBytes: 2_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "slow", slowUlMbps: 0.5, slowDlMbps: 1 },
   { planId: "2", name: "Starter 5GB", priceKobo: 350_000, validityDays: 30, dataBytes: 5_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "slow", slowUlMbps: 0.5, slowDlMbps: 1 },
   { planId: "3", name: "Family 20GB", priceKobo: 980_000, validityDays: 30, dataBytes: 20_000_000_000, speedUlMbps: 20, speedDlMbps: 40, onExhaustion: "stop", slowUlMbps: 0, slowDlMbps: 0 },
+  mockWelcomePlan,
 ];
 
 // ---- the sale: wallets in memory, and the lines themselves in the lines mock, so the whole journey runs without a backend ----
@@ -108,7 +110,7 @@ export async function mockActivateLine(lineId: number, welcome = false): Promise
   await wait(700);
   const w = walletOf(lineId);
   const line = mockFindLine(lineId)!;
-  if (welcome && line.state === "awaiting_activation" && line.planId === mockPlans[0].planId && !w.bought) {
+  if (welcome && line.state === "awaiting_activation" && line.planId === mockWelcomePlan.planId && !w.bought) {
     w.balanceKobo += 50_000;
     w.bought = true;
   }

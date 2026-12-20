@@ -99,8 +99,8 @@ Money is whole kobo, never a decimal. Time is stored and sent as UTC, epoch seco
 Both are engineering rules ([ENGINEERING_RULES.md](ENGINEERING_RULES.md)); the Build Plan itself
 says only that usage intervals align to UTC.
 
-- When enabled, registration includes 2 GB (2,000,000,000 bytes) for seven days from activation and ₦500 ordinary prepaid airtime. The airtime carries over. The offer is once per newly activated line, including eligible reserved lines. Existing active lines, replacements and retries receive no further grant.
-- The welcome package uses the Weekly 2GB profile. The normal retail price still applies to later purchases. The ledger records the airtime as `welcome`, outside paid top-ups and money received. There is no registration debit, purchase or VAT entry.
+- When enabled, registration includes 3 GB (3,000,000,000 bytes) for seven days from activation and ₦500 ordinary prepaid airtime. The airtime carries over. The offer is once per newly activated line, including eligible reserved lines. Existing active lines, replacements and retries receive no further grant.
+- The welcome package uses the Ratel Week profile. The normal retail price still applies to later purchases. The ledger records the airtime as `welcome`, outside paid top-ups and money received. There is no registration debit, purchase or VAT entry.
 - A **plan** has `plan_id`, name, `price_kobo`, `validity_days`, `data_bytes`, upload and download speeds, channels, `on_exhaustion` (`slow` or `stop`) and slow upload and download speeds. States: `on_sale`, `retired`.
 - A **bundle** has `bundle_id`, name, `price_kobo`, `validity_days`, `data_bytes` and channels. States: `on_sale`, `retired`.
 - Each plan period or bundle bought creates one **allowance bucket** with total bytes, used bytes, `valid_from` and `valid_to`. Data left in an expired bucket is lost. **There is no rollover in the first release.**

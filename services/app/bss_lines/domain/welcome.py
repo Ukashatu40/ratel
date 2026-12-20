@@ -1,6 +1,7 @@
 """The one-time registration offer, independent of the retail purchase price."""
 
-DATA_BYTES = 2_000_000_000
+DATA_GB = 3
+DATA_BYTES = DATA_GB * 1_000_000_000
 VALIDITY_DAYS = 7
 AIRTIME_KOBO = 50_000
 

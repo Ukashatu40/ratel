@@ -177,13 +177,15 @@ describe("included registration package", () => {
     await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[3].iccid) }));
     const button = await screen.findByRole("button", { name: "Register and activate" });
     await waitFor(() => expect(button).toBeEnabled());
-    expect(screen.getByText("2 GB for 7 days")).toBeInTheDocument();
+    expect(screen.getByText("3 GB for 7 days")).toBeInTheDocument();
     expect(screen.getByText("₦500")).toBeInTheDocument();
     expect(screen.queryByText(/wallet|voucher|\bVAT\b|first plan|payment/i)).toBeNull();
     expect(screen.queryByRole("radio", { name: /weekly 2gb/i })).toBeNull();
     await user.click(button);
     if (fail) await user.click(await screen.findByRole("button", { name: "Retry activation" }, { timeout: 3000 }));
     await screen.findByRole("heading", { name: "Line activated" }, { timeout: 4000 });
+    expect(screen.getByText("3 GB for 7 days")).toBeInTheDocument();
+    expect(create.mock.calls[0][0].planId).toBe("6");
     expect(create).toHaveBeenCalledTimes(1);
     expect(activate).toHaveBeenCalledTimes(fail ? 2 : 1);
     const id = activate.mock.calls[0][0];
@@ -195,13 +197,21 @@ describe("included registration package", () => {
 
   it("uses the server profile and never sends money or data amounts", async () => {
     vi.spyOn(wire, "apiGet").mockResolvedValue({
-      plans: [{ plan_id: 4, state: "on_sale", validity_days: 7, data_bytes: 2000000000 }],
-      welcome: { plan_id: 4, airtime_kobo: 50000 },
+      plans: [{ plan_id: 6, state: "on_sale", validity_days: 7, data_bytes: 3000000000 }],
+      welcome: { plan_id: 6, airtime_kobo: 50000 },
     });
-    expect((await getWelcomePlan())?.planId).toBe("4");
-    const send = vi.spyOn(wire, "apiPost").mockResolvedValue({ line_id: 10, state: "active", plan_id: 4 });
+    expect((await getWelcomePlan())?.planId).toBe("6");
+    const send = vi.spyOn(wire, "apiPost").mockResolvedValue({ line_id: 10, state: "active", plan_id: 6 });
     await activateWelcome(10);
     expect(send).toHaveBeenCalledWith("/v1/lines/10/activate", { welcome: true }, "first-activation-10");
+  });
+
+  it.each([[2_000_000_000, 7], [3_000_000_000, 30]])("rejects a different offer (%i bytes, %i days)", async (data_bytes, validity_days) => {
+    vi.spyOn(wire, "apiGet").mockResolvedValue({
+      plans: [{ plan_id: 6, state: "on_sale", validity_days, data_bytes }],
+      welcome: { plan_id: 6, airtime_kobo: 50000 },
+    });
+    await expect(getWelcomePlan()).rejects.toThrow(/registration package/i);
   });
 
   it("stops registration if the configured offer cannot be loaded", async () => {

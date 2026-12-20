@@ -66,11 +66,11 @@ The PRD (PRODUCT_RULES.md) names four demo journeys. This section is written in 
 When the welcome package is enabled, use **Sell SIM** and follow these steps.
 
 1. Find or register the customer. Only verified, unblocked customers may proceed.
-2. Choose the SIM and confirm its number and device. The summary shows **2 GB for 7 days** and **₦500 airtime**. No initial recharge, voucher or plan purchase is needed.
+2. Choose the SIM and confirm its number and device. The summary shows **3 GB for 7 days** and **₦500 airtime**. No initial recharge, voucher or plan purchase is needed.
 3. Select **Register and activate** once. Confirm **Line activated**, check data and a call, and hand over the SIM. The welcome SMS lists both benefits. Data expires after seven days. The airtime carries over.
 4. For a reserved SIM, open **Lines**, find the existing line and select **Activate SIM**. If the reply is lost, use **Retry activation** on that line. Never create a replacement sale for a timeout. Already paid lines retain their purchase.
 
-**Rollout.** Deploy the app and Desk together. Set `WELCOME_PLAN_ID` on the app to the ID of the on-sale Weekly 2GB profile (2,000,000,000 bytes and seven days). Confirm the plan ID in the target catalogue. Keep automatic renewal disabled unless authorised. Refresh Desk and verify an included registration and a retry in staging. A positive ID with the wrong terms stops new registrations. Set the value to 0 and restart the app to restore the previous flow. Existing grants remain valid.
+**Rollout.** Deploy the app and Desk together. Set `WELCOME_PLAN_ID` on the app to the ID of the on-sale Ratel Week profile (3,000,000,000 bytes and seven days). Confirm the plan ID in the target catalogue. Keep automatic renewal disabled unless authorised. Refresh Desk and verify an included registration and a retry in staging. A positive ID with the wrong terms stops new registrations. Set the value to 0 and restart the app to restore the previous flow. Existing grants remain valid.
 
 #### Paid registration when the welcome package is disabled
 

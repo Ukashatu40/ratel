@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { formatMsisdn, formatNaira } from "../../lib/format";
+import { WELCOME_DATA_LABEL } from "./types";
 import type { FreeSim, Plan } from "./types";
 
 interface Props { sim: FreeSim | null; msisdn: string; plan: Plan | null; welcome?: boolean; children: ReactNode }
@@ -10,7 +11,7 @@ export function OrderSummary({ sim, msisdn, plan, welcome, children }: Props) {
     ["SIM (ICCID)", sim?.iccid ?? "Not chosen yet"],
     ["Number", msisdn ? formatMsisdn(msisdn) : "Not chosen yet"],
   ];
-  if (welcome) rows.push(["Data", "2 GB for 7 days"], ["Airtime", "₦500"]);
+  if (welcome) rows.push(["Data", WELCOME_DATA_LABEL], ["Airtime", "₦500"]);
   else rows.push([plan?.name ?? "Plan", plan ? formatNaira(plan.priceKobo) : "Not chosen yet"]);
   return (
     <aside className="card sell-summary" aria-label="Order summary">

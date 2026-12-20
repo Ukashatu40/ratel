@@ -1148,8 +1148,8 @@ paths:
         `Idempotency-Key` (PRODUCT_RULES.md, failure in the middle of a transition).
         A line whose `kyc_status` is not `verified`, or that is not in `awaiting_activation`,
         answers `409` (the line is in a state where it cannot be activated).
-        When welcome is true, the line must use the configured on-sale 2 GB / 7 day profile
-        and have no allowance history. First activation includes 2 GB for 7 days and 50000 kobo
+        When welcome is true, the line must use the configured on-sale 3 GB / 7 day profile
+        and have no allowance history. First activation includes 3 GB for 7 days and 50000 kobo
         of prepaid airtime once, with no purchase, VAT or wallet debit. Otherwise an existing
         usable allowance is required. Ineligible requests return 409. Retrying a successful
         activation with the original key never grants further benefits.

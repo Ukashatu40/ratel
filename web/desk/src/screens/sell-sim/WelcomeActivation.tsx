@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { formatMsisdn } from "../../lib/format";
 import { registerWelcome } from "./registerWelcome";
+import { WELCOME_DATA_LABEL } from "./types";
 import type { CreatedLine } from "./types";
 
 interface Props {
@@ -29,7 +30,7 @@ export function WelcomeActivation({ line, customerName, failed, onAnother }: Pro
         <h2>{active ? "Line activated" : "Finish SIM registration"}</h2>
         <div className="sell-kv"><span>Customer</span><b>{customerName}</b></div>
         <div className="sell-kv"><span>Number</span><b>{formatMsisdn(line.msisdn)}</b></div>
-        <div className="sell-kv"><span>Welcome data</span><b>2 GB for 7 days</b></div>
+        <div className="sell-kv"><span>Welcome data</span><b>{WELCOME_DATA_LABEL}</b></div>
         <div className="sell-kv"><span>Included airtime</span><b>₦500</b></div>
         {active ? <p role="status" className="alert alert--ok" style={{ marginTop: 14 }}>Insert the SIM. Check mobile data and a call before handover.</p>
           : (failed || retry.isError) && <p role="alert" className="alert alert--warn">
