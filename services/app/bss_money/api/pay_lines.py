@@ -19,13 +19,11 @@ from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.domain.prepaid import parse_free_numbers, parse_msisdns, parse_number_prefixes
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import (
-    CatalogScope,
     CatalogueScope,
     PrepaidScope,
     PurchaseScope,
 )
 from app.bss_money.services import catalogue, pay_lines, prepaid, purchase
-from app.bss_money.services.catalog import bundles_on_sale
 from app.bss_money.services.pay_lines import PayLineScope
 from app.config import Settings
 from common.errors import ApiError
@@ -54,6 +52,14 @@ class BuyBundleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     bundle_id: int = Field(ge=1)
+    channel: Literal["sms", "ussd"]
+
+
+class BuyPlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: int = Field(ge=1, strict=True)
+    expected_price_kobo: int = Field(ge=1, strict=True)
     channel: Literal["sms", "ussd"]
 
 
@@ -161,12 +167,14 @@ def get_balance(request: Request, msisdn: Msisdn) -> BalanceOut:
 
 
 @router.post("/lines/{msisdn}/purchases", response_model=BoughtOut)
-def buy_bundle(request: Request, msisdn: Msisdn, body: BuyBundleIn, key: RequiredKey) -> BoughtOut:
-    """Buy a bundle from the line's airtime. The bundle must be on sale on this channel."""
-    catalog: CatalogScope = request.app.state.catalog_scope
-    offer = next((b for b in bundles_on_sale(catalog) if b.bundle_id == body.bundle_id), None)
-    if offer is None or body.channel not in offer.channels:
-        raise ApiError(409, "conflict", "That bundle is not on sale here.")
+def buy_data(
+    request: Request, msisdn: Msisdn, body: BuyBundleIn | BuyPlanIn, key: RequiredKey
+) -> BoughtOut:
+    """The locked purchase checks the current sale channel and the quoted plan price."""
+    if isinstance(body, BuyPlanIn):
+        kind, offer_id, expected = OfferKind.PLAN, body.plan_id, body.expected_price_kobo
+    else:
+        kind, offer_id, expected = OfferKind.BUNDLE, body.bundle_id, None
     settings: Settings = request.app.state.settings
     try:
         line_id = pay_lines.line_id(request.app.state.pay_line_scope, msisdn)
@@ -174,8 +182,10 @@ def buy_bundle(request: Request, msisdn: Msisdn, body: BuyBundleIn, key: Require
         result = purchase.buy_offer(
             purchase_scope,
             line_id=line_id,
-            kind=OfferKind.BUNDLE,
-            offer_id=offer.bundle_id,
+            kind=kind,
+            offer_id=offer_id,
+            channel=body.channel,
+            expected_price_kobo=expected,
             reference=f"{body.channel}:{key}",
             now=now_utc(request),
             vat_rate_bps=settings.vat_rate_bps,
@@ -185,7 +195,9 @@ def buy_bundle(request: Request, msisdn: Msisdn, body: BuyBundleIn, key: Require
     except purchase.LineCannotBuy:
         raise ApiError(409, "conflict", "This line cannot buy in its current state.") from None
     except purchase.OfferNotAvailable:
-        raise ApiError(409, "conflict", "That bundle is not on sale here.") from None
+        raise ApiError(
+            409, "conflict", "That offer is no longer available at this price on this channel."
+        ) from None
     except purchase.ReferenceReused:
         raise ApiError(
             409, "conflict", "This Idempotency-Key was used for a different purchase."
@@ -200,7 +212,7 @@ def buy_bundle(request: Request, msisdn: Msisdn, body: BuyBundleIn, key: Require
     if not result.replayed:
         request.app.state.restore_line_now(line_id, now_utc(request))
     return BoughtOut(
-        name=offer.name,
+        name=result.name,
         price_kobo=result.price_kobo,
         balance_kobo=result.balance_kobo,
         valid_to=None if result.valid_to is None else to_epoch(result.valid_to),

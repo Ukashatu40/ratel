@@ -18,21 +18,27 @@ For example, `menu`, `MENU` and `MeNu` give the same reply.
 MENU or HELP               the quick guide
 BAL                        airtime, and the data left with its end date
 BUY 500                    a Paystack link to buy N500 airtime (within the card limits set in RatelDesk)
-BUNDLES                    view data amounts, validity, prices and purchase codes
+PLANS or BUNDLES           view data amounts, validity, prices and purchase codes
 MORE 2                     view page 2 when offered, without buying anything
+PLAN 6                     check the terms of plan 6 without a debit
+YES 123456                 use the six digits in your own quote within five minutes
+NO                         cancel your pending plan quote
 BUNDLE 1                   buy the first listed bundle immediately with airtime
 CARD <PIN>                 load a 16-digit recharge PIN, with or without spaces
 <PIN>                      the same 16-digit PIN on its own
 CARD <card number> <PIN>   older cards use a 20-digit number and a 14-digit PIN
 ```
 
-Bundles, prices, airtime amounts and limits come from the catalogue an admin keeps in RatelDesk
-(Plans & Bundles), through ratel-app's self-care API (`/v1/pay/airtime`, `/v1/pay/bundles?channel=`,
-`/v1/pay/lines/{msisdn}/balance` and `/purchases`). A bundle appears on SMS only when it lists the
-SMS channel, and on USSD only when it lists USSD.
+The catalogue comes from RatelDesk through ratel-app. The phone service requests
+`/v1/pay/bundles?include_plans=true&channel=sms` or the equivalent for `ussd`. Only paid offers
+published on the requested channel appear. A plan purchase adds a data allowance to the line
+and leaves its base plan unchanged. Airtime reserved for a call stays reserved.
 
-The SMS list uses the same six cheapest offers and numbering as the purchase command. Check
-the current list before buying. Each page shows whole offers and gives the next `MORE` command
+Plan numbers are stable catalogue IDs. The newest quote replaces any pending quote for the
+same number. Confirmation only works from that number. A restart clears pending SMS quotes
+and USSD sessions. If a plan changes price or leaves the channel, request a fresh quote.
+Legacy `BUNDLE n` codes still use the current bundle list and buy immediately.
+Each page shows whole offers and gives the next `MORE` command
 when needed. The menu and list use blank lines plus a space so options remain separated even
 when a phone strips line breaks. Each reply fits one SMS of at most 160 characters. The service
 logs only the command word and masks digits.
@@ -61,7 +67,7 @@ The service takes requests on port 8647 from the SMSC (172.22.0.33) only.
 *123#
 1. My balance
 2. Buy airtime        (the amounts set in RatelDesk: answers with a Paystack payment link)
-3. Buy a bundle       (numbered list of bundles sold on USSD; choose one to buy it from airtime)
+3. Buy data           (9 for more, 0 to go back, select an offer then 1 to confirm or 0 to cancel)
 4. Recharge card      (card number, a star, PIN)
 *123*CARD*PIN#        recharge in one go
 ```
@@ -130,7 +136,7 @@ Put `RATEL_PAY_URL=<base URL>` in `ussd.env` and the key alone in `pay.key` (mod
 `run-ussd.sh`, then run it again. Neither file is committed. Without them every option answers
 "not available yet".
 
-Balance and buying a bundle by number need ratel-app with the catalogue release
+Balance and buying a plan or bundle by number need ratel-app with the catalogue release
 (`feat/catalogue-and-voice-charging`) and bss-app's nginx rule for the voice VM
 (`deploy/bss-app/nginx/add-selfcare-paths.py`).
 

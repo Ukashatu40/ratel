@@ -765,6 +765,17 @@ class SqlPurchaseRepository:
     def buckets(self, line_id: int) -> list[Bucket]:
         return SqlRatingRepository(self._session).buckets(line_id)
 
+    def held_kobo(self, line_id: int, now: datetime) -> int:
+        return SqlPrepaidRepository(self._session).held_kobo(line_id, now)
+
+    def receipt_offer(self, entry_id: int) -> tuple[OfferKind, int] | None:
+        row = self._session.execute(
+            select(AllowanceBucket.source_kind, AllowanceBucket.source_id)
+            .join(AllowanceReceipt, AllowanceReceipt.bucket_id == AllowanceBucket.bucket_id)
+            .where(AllowanceReceipt.entry_id == entry_id)
+        ).one_or_none()
+        return None if row is None else (OfferKind(row[0]), row[1])
+
     def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
         row = AllowanceBucket(
             line_id=line_id,

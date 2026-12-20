@@ -82,7 +82,7 @@ Entered by an admin in RatelDesk, not seeded by code. To be checked against our 
 | ---- | ---- |
 | Rules | `services/app/bss_money/domain/catalogue.py`, `domain/voice.py`, `domain/prepaid.py` |
 | Catalogue API (RatelDesk) | `GET /v1/catalogue`, `POST /v1/catalogue/offers`, `POST /v1/catalogue/offers/{kind}/{id}/retire`, `PUT /v1/catalogue/settings`, `GET /v1/catalogue/audit` |
-| Self-care by number (SMS 555, USSD) | `GET /v1/pay/airtime`, `GET /v1/pay/lines/{msisdn}/balance`, `POST /v1/pay/lines/{msisdn}/purchases`, `GET /v1/pay/bundles?channel=` |
+| Self-care by number (SMS 555, USSD) | `GET /v1/pay/airtime`, `GET /v1/pay/lines/{msisdn}/balance`, `POST /v1/pay/lines/{msisdn}/purchases`, `GET /v1/pay/bundles?channel=sms&include_plans=true` (or `ussd`) |
 | Call charging | `services/app/bss_money/services/call_charging.py`, run by `calls_cli` |
 | Prepaid calls and texts | bss-app: `POST /v1/pay/calls/authorize`, `POST /v1/pay/calls/end`, `POST /v1/pay/sms/charge`; `services/app/bss_money/services/prepaid.py`, `domain/prepaid.py`. Voice VM: `network/voice/prepaid` (P-CSCF and SMS centre), `network/voice/ussd` (relays to bss-app) |
 | Proxy rule for the voice VM | `deploy/bss-app/nginx/add-selfcare-paths.py` |

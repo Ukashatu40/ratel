@@ -2264,7 +2264,7 @@ paths:
     get:
       tags: [RatelBSS]
       operationId: bss_list_bundles
-      summary: Bundles on sale, for RatelPay.
+      summary: Bundles on sale and optional phone plans.
       description: |
         Every bundle in the `on_sale` state. Retired bundles are never listed. Not paged: the list
         of bundles on sale is short. RatelPay cannot buy a bundle yet: buying needs the purchase
@@ -2273,10 +2273,15 @@ paths:
       x-todo:
         - Exposing this path publicly at the proxy, and its rate limit, come with the RatelPay page (M-19).
       parameters:
+        - name: include_plans
+          in: query
+          required: false
+          description: Include on-sale plans for the specified SMS or USSD channel.
+          schema: {type: boolean, default: false}
         - name: channel
           in: query
           required: false
-          description: Only bundles sold on this channel (docs/catalogue.md).
+          description: Only offers sold on this channel (docs/catalogue.md).
           schema:
             type: string
             enum: [desk, pay, sms, ussd]
@@ -2341,10 +2346,11 @@ paths:
     post:
       tags: [RatelBSS]
       operationId: bss_buy_bundle_by_number
-      summary: Buy a bundle from a line's airtime, by phone number, for SMS 555 and USSD.
+      summary: Buy a plan or bundle from a line's airtime through SMS 555 or USSD.
       description: |
         The same purchase as RatelDesk's (`bss_buy_offer`): the wallet is debited, VAT is its own
-        entry, and the line gets an allowance bucket. The bundle must be on sale and list the
+        entry, and the line gets an allowance bucket. A plan purchase requires the displayed
+        price in kobo. The server verifies it against the catalogue. The offer must be on sale and list the
         `channel` it is bought from. `Idempotency-Key` is required: a repeat returns the first
         purchase (`replayed` true). A wallet that does not cover the price answers `409` with code
         `insufficient_funds`. Not public: voice VM only, through the reverse proxy.
@@ -2356,7 +2362,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BuyBundleByNumber"
+              oneOf:
+                - $ref: "#/components/schemas/BuyBundleByNumber"
+                - $ref: "#/components/schemas/BuyPlanByNumber"
       responses:
         "200":
           description: Bought, or the first purchase for this key.
@@ -3171,6 +3179,14 @@ components:
           type: integer
           minimum: 0
           description: VAT inclusive; 0 when not charged.
+    BuyPlanByNumber:
+      type: object
+      required: [plan_id, expected_price_kobo, channel]
+      additionalProperties: false
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        expected_price_kobo: {type: integer, minimum: 1}
+        channel: {type: string, enum: [sms, ussd]}
     BuyBundleByNumber:
       type: object
       required: [bundle_id, channel]
@@ -4507,6 +4523,16 @@ components:
         validity_days:
           type: integer
           minimum: 1
+    PhonePlan:
+      type: object
+      required: [plan_id, name, price_kobo, data_bytes, validity_days]
+      additionalProperties: false
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        name: {type: string, minLength: 1}
+        price_kobo: {type: integer, minimum: 1}
+        data_bytes: {type: integer, minimum: 1}
+        validity_days: {type: integer, minimum: 1}
     BundleList:
       type: object
       required: [bundles]
@@ -4515,6 +4541,10 @@ components:
         The example bundles are made up for the mock (make mock). They are not product values:
         the real bundles, names and prices are TODO(PRD).
       properties:
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhonePlan"
         bundles:
           type: array
           items:

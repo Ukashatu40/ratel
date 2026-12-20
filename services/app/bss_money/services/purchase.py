@@ -70,6 +70,7 @@ class PurchaseResult:
     balance_kobo: int
     bucket_id: int | None  # None when this was a replay of an earlier purchase
     valid_to: datetime | None
+    name: str
     replayed: bool = False
 
 
@@ -82,6 +83,8 @@ def buy_offer(
     reference: str,
     now: datetime,
     vat_rate_bps: int,
+    channel: str | None = None,
+    expected_price_kobo: int | None = None,
 ) -> PurchaseResult:
     """Debit the line's wallet for the offer and create its allowance bucket."""
     _require_utc(now)
@@ -91,8 +94,27 @@ def buy_offer(
             raise LineNotFound("no such line")
         if line.state in _CANNOT_BUY:
             raise LineCannotBuy("this line cannot buy in its current state")
+        if channel is not None and line.state not in (
+            LineState.ACTIVE,
+            LineState.OUT_OF_DATA,
+            LineState.EXPIRED,
+        ):
+            raise LineCannotBuy("phone purchases require an activated line")
         offer = _offer(repositories, kind, offer_id)
-        return _buy_locked(repositories, line_id, kind, offer, reference, now, vat_rate_bps)
+        if channel is not None and channel not in offer.channels:
+            raise OfferNotAvailable("not sold on this channel")
+        if expected_price_kobo is not None and expected_price_kobo != offer.price_kobo:
+            raise OfferNotAvailable("price changed since confirmation")
+        return _buy_locked(
+            repositories,
+            line_id,
+            kind,
+            offer,
+            reference,
+            now,
+            vat_rate_bps,
+            respect_call_holds=channel is not None,
+        )
 
 
 def renew_plan_if_covered(
@@ -152,6 +174,8 @@ def _buy_locked(
     reference: str,
     now: datetime,
     vat_rate_bps: int,
+    *,
+    respect_call_holds: bool = False,
 ) -> PurchaseResult:
     price = offer.price_kobo
     net, vat = split_vat(price, vat_rate_bps)
@@ -160,15 +184,28 @@ def _buy_locked(
         earlier_vat = repositories.ledger.find(line_id, "vat", reference)
         net_paid = -earlier.amount_kobo
         vat_paid = 0 if earlier_vat is None else -earlier_vat.amount_kobo
-        if net_paid + vat_paid != price:  # the same key cannot stand for a different offer
+        original = repositories.purchases.receipt_offer(earlier.entry_id)
+        offer_id = offer.plan_id if isinstance(offer, Plan) else offer.bundle_id
+        # Older entries may predate receipts. Never treat a different same-price offer as a replay.
+        if net_paid + vat_paid != price or (original is not None and original != (kind, offer_id)):
             raise ReferenceReused("this reference paid for something else")
         balance_now = repositories.ledger.balance(line_id) or 0
         return PurchaseResult(
-            net_paid + vat_paid, net_paid, vat_paid, balance_now, None, None, replayed=True
+            net_paid + vat_paid,
+            net_paid,
+            vat_paid,
+            balance_now,
+            None,
+            None,
+            offer.name,
+            replayed=True,
         )
     balance = repositories.ledger.balance(line_id) or 0
-    if balance < price:
-        raise InsufficientFunds(price - balance)
+    # The line lock also serializes prepaid call authorization and settlement.
+    held = repositories.purchases.held_kobo(line_id, now) if respect_call_holds else 0
+    available = max(0, balance - held)
+    if available < price:
+        raise InsufficientFunds(price - available)
     debit = post_entry(repositories.ledger, new_posting(line_id, -net, "purchase", reference))
     if vat > 0:
         post_entry(repositories.ledger, new_posting(line_id, -vat, "vat", reference))
@@ -200,7 +237,7 @@ def _buy_locked(
         vat_kobo=vat,
         bucket_id=bucket_id,
     )
-    return PurchaseResult(price, net, vat, balance - price, bucket_id, bucket.valid_to)
+    return PurchaseResult(price, net, vat, balance - price, bucket_id, bucket.valid_to, offer.name)
 
 
 def _require_utc(now: datetime) -> None:

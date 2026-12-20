@@ -53,6 +53,7 @@ container with `docker exec`, because the SMSC takes requests from this address 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -61,6 +62,7 @@ import secrets
 import ssl
 import string
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -283,7 +285,7 @@ def sdp_answer(offer: bytes | None, ip: str) -> bytes | None:
 # The menu
 # ---------------------------------------------------------------------------------------------
 
-MAIN_MENU = "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy a bundle\n4. Recharge card"
+MAIN_MENU = "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card"
 AMOUNTS = [100, 200, 500, 1000]  # naira, used only when the payments API is not configured
 
 
@@ -320,12 +322,13 @@ class Menu:
                 opts = "\n".join(f"{i}. N{a}" for i, a in enumerate(s.choices, 1))
                 return Reply("Buy airtime\n" + opts, False)
             if text == "3":
-                offers = self.pay.bundles("ussd")
+                offers = self.pay.data_offers("ussd")
                 if not offers:
-                    return Reply(self.pay.bundles_text("ussd"), True)
-                s.state = "bundle"
-                s.choices = [str(b["bundle_id"]) for b in offers]
-                return Reply(bundle_menu(offers), False)
+                    return Reply(NO_OFFERS, True)
+                s.state = "data"
+                s.pages = ussd_pages(offers)
+                s.page = 0
+                return Reply(data_screen(s), False)
             if text == "4":
                 s.state = "card"
                 return Reply("Enter the 20 digit card number, a star, then the 14 digit PIN", False)
@@ -334,11 +337,29 @@ class Menu:
             if text.isdigit() and 1 <= int(text) <= len(s.choices):
                 return Reply(self.pay.payment_text(s.msisdn, int(s.choices[int(text) - 1])), True)
             return Reply("Invalid choice. Dial *123# to start again.", True)
-        if s.state == "bundle":
-            if text.isdigit() and 1 <= int(text) <= len(s.choices):
-                bundle_id = int(s.choices[int(text) - 1])
-                return Reply(self.pay.buy_bundle_text(s.msisdn, bundle_id, "ussd", s.call_id), True)
+        if s.state == "data":
+            if text == "9" and s.page + 1 < len(s.pages):
+                s.page += 1
+                return Reply(data_screen(s), False)
+            if text == "0":
+                if s.page == 0:
+                    s.state = "main"
+                    return Reply(MAIN_MENU, False)
+                s.page -= 1
+                return Reply(data_screen(s), False)
+            current = s.pages[s.page]
+            if text in ("1", "2", "3") and int(text) <= len(current):
+                s.selection = current[int(text) - 1]
+                s.state = "confirm_data"
+                return Reply(
+                    f"Buy {offer_text(s.selection)} from airtime?\n1. Confirm\n0. Cancel", False
+                )
             return Reply("Invalid choice. Dial *123# to start again.", True)
+        if s.state == "confirm_data" and s.selection is not None:
+            s.state = "done"
+            if text != "1":
+                return Reply("Purchase cancelled. No charge.", True)
+            return Reply(self.pay.buy_data_text(s.msisdn, s.selection, "ussd", s.call_id), True)
         if s.state == "card":
             m = re.fullmatch(r"([0-9]{20})\*([0-9]{14})", text.replace(" ", ""))
             if not m:
@@ -350,13 +371,48 @@ class Menu:
         return Reply(self.pay.recharge_text(s.msisdn, card, pin), True)
 
 
-def bundle_menu(offers: list[dict]) -> str:
-    """A numbered list of bundles, short enough for one USSD screen."""
-    lines = [
-        f"{i}. {b['name']} {PayApi.naira(b['price_kobo'], whole=True)}"
-        for i, b in enumerate(offers, 1)
-    ]
-    return "Buy a bundle\n" + "\n".join(lines)
+NO_OFFERS = "No data offers available right now. Please try again later."
+
+
+def offer_name(offer: dict) -> str:
+    # Plain characters for a one-part GSM text. The ID, terms and price are never shortened.
+    name = " ".join(re.sub(r"[^A-Za-z0-9.() +_-]", " ", offer["name"]).split())
+    return name if 0 < len(name) <= 24 else offer_code(offer)
+
+
+def offer_code(offer: dict) -> str:
+    if "plan_id" in offer:
+        return f"PLAN {offer['plan_id']}"
+    return f"BUNDLE {offer['bundle_number']}"
+
+
+def offer_text(offer: dict) -> str:
+    days = offer["validity_days"]
+    duration = "1 day" if days == 1 else f"{days} days"
+    price = PayApi.naira(offer["price_kobo"], whole=True)
+    return f"{offer_name(offer)}, {sms_offer_size(offer['data_bytes'])}, {duration}, {price}"
+
+
+def ussd_pages(offers: list[dict]) -> list[list[dict]]:
+    pages: list[list[dict]] = [[]]
+    length = 0
+    for offer in offers:
+        size = 4 + len(offer_text(offer))
+        if len(pages[-1]) == 3 or length + size > USSD_MAX - 40:
+            pages.append([])
+            length = 0
+        pages[-1].append(offer)
+        length += size
+    return pages
+
+
+def data_screen(s: Session) -> str:
+    lines = [f"Data ({s.page + 1}/{len(s.pages)})"]
+    lines.extend(f"{i}. {offer_text(o)}" for i, o in enumerate(s.pages[s.page], 1))
+    if s.page + 1 < len(s.pages):
+        lines.append("9. More")
+    lines.append("0. Back")
+    return "\n".join(lines)
 
 
 class PayApi:
@@ -475,41 +531,48 @@ class PayApi:
                 return body["card_min_kobo"] // 100, body["card_max_kobo"] // 100
         return 100, 50_000
 
-    def bundles(self, channel: str) -> list[dict]:
-        """Bundles on sale on this channel, cheapest first. Empty when unknown."""
+    def data_offers(self, channel: str) -> list[dict]:
+        """Plans use their immutable IDs. The legacy BUNDLE numbers count bundles only."""
         if not self.ready:
             return []
-        status, body = self._call("GET", f"/v1/pay/bundles?channel={channel}")
-        items = body.get("bundles", []) if status == 200 else []
-        return sorted(items, key=lambda b: (b.get("price_kobo", 0), b.get("bundle_id", 0)))[:6]
+        status, body = self._call("GET", f"/v1/pay/bundles?channel={channel}&include_plans=true")
+        if status != 200:
+            return []
+        plans = sorted(body.get("plans", []), key=lambda p: (p["price_kobo"], p["plan_id"]))
+        bundles = sorted(body.get("bundles", []), key=lambda b: (b["price_kobo"], b["bundle_id"]))
+        return plans + [dict(b, bundle_number=i) for i, b in enumerate(bundles, 1)]
 
-    def buy_bundle_text(
-        self, msisdn: str | None, bundle_id: int, channel: str, request_id: str
-    ) -> str:
-        if not (self.ready and msisdn):
-            return "Bundles are not available yet. Please try again later."
+    def buy_data_text(self, msisdn: str | None, offer: dict, channel: str, request_id: str) -> str:
+        if not (self.ready and msisdn and request_id):
+            return NO_OFFERS
+        payload: dict[str, int | str] = {"channel": channel}
+        if "plan_id" in offer:
+            payload.update(plan_id=offer["plan_id"], expected_price_kobo=offer["price_kobo"])
+        else:
+            payload["bundle_id"] = offer["bundle_id"]
+        key = hashlib.sha256(request_id.encode()).hexdigest()
         status, body = self._call(
             "POST",
             f"/v1/pay/lines/{msisdn}/purchases",
-            {"bundle_id": bundle_id, "channel": channel},
-            {"Idempotency-Key": f"{channel}-{request_id}-{bundle_id}"[:100]},
+            payload,
+            {"Idempotency-Key": f"{channel}-{key}"},
         )
         if status == 200:
+            if body.get("replayed"):
+                return "Already processed. No extra charge. Text BAL to 555 for your balance."
             until = ""
             if body.get("valid_to"):
-                until = " until " + time.strftime("%d %b", time.gmtime(body["valid_to"]))
-            return (
-                f"{body['name']} is active{until}. Airtime left {self.naira(body['balance_kobo'])}"
-            )
+                until = " until " + time.strftime("%d %b", time.gmtime(body["valid_to"] + 3600))
+            balance = self.naira(body["balance_kobo"])
+            return f"{offer_name(offer)} is active{until}. Airtime left {balance}"
         error = (body.get("error") or {}) if isinstance(body, dict) else {}
         if error.get("code") == "insufficient_funds":
             return (
-                "Not enough airtime for this bundle. "
-                "Top up with BUY and the amount, or a recharge card."
+                "Not enough airtime. Top up with a recharge card or text BUY and the amount to 555."
             )
-        if status == 409:
-            return "That bundle is not available now. Send BUNDLES for the list."
-        return "Bundles are not available right now. Please try again later."
+        if status in (404, 409, 422):
+            return "Purchase declined. Check your line and the latest offers before trying again."
+        return "Purchase unconfirmed. Check BAL or your receipt before trying again."
 
     def balance_text(self, msisdn: str | None) -> str:
         if not (self.ready and msisdn):
@@ -526,20 +589,6 @@ class PayApi:
                 text += ". No data bundle"
             return text
         return "Balance is not available right now. Please try again later."
-
-    def bundles_text(self, channel: str, page: int = 1) -> str:
-        if not self.ready:
-            return "Bundles are not available yet. Please try again later."
-        offers = self.bundles(channel)
-        if not offers:
-            return "Bundles are not available right now. Please try again later."
-        if channel == "sms":
-            return sms_bundle_menu(offers, page)
-        lines = [
-            f"{i} {b['name']} {self.naira(b['price_kobo'], whole=True)}"
-            for i, b in enumerate(offers, 1)
-        ]
-        return "Bundles\n" + "\n".join(lines) + "\nReply BUNDLE and the number"
 
     def payment_text(self, msisdn: str | None, naira: int) -> str:
         if not (self.ready and msisdn):
@@ -596,7 +645,7 @@ SMS_HELP = SMS_GAP.join(
         "Ratelplus 555",
         "BAL - Check airtime and data.",
         "BUY 500 - N500 top-up link.",
-        "BUNDLES - Prices and how to buy.",
+        "PLANS - Data offers and prices.",
         "CARD PIN - Recharge with 16-digit PIN.",
     )
 )
@@ -639,16 +688,31 @@ def sms_offer_size(data_bytes: int) -> str:
 
 
 def sms_bundle_menu(offers: list[dict], page: int) -> str:
-    """Keep prices and purchase codes together, using the same order as BUNDLE n."""
-    heading = "To buy data with airtime, reply with a code."
+    """A full offer and its code always travel in the same SMS."""
+    if not offers:
+        return NO_OFFERS
+    heading = (
+        "Reply with a plan code."
+        if "plan_id" in offers[0]
+        else "To buy data with airtime, reply with a code."
+    )
+    if "plan_id" in offers[0] and "bundle_id" in offers[-1]:
+        heading = "PLAN asks first. BUNDLE buys now."
     pages = [heading]
     for n, offer in enumerate(offers, 1):
-        days = offer["validity_days"]
-        duration = "1 day" if days == 1 else f"{days} days"
-        price = PayApi.naira(offer["price_kobo"], whole=True)
-        size = sms_offer_size(offer["data_bytes"])
-        line = f"BUNDLE {n} - {size} for {duration}, {price}."
-        # Reserve the next-page instruction before adding another complete offer.
+        if "plan_id" in offer:
+            label = offer_text(offer)
+            line = (
+                label + "."
+                if offer_name(offer) == offer_code(offer)
+                else f"{offer_code(offer)} - {label}."
+            )
+        else:
+            days = offer["validity_days"]
+            duration = "1 day" if days == 1 else f"{days} days"
+            price = PayApi.naira(offer["price_kobo"], whole=True)
+            size = sms_offer_size(offer["data_bytes"])
+            line = f"{offer_code(offer)} - {size} for {duration}, {price}."
         more = SMS_GAP + f"More? Send MORE {len(pages) + 1}." if n < len(offers) else ""
         if len(pages[-1] + SMS_GAP + line + more) > SMS_LIMIT:
             pages.append(heading)
@@ -661,11 +725,52 @@ def sms_bundle_menu(offers: list[dict], page: int) -> str:
     return reply
 
 
+@dataclass(frozen=True)
+class PlanQuote:
+    offer: dict
+    code: str
+    reference: str
+    expires: float
+
+
 class SmsCommands:
-    """Turns one text sent to 555 into one answer. Stateless: every text is a full command."""
+    """One short-lived quote per sending line. A lost quote can never trigger a debit."""
 
     def __init__(self, pay: PayApi):
         self.pay = pay
+        self.quotes: dict[str, PlanQuote] = {}
+        self.lock = threading.Lock()
+
+    def quote(self, msisdn: str, plan_id: int) -> str:
+        offers = self.pay.data_offers("sms")
+        plan = next((o for o in offers if o.get("plan_id") == plan_id), None)
+        if not plan:
+            return "Plan unavailable. Reply PLANS for current offers."
+        with self.lock:
+            now = time.monotonic()
+            # Quotes are insertion ordered. Expire old entries and bound idle storage.
+            self.quotes.pop(msisdn, None)
+            while self.quotes:
+                first = next(iter(self.quotes))
+                if len(self.quotes) < 10000 and self.quotes[first].expires > now:
+                    break
+                del self.quotes[first]
+            code = f"{secrets.randbelow(1000000):06d}"
+            self.quotes[msisdn] = PlanQuote(plan, code, token(24), now + 300)
+        return (
+            f"Buy {offer_text(plan)} from airtime?"
+            + SMS_GAP
+            + f"Reply YES {code} within 5 min or NO to cancel."
+        )
+
+    def confirm(self, msisdn: str, code: str) -> str:
+        with self.lock:
+            quote = self.quotes.get(msisdn)
+            if not quote or quote.expires <= time.monotonic() or quote.code != code:
+                return "No matching confirmation. Check your receipt or reply PLANS to start again."
+            # Consume before I/O so two confirmations cannot issue two purchases.
+            del self.quotes[msisdn]
+        return self.pay.buy_data_text(msisdn, quote.offer, "sms", quote.reference)
 
     @staticmethod
     def keyword(text: str) -> str:
@@ -680,16 +785,24 @@ class SmsCommands:
             return SMS_HELP
         if t in ("BAL", "BALANCE", "1"):
             return self.pay.balance_text(msisdn)
-        if t in ("BUNDLES", "BUNDLE", "DATA", "3"):
-            return self.pay.bundles_text("sms")
-        if word == "MORE" and re.fullmatch(r"[0-9]{1,2}", rest):
-            return self.pay.bundles_text("sms", page=int(rest))
-        if word in ("BUNDLE", "DATA") and rest.strip().isdigit():
-            offers = self.pay.bundles("sms")
-            n = int(rest.strip())
-            if not 1 <= n <= len(offers):
-                return "No bundle with that number. Send BUNDLES for the list."
-            return self.pay.buy_bundle_text(msisdn, offers[n - 1]["bundle_id"], "sms", request_id)
+        if t in ("PLANS", "PLAN", "BUNDLES", "BUNDLE", "DATA", "3"):
+            return sms_bundle_menu(self.pay.data_offers("sms"), 1)
+        if word == "MORE" and re.fullmatch(r"[0-9]{1,6}", rest):
+            return sms_bundle_menu(self.pay.data_offers("sms"), int(rest))
+        if word == "PLAN" and re.fullmatch(r"[0-9]{1,10}", rest):
+            return self.quote(msisdn, int(rest))
+        if word == "YES":
+            return self.confirm(msisdn, rest)
+        if t in ("NO", "CANCEL"):
+            with self.lock:
+                pending = self.quotes.pop(msisdn, None)
+            return "Plan request cancelled. No charge." if pending else "No pending plan request."
+        if word in ("BUNDLE", "DATA") and re.fullmatch(r"[0-9]{1,10}", rest):
+            offers = self.pay.data_offers("sms")
+            item = next((o for o in offers if o.get("bundle_number") == int(rest)), None)
+            if not item:
+                return "No bundle with that number. Send PLANS for the list."
+            return self.pay.buy_data_text(msisdn, item, "sms", request_id)
         if word in ("BUY", "AIRTIME", "TOPUP"):
             digits = re.sub(r"[^0-9]", "", rest)
             if not digits:
@@ -918,6 +1031,9 @@ class Session:
     cseq: int = 0
     state: str = "new"
     choices: list[str] = field(default_factory=list)  # what the numbers in the last menu stand for
+    pages: list[list[dict]] = field(default_factory=list)
+    page: int = 0
+    selection: dict | None = None
     pending: Reply | None = None  # what to send once the ACK has arrived
     last_seen: float = field(default_factory=time.monotonic)
     closed: bool = False
