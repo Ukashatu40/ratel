@@ -9,6 +9,7 @@ Starts the service with a fake payments API, runs whole USSD sessions and checks
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -27,6 +28,22 @@ BOUNDARY = "ratelboundary"
 class FakePay(BaseHTTPRequestHandler):
     redeems: ClassVar[list] = []  # the bodies of the redeem calls
     calls: ClassVar[list] = []
+    offers: ClassVar[list] = [
+        {
+            "bundle_id": 7,
+            "name": "Weekly 3GB",
+            "price_kobo": 60000,
+            "data_bytes": 3_000_000_000,
+            "validity_days": 7,
+        },
+        {
+            "bundle_id": 4,
+            "name": "Daily 500MB",
+            "price_kobo": 10000,
+            "data_bytes": 500_000_000,
+            "validity_days": 1,
+        },
+    ]
 
     def log_message(self, *a):
         pass
@@ -51,15 +68,7 @@ class FakePay(BaseHTTPRequestHandler):
                 },
             )  # 30 Nov 2026
         if self.path in ("/v1/pay/bundles?channel=sms", "/v1/pay/bundles?channel=ussd"):
-            return self._send(
-                200,
-                {
-                    "bundles": [
-                        {"bundle_id": 7, "name": "Weekly 3GB", "price_kobo": 60000},
-                        {"bundle_id": 4, "name": "Daily 500MB", "price_kobo": 10000},
-                    ]
-                },
-            )
+            return self._send(200, {"bundles": FakePay.offers})
         if self.path == "/v1/pay/airtime":
             return self._send(
                 200,
@@ -288,8 +297,21 @@ def run(env_extra):
         stderr=subprocess.STDOUT,
         text=True,
     )
-    time.sleep(1)
-    return proc
+    # On a CPU-limited test server the first UDP request can arrive before bind().
+    # Wait for the relevant listener, keeping the actual call and SMS timeouts intact.
+    marker = b"listening on tcp " if env.get("SMS_PORT") else b"listening on udp "
+    deadline = time.monotonic() + 10
+    startup = b""
+    while select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+        chunk = os.read(proc.stdout.fileno(), 4096)
+        if not chunk:
+            break
+        startup += chunk
+        if marker in startup:
+            return proc
+    proc.kill()
+    proc.communicate()
+    raise RuntimeError(f"Test service failed to start: {startup.decode(errors='replace')}")
 
 
 class FakeSmsc(BaseHTTPRequestHandler):
@@ -464,6 +486,46 @@ def sms_case(msisdn, text):
     return status, None
 
 
+def sms_listing_tests(me):
+    """Reading the menu and all pages must never buy anything."""
+    before = len(FakePay.calls)
+    original = FakePay.offers
+    try:
+        # One offer on sale. No reference to a second bundle, even in the help text.
+        weekly = dict(original[0], name="Weekly 2GB", data_bytes=2_000_000_000, price_kobo=100_000)
+        FakePay.offers = [weekly]
+        status, sent = sms_case(me, "bUnDLeS")
+        assert status == 200 and sent["text"] == (
+            "To buy data with airtime, reply with a code. \r\n\r\n"
+            "BUNDLE 1 - 2GB for 7 days, N1,000."
+        )
+        # Long names should not push the purchase code or the price out of one SMS.
+        FakePay.offers = [
+            dict(weekly, name="x" * 80, bundle_id=i, price_kobo=i * 100_000)
+            for i in range(6, 0, -1)
+        ]
+        codes = []
+        for page, command in enumerate(("DATA", " mOrE   2 ", "MORE 3"), 1):
+            status, sent = sms_case(me, command)
+            reply = sent["text"]
+            assert status == 200 and len(reply) <= 160 and reply.isascii()
+            assert not reply.endswith("...")
+            assert reply.endswith(f"More? Send MORE {page + 1}.") == (page < 3)
+            codes.extend(re.findall(r"BUNDLE (\d+) - 2GB for 7 days, N(\d+),000\.", reply))
+        assert codes == [(str(i), str(i)) for i in range(1, 7)]
+        for command in ("MORE 0", "MORE 4"):
+            status, sent = sms_case(me, command)
+            assert status == 200 and sent["text"].startswith("No such page.")
+        assert all(call[0] == "GET" for call in FakePay.calls[before:])
+        print("   ok  one and six offers, complete pages, no purchase while browsing")
+        return 0
+    except (AssertionError, TypeError, KeyError):
+        print("   FAIL SMS bundle listing or unexpected purchase")
+        return 1
+    finally:
+        FakePay.offers = original
+
+
 def sms_tests():
     failures = 0
     smsc = HTTPServer(("127.0.0.1", 17090), FakeSmsc)
@@ -478,18 +540,34 @@ def sms_tests():
         }
     )
     me = "2348000000902"
+    menu = [
+        "Ratelplus 555",
+        "BAL - Check airtime and data.",
+        "BUY 500 - N500 top-up link.",
+        "BUNDLES - Prices and how to buy.",
+        "CARD PIN - Recharge with 16-digit PIN.",
+    ]
+
+    def complete_menu(answer):
+        return answer == " \r\n\r\n".join(menu) and answer.replace("\r\n", "") == " ".join(menu)
+
     cases = [
-        ("menu", lambda a: a.startswith("Ratelplus 555\nBAL")),
-        ("bal", lambda a: a == "Airtime N1,234.50. Data 2.5GB until 30 Nov"),
-        ("Buy 500", lambda a: a == "Pay N500 at https://checkout.paystack.com/abc123"),
+        ("menu", complete_menu),
+        ("MENU", complete_menu),
+        (" \tMeNu\r\n", complete_menu),
+        ("hElP", complete_menu),
+        ("bAl", lambda a: a == "Airtime N1,234.50. Data 2.5GB until 30 Nov"),
+        ("bUy   500", lambda a: a == "Pay N500 at https://checkout.paystack.com/abc123"),
         ("BUY 20", lambda a: a.startswith("The amount must be between")),
         (
             "bundles",
             lambda a: (
-                a == "Bundles\n1 Daily 500MB N100\n2 Weekly 3GB N600\nReply BUNDLE and the number"
+                a == "To buy data with airtime, reply with a code. \r\n\r\n"
+                "BUNDLE 1 - 500MB for 1 day, N100. \r\n\r\n"
+                "BUNDLE 2 - 3GB for 7 days, N600."
             ),
         ),
-        ("bundle 1", lambda a: a == "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
+        ("bUnDlE  1", lambda a: a == "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
         ("BUNDLE 2", lambda a: a.startswith("Not enough airtime")),
         ("BUNDLE 9", lambda a: a.startswith("No bundle with that number")),
         (
@@ -498,13 +576,14 @@ def sms_tests():
         ),
         ("*12345678901234567890*11111111111111#", lambda a: a == "This card cannot be used."),
         # ADR 0015: the 16 digit PIN alone, with or without the word CARD, spaces or not
-        ("CARD 1234 5678 9012 3452", lambda a: a.startswith("Recharge of N500.00 successful")),
+        ("cArD 1234 5678 9012 3452", lambda a: a.startswith("Recharge of N500.00 successful")),
         ("1234567890123452", lambda a: a.startswith("Recharge of N500.00 successful")),
         ("card 9999 9999 9999 9999", lambda a: a.startswith("That PIN does not look right")),
-        ("card 123", lambda a: a.startswith("Send CARD and the 16-digit PIN")),
-        ("hello there & more = 100%", lambda a: a.startswith("Sorry, that is not a 555 command.")),
+        ("card 123", lambda a: "16-digit PIN" in a and a.endswith("send just the PIN.")),
+        ("hello there & more = 100%", lambda a: "Reply MENU" in a and "BAL" in a),
     ]
     try:
+        failures += sms_listing_tests(me)
         for text, check in cases:
             status, sent = sms_case(me, text)
             ok = (
@@ -514,6 +593,8 @@ def sms_tests():
                 and sent.get("to") == me
                 and check(sent.get("text", ""))
                 and len(sent["text"]) <= 160
+                and sent["text"].isascii()
+                and not sent["text"].endswith("...")
             )
             print(f"   {'ok ' if ok else 'FAIL'} {text!r} -> {sent and sent.get('text')!r}")
             failures += not ok

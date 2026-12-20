@@ -66,6 +66,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from decimal import Decimal
 from xml.sax.saxutils import escape
 
 log = logging.getLogger("ussd")
@@ -526,12 +527,14 @@ class PayApi:
             return text
         return "Balance is not available right now. Please try again later."
 
-    def bundles_text(self, channel: str) -> str:
+    def bundles_text(self, channel: str, page: int = 1) -> str:
         if not self.ready:
             return "Bundles are not available yet. Please try again later."
         offers = self.bundles(channel)
         if not offers:
             return "Bundles are not available right now. Please try again later."
+        if channel == "sms":
+            return sms_bundle_menu(offers, page)
         lines = [
             f"{i} {b['name']} {self.naira(b['price_kobo'], whole=True)}"
             for i, b in enumerate(offers, 1)
@@ -585,9 +588,17 @@ class PayApi:
 # ---------------------------------------------------------------------------------------------
 
 SMS_SHORT = "555"
-SMS_HELP = (
-    "Ratelplus 555\nBAL - your balance\nBUY 500 - buy N500 airtime\n"
-    "BUNDLES - list, BUNDLE 2 - buy\nCARD and the PIN - load a recharge card"
+SMS_LIMIT = 160
+# Leave a space between sentences even on phones that remove the line breaks.
+SMS_GAP = " \r\n\r\n"
+SMS_HELP = SMS_GAP.join(
+    (
+        "Ratelplus 555",
+        "BAL - Check airtime and data.",
+        "BUY 500 - N500 top-up link.",
+        "BUNDLES - Prices and how to buy.",
+        "CARD PIN - Recharge with 16-digit PIN.",
+    )
 )
 MSISDN_RE = re.compile(r"^234[0-9]{10}$")
 
@@ -619,6 +630,37 @@ def national(number: str) -> str | None:
     return value if MSISDN_RE.match(value) else None
 
 
+def sms_offer_size(data_bytes: int) -> str:
+    """Show the exact allowance for sale, without rounding or scientific notation."""
+    for scale, unit in ((10**12, "TB"), (10**9, "GB"), (10**6, "MB"), (1000, "KB")):
+        if data_bytes >= scale:
+            return f"{Decimal(data_bytes) / scale:f}{unit}"
+    return f"{data_bytes}B"
+
+
+def sms_bundle_menu(offers: list[dict], page: int) -> str:
+    """Keep prices and purchase codes together, using the same order as BUNDLE n."""
+    heading = "To buy data with airtime, reply with a code."
+    pages = [heading]
+    for n, offer in enumerate(offers, 1):
+        days = offer["validity_days"]
+        duration = "1 day" if days == 1 else f"{days} days"
+        price = PayApi.naira(offer["price_kobo"], whole=True)
+        size = sms_offer_size(offer["data_bytes"])
+        line = f"BUNDLE {n} - {size} for {duration}, {price}."
+        # Reserve the next-page instruction before adding another complete offer.
+        more = SMS_GAP + f"More? Send MORE {len(pages) + 1}." if n < len(offers) else ""
+        if len(pages[-1] + SMS_GAP + line + more) > SMS_LIMIT:
+            pages.append(heading)
+        pages[-1] += SMS_GAP + line
+    if not 1 <= page <= len(pages):
+        return "No such page. Send BUNDLES for the current offers."
+    reply = pages[page - 1]
+    if page < len(pages):
+        reply += SMS_GAP + f"More? Send MORE {page + 1}."
+    return reply
+
+
 class SmsCommands:
     """Turns one text sent to 555 into one answer. Stateless: every text is a full command."""
 
@@ -640,6 +682,8 @@ class SmsCommands:
             return self.pay.balance_text(msisdn)
         if t in ("BUNDLES", "BUNDLE", "DATA", "3"):
             return self.pay.bundles_text("sms")
+        if word == "MORE" and re.fullmatch(r"[0-9]{1,2}", rest):
+            return self.pay.bundles_text("sms", page=int(rest))
         if word in ("BUNDLE", "DATA") and rest.strip().isdigit():
             offers = self.pay.bundles("sms")
             n = int(rest.strip())
@@ -666,8 +710,16 @@ class SmsCommands:
                 return self.pay.recharge_text(msisdn, None, digits)
             if len(digits) == 34:  # an older card: its number and its 14 digit PIN
                 return self.pay.recharge_text(msisdn, digits[:20], digits[20:])
-            return "Send CARD and the 16-digit PIN on the card, for example CARD 1234 5678 ..."
-        return "Sorry, that is not a 555 command.\n" + SMS_HELP
+            return (
+                "Send CARD followed by the 16-digit PIN on your recharge card."
+                + SMS_GAP
+                + "You can also send just the PIN."
+            )
+        return (
+            "Sorry, that is not a 555 command."
+            + SMS_GAP
+            + "Reply MENU for all options or BAL to check your airtime and data."
+        )
 
 
 class SmsService:
@@ -822,8 +874,8 @@ class SmsService:
     async def process(self, msisdn: str, text: str):
         log.info("sms: %s from %s", self.commands.keyword(text), last_four(msisdn))
         answer = await asyncio.to_thread(self.commands.answer, msisdn, text, token(12))
-        if len(answer) > 160:  # one SMS: the SMSC does not split long messages
-            answer = answer[:157] + "..."
+        if len(answer) > SMS_LIMIT:  # one SMS: the SMSC does not split long messages
+            answer = answer[: SMS_LIMIT - 3] + "..."
         ok = await asyncio.to_thread(self.send, msisdn, answer)
         log.info(
             "sms: answer to %s %s",
@@ -1194,7 +1246,7 @@ def send_sms_cli(args: list[str]) -> int:
         log.error("send-sms: give one number in 234 form")
         return 2
     text = sys.stdin.read().strip()
-    if not text or len(text) > 160:
+    if not text or len(text) > SMS_LIMIT:
         log.error("send-sms: the text must be 1 to 160 characters (one SMS)")
         return 2
     sms = SmsService(
