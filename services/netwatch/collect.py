@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 Run = Callable[[Sequence[str]], str]  # runs a command, returns its standard output
 Fetch = Callable[[str], str]  # GETs a URL, returns the body
@@ -136,16 +138,55 @@ def parse_routes(text: str) -> list[tuple[str, str, str]]:
     return routes
 
 
-def route_state(shown: str | None, gateway: str) -> str:
-    """`ip -4 route show exact <network>`: active when it goes through `gateway`, else inactive.
+def _read_routes() -> str:
+    # The unit forbids capset, which some versions of ip invoke even for a read.
+    # This is the main IPv4 table of our network namespace. No subprocess or privileges.
+    return Path("/proc/net/route").read_text(encoding="ascii")
 
-    On 2026-12-19 the voice VM's route back to the phones was gone and every answer to a phone's
-    registration went to the default gateway: no calls or texts, and nothing showed it. The words
-    are the ones RatelDesk already colours (active green, inactive red, unknown when unreadable).
-    """
-    if shown is None:
+
+def _ipv4(field: str) -> ipaddress.IPv4Address:
+    # Linux prints the four address bytes as a native-endian hexadecimal word.
+    if not re.fullmatch(r"[0-9a-fA-F]{8}", field):
+        raise ValueError("invalid IPv4 route field")
+    return ipaddress.IPv4Address(int(field, 16).to_bytes(4, sys.byteorder))
+
+
+def route_state(table: str | None, network: str, gateway: str) -> str:
+    """Check the lowest-metric exact route. Never infer health from a default route."""
+    lines = table.splitlines() if table else []
+    header = "Iface Destination Gateway Flags RefCnt Use Metric Mask".split()
+    if not lines or lines[0].split()[:8] != header:
         return "unknown"
-    return "active" if f"via {gateway} " in f"{shown.strip()} " else "inactive"
+    target = ipaddress.IPv4Network(network)
+    best: int | None = None
+    matches: set[bool] = set()
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        fields = line.split()
+        if (
+            len(fields) < 8
+            or not re.fullmatch(r"[0-9a-fA-F]+", fields[3])
+            or not fields[6].isdigit()
+        ):
+            return "unknown"
+        try:
+            destination, via, mask = map(_ipv4, (fields[1], fields[2], fields[7]))
+            flags, metric = int(fields[3], 16), int(fields[6])
+        except ValueError:
+            return "unknown"
+        if destination != target.network_address or mask != target.netmask:
+            continue
+        if best is None or metric < best:
+            best = metric
+            matches.clear()
+        if metric == best:
+            # RTF_UP and RTF_GATEWAY must both be set, RTF_REJECT must be clear.
+            usable = flags & 0x3 == 0x3 and not flags & 0x200
+            matches.add(usable and str(via) == gateway)
+    if len(matches) > 1:  # equally preferred routes disagree
+        return "unknown"
+    return "active" if matches == {True} else "inactive"
 
 
 def _safe(read: Callable[[], str]) -> str | None:
@@ -155,16 +196,20 @@ def _safe(read: Callable[[], str]) -> str | None:
         return None
 
 
-def _route_shown(run: Run, network: str) -> str | None:
-    return _safe(lambda: run(["ip", "-4", "route", "show", "exact", network]))
-
-
 def _metrics(fetch: Fetch, url: str) -> dict[str, int]:
     body = _safe(lambda: fetch(url))
     return {} if body is None else prometheus(body)
 
 
-def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) -> dict[str, object]:
+def gather(
+    role: str,
+    conf: dict[str, str],
+    run: Run,
+    fetch: Fetch,
+    now: int,
+    *,
+    read_routes: Callable[[], str] = _read_routes,
+) -> dict[str, object]:
     """One report for this VM, in the shape POST /v1/network/reports takes."""
     if role not in ROLES:
         raise ValueError(f"NETWATCH_ROLE must be one of {', '.join(ROLES)}")
@@ -175,9 +220,10 @@ def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) ->
     if units:
         states = _safe(lambda: run(["systemctl", "is-active", *units]))
         services += unit_states(units, states or "")
-    for name, network, gateway in parse_routes(conf.get("NETWATCH_ROUTES") or ""):
-        shown = _route_shown(run, network)
-        services.append({"name": f"route:{name}", "state": route_state(shown, gateway)})
+    routes = parse_routes(conf.get("NETWATCH_ROUTES") or "")
+    table = _safe(read_routes) if routes else None
+    for name, network, gateway in routes:
+        services.append({"name": f"route:{name}", "state": route_state(table, network, gateway)})
     if role == "core-cp":
         s1 = _safe(lambda: run(["ss", "-Hn", "--sctp"]))
         report["enbs"] = None if s1 is None else s1_peers(s1)
