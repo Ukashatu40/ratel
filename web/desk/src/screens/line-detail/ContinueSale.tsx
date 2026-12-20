@@ -11,6 +11,7 @@ export function ContinueSale({ line }: { line: LineDetail }) {
   if (plan.isError || !plan.data) return <div className="alert alert--danger">The plan of this line could not be loaded, so the sale cannot be continued here. Try again later.</div>;
   return (
     <CollectPayment
+      key={line.lineId}
       line={{ lineId: line.lineId, imsi: line.imsi, msisdn: line.msisdn, planId: line.planId, state: line.state, expiresAt: line.planEndsEpoch }}
       customerName={line.customerName}
       plan={plan.data}

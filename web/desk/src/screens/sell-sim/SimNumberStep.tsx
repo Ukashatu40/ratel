@@ -47,9 +47,12 @@ export function SimNumberStep({ sim, msisdn, onSim, onMsisdn }: Props) {
   const [other, setOther] = useState(false);
   const check = useMutation({
     mutationFn: (s: FreeSim) => numberStanding(matchingNumber(s.imsi)),
-    onSuccess: (standing, s) => { if (standing === "available") onMsisdn(matchingNumber(s.imsi)); },
   });
-  const pick = (s: FreeSim) => { onSim(s); onMsisdn(""); setOther(false); check.mutate(s); };
+  // A late answer for a SIM the agent left must not update a different sale.
+  const verify = (s: FreeSim) => check.mutate(s, {
+    onSuccess: (standing) => { if (standing === "available") onMsisdn(matchingNumber(s.imsi)); },
+  });
+  const pick = (s: FreeSim) => { onSim(s); onMsisdn(""); setOther(false); verify(s); };
   const clear = () => { onSim(null); onMsisdn(""); setOther(false); check.reset(); };
 
   if (sim) {
@@ -64,8 +67,8 @@ export function SimNumberStep({ sim, msisdn, onSim, onMsisdn }: Props) {
           <dd className="num">{msisdn ? <>{formatMsisdn(msisdn)} <Badge tone="green">Free</Badge></> : check.isPending ? <span className="muted" role="status">Checking {formatMsisdn(own)}...</span> : <span className="muted">Not chosen yet</span>}</dd>
         </dl>
         {msisdn && msisdn !== own && <p className="alert alert--warn">This is not the SIM's own number ({formatMsisdn(own)}). Write the number on the SIM pack before you hand it over.</p>}
-        {!msisdn && check.isError && <ErrorNote onRetry={() => check.mutate(sim)}>The number {formatMsisdn(own)} could not be checked.</ErrorNote>}
-        {!msisdn && check.isIdle && <button type="button" className="btn btn--outline btn--sm" onClick={() => check.mutate(sim)}>Check the SIM's number</button>}
+        {!msisdn && check.isError && <ErrorNote onRetry={() => verify(sim)}>The number {formatMsisdn(own)} could not be checked.</ErrorNote>}
+        {!msisdn && check.isIdle && <button type="button" className="btn btn--outline btn--sm" onClick={() => verify(sim)}>Check the SIM's number</button>}
         {!msisdn && check.isSuccess && check.data !== "available" && (
           <div className="alert alert--warn" role="alert">
             This SIM's own number, <b className="num">{formatMsisdn(own)}</b>, {WHY_NOT[check.data]}. A SIM is sold with its own number, so choose a different SIM if you can.
@@ -73,7 +76,7 @@ export function SimNumberStep({ sim, msisdn, onSim, onMsisdn }: Props) {
           </div>
         )}
         {!msisdn && other && <OtherNumber onPick={onMsisdn} />}
-        <div style={{ marginTop: 12 }}><button type="button" className="btn btn--outline btn--sm" onClick={clear}>Choose a different SIM</button></div>
+        <div style={{ marginTop: 12 }}><button type="button" className="btn btn--outline btn--sm" onClick={clear} disabled={check.isPending}>Choose a different SIM</button></div>
       </div>
     );
   }

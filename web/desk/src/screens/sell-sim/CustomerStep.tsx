@@ -106,7 +106,7 @@ function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => 
           <div className="alert alert--warn" role="status">The NIN could not be checked ({error}). KYC stays pending; you can check it again from Customers.</div>
         )}
         <div className="sell-actions">
-          <button type="button" className="btn" onClick={() => onCreated(customer)}>Continue with this customer</button>
+          <button type="button" className="btn" onClick={onCancel}>Return to customer search</button>
         </div>
       </div>
     );
@@ -136,7 +136,7 @@ function NewCustomerForm({ onCreated, onCancel }: { onCreated: (c: Customer) => 
       {create.isError && <div className="alert alert--danger" role="alert" style={{ marginBottom: 12 }}>The customer was not saved{create.error instanceof Error && create.error.message ? `: ${create.error.message}` : "."} Check the details and try again; nothing is saved twice.</div>}
       <div className="sell-actions">
         <button type="button" className="btn btn--outline" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="btn" disabled={create.isPending}>{create.isPending ? "Saving and checking the NIN..." : "Save and select customer"}</button>
+        <button type="submit" className="btn" disabled={create.isPending}>{create.isPending ? "Saving and checking the NIN..." : "Save and check NIN"}</button>
       </div>
       <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>The NIN is checked with BIA when you save: if the name and date of birth match, KYC is verified at once. Otherwise KYC stays pending for an admin.</p>
     </form>

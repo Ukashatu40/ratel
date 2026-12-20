@@ -47,3 +47,5 @@ export interface CreatedLine { lineId: number; imsi: string; msisdn: string; pla
 export interface Wallet { balanceKobo: number; ledgerSumKobo: number }
 // Whole kobo. priceKobo is what the wallet is debited and already includes the VAT.
 export interface Purchase { priceKobo: number; netKobo: number; vatKobo: number; balanceKobo: number; validTo: number | null; replayed: boolean }
+
+export type FirstPlanStatus = "unpaid" | "paid" | "active" | "review";

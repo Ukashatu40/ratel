@@ -1,9 +1,10 @@
+import type { WireLineAllowance } from "../line-detail/contract";
 import { apiGet, apiPost } from "../../lib/api";
 import {
   customerFromRow, customerFromWire, lineFromWire, planFromWire, purchaseFromWire, simFromWire, toWireCreateLine, toWireNewCustomer, walletFromWire, wireId,
   type WireCustomer, type WireCustomerRow, type WireLine, type WireLineWallet, type WirePlan, type WirePurchase, type WireSim,
 } from "./contract";
-import { FREE_SIM_LIMIT, type CreatedLine, type CreateLineRequest, type Customer, type FreeSim, type NewCustomer, type Plan, type Purchase, type Wallet } from "./types";
+import { FREE_SIM_LIMIT, type FirstPlanStatus, type CreatedLine, type CreateLineRequest, type Customer, type FreeSim, type NewCustomer, type Plan, type Purchase, type Wallet } from "./types";
 
 // The real calls of the sell journey, to the paths and shapes of contracts/openapi.yaml.
 // The free SIMs cannot be searched on the server, so the Desk asks for as many as the contract allows (the lowest
@@ -40,3 +41,26 @@ export const activateLine = (lineId: number, idempotencyKey: string): Promise<Cr
 // A plan by id, whatever its state (the list gives retired plans too).
 export const getPlan = (planId: string): Promise<Plan | null> =>
   apiGet<{ plans: WirePlan[] }>("/v1/plans").then((r) => r.plans.map(planFromWire).find((p) => p.planId === planId) ?? null);
+
+// No purchase or activation if the line changed, KYC is no longer verified or
+// the allowance history is ambiguous. Only return a status to the query cache.
+export async function firstPlanStatus(line: CreatedLine, plan: Plan): Promise<FirstPlanStatus> {
+  const path = `/v1/lines/${line.lineId}`;
+  const current = await apiGet<WireLine>(path);
+  if (current.line_id !== line.lineId || current.msisdn !== line.msisdn || current.imsi !== line.imsi || String(current.plan_id) !== plan.planId) return "review";
+  if (current.state === "active") return "active";
+  if (current.state !== "awaiting_activation") return "review";
+  const [customer, allowance] = await Promise.all([
+    apiGet<WireCustomer>(`/v1/customers/${current.customer_id}`),
+    apiGet<WireLineAllowance>(`${path}/allowance`),
+  ]);
+  if (customer.customer_id !== current.customer_id || customer.blocked !== false || customer.kyc_status !== "verified") return "review";
+  if (allowance.line_id !== line.lineId || allowance.last_ended_at !== null) return "review";
+  if (allowance.buckets.length === 0 && allowance.data_bytes_total === 0) {
+    const offered = (await getPlansOnSale()).find(p => p.planId === plan.planId);
+    return offered && offered.priceKobo === plan.priceKobo && offered.priceKobo > 0 ? "unpaid" : "review";
+  }
+  const [bucket] = allowance.buckets;
+  return allowance.buckets.length === 1 && bucket.source_kind === "plan" && bucket.name === plan.name
+    && allowance.data_bytes_left > 0 && typeof allowance.valid_to === "number" ? "paid" : "review";
+}

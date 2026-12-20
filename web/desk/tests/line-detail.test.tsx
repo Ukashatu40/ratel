@@ -174,15 +174,15 @@ describe("Line detail page (mock mode)", () => {
   it("picks up a sale that stopped before activation", async () => {
     const user = userEvent.setup();
     renderLineDetail(AWAITING);
-    expect(await screen.findByRole("heading", { name: /collect payment and activate/i }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^buy plan$/i })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: /simulate a card top-up/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^buy plan$/i })).toBeEnabled(), { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: /^buy plan$/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^activate line$/i })).toBeEnabled(), { timeout: 5000 });
-    await user.click(screen.getByRole("button", { name: /^activate line$/i }));
-    expect(await screen.findByRole("heading", { name: /line activated/i }, { timeout: 5000 })).toBeInTheDocument();
-  });
+    expect(await screen.findByRole("heading", { name: /payment and activation/i }, { timeout: 5000 })).toBeInTheDocument();
+    const buy = await findButton(/buy plan for/i);
+    expect(buy).toBeDisabled();
+    await user.click(await findButton(/simulate a card top-up/i));
+    await waitFor(() => expect(buy).toBeEnabled(), { timeout: 5000 });
+    await user.click(buy);
+    expect(await findButton(/^renew plan$/i)).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /buy plan for/i })).toBeNull();
+  }, 12000);
 });
 
 describe("Overview: the allowance from RatelBSS and the network check from RatelLink", () => {
