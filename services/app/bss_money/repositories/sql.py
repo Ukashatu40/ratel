@@ -15,10 +15,10 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.models.lines import Bundle as BundleRow
@@ -34,7 +34,7 @@ from app.bss_money.domain.rating import RatingResult, UsageRecord
 from app.bss_money.domain.voucher_batches import batch_name
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
-from app.bss_money.models.allowance import AllowanceBucket
+from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
 from app.bss_money.models.catalogue import CallCharge, CatalogueAudit, CatalogueSetting
 from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
@@ -66,6 +66,7 @@ from app.bss_money.repositories.ports import (
     PendingSms,
     PrepaidLine,
     RatedLine,
+    ReceiptRow,
     ReservationView,
     SmsChargeView,
     StoredEntry,
@@ -764,7 +765,7 @@ class SqlPurchaseRepository:
     def buckets(self, line_id: int) -> list[Bucket]:
         return SqlRatingRepository(self._session).buckets(line_id)
 
-    def add_bucket(self, line_id: int, bucket: Bucket) -> int:
+    def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
         row = AllowanceBucket(
             line_id=line_id,
             source_kind=bucket.source_kind.value,
@@ -775,6 +776,10 @@ class SqlPurchaseRepository:
             valid_to=bucket.valid_to,
         )
         self._session.add(row)
+        self._session.flush()
+        self._session.add(
+            AllowanceReceipt(entry_id=entry_id, bucket_id=row.bucket_id, offer_name=offer_name)
+        )
         self._session.flush()
         return row.bucket_id
 
@@ -891,6 +896,120 @@ class SqlMoneyReadRepository:
                 end_reason=r.end_reason,
             )
             for r in rows
+        ]
+
+    def receipts(
+        self,
+        line_id: int,
+        *,
+        kind: str,
+        start: datetime | None,
+        end: datetime | None,
+        search: str,
+        before: int | None,
+        limit: int,
+    ) -> list[ReceiptRow]:
+        # Compute running balances across the entire line before any date, kind or
+        # cursor filter. Calls, SMS and corrections still change the airtime shown.
+        e = LedgerEntry
+        history = (
+            select(
+                e.entry_id,
+                e.reference,
+                e.kind,
+                e.created_at,
+                e.amount_kobo,
+                func.sum(e.amount_kobo).over(order_by=e.entry_id).label("running"),
+            )
+            .where(e.line_id == line_id)
+            .subquery()
+        )
+        h = history.c
+        tax = aliased(LedgerEntry)
+        b = AllowanceBucket
+        r = AllowanceReceipt
+        renewal = and_(h.kind == "purchase", h.reference.startswith("auto-renew-"))
+        channel = case(
+            (h.kind == "welcome", "First activation"),
+            (and_(h.kind == "top_up", h.reference.startswith("voucher-")), "Voucher"),
+            (and_(h.kind == "top_up", h.reference.startswith("payment-")), "Online payment"),
+            (h.kind == "top_up", "Recharge"),
+            (renewal, "Automatic renewal"),
+            (h.reference.startswith("ussd:"), "USSD"),
+            (h.reference.startswith("sms:"), "SMS"),
+            (h.reference.startswith("desk:"), "RatelDesk"),
+            (h.reference.startswith("manual:"), "Manual"),
+            else_="Unknown",
+        )
+        stmt = (
+            select(
+                h.entry_id,
+                h.kind,
+                h.created_at,
+                h.amount_kobo,
+                h.running,
+                tax.amount_kobo.label("tax"),
+                channel.label("channel"),
+                r.offer_name,
+                b.source_kind,
+                b.data_bytes_total,
+                b.data_bytes_used,
+                b.valid_from,
+                b.valid_to,
+            )
+            .select_from(history)
+            .outerjoin(
+                tax,
+                and_(
+                    h.kind == "purchase",
+                    tax.line_id == line_id,
+                    tax.kind == "vat",
+                    tax.reference == h.reference,
+                ),
+            )
+            .outerjoin(r, r.entry_id == h.entry_id)
+            .outerjoin(b, and_(b.bucket_id == r.bucket_id, b.line_id == line_id))
+            .where(h.kind.in_(("top_up", "purchase", "welcome")))
+        )
+        if kind == "renewal":
+            stmt = stmt.where(renewal)
+        elif kind != "all":
+            stmt = stmt.where(h.kind == kind)
+        if before is not None:
+            stmt = stmt.where(h.entry_id < before)
+        if start is not None:
+            stmt = stmt.where(h.created_at >= start)
+        if end is not None:
+            stmt = stmt.where(h.created_at < end)
+        if search:
+            # Search only values the agent sees, never the private idempotency reference.
+            ref = literal("RD-") + cast(h.entry_id, String)
+            name = case(
+                (h.kind == "welcome", "SIM welcome package"),
+                (h.kind == "top_up", "Airtime recharge"),
+                else_=func.coalesce(r.offer_name, "Plan or bundle"),
+            )
+            stmt = stmt.where(
+                or_(*(field.icontains(search, autoescape=True) for field in (name, channel, ref)))
+            )
+        rows = self._session.execute(stmt.order_by(h.entry_id.desc()).limit(limit))
+        return [
+            ReceiptRow(
+                entry_id=row.entry_id,
+                kind=row.kind,
+                channel=row.channel,
+                created_at=_utc(row.created_at),
+                amount_kobo=row.amount_kobo + (row.tax or 0),
+                vat_kobo=-(row.tax or 0),
+                balance_after_kobo=int(row.running) + (row.tax or 0),
+                offer_name=row.offer_name if row.source_kind is not None else None,
+                source_kind=row.source_kind,
+                data_bytes=row.data_bytes_total,
+                used_bytes=row.data_bytes_used,
+                valid_from=_utc_or_none(row.valid_from),
+                valid_to=_utc_or_none(row.valid_to),
+            )
+            for row in rows
         ]
 
     def wallet_figures(self, line_id: int) -> tuple[int, int]:

@@ -47,3 +47,18 @@ class AllowanceBucket(Base, TimestampMixin):
     data_bytes_used: Mapped[int] = mapped_column(BigInteger, server_default="0")
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AllowanceReceipt(Base):
+    """One posted purchase or welcome grant, with the offer name at issue time."""
+
+    __tablename__ = "allowance_receipt"
+    entry_id: Mapped[int] = mapped_column(
+        ForeignKey("ledger_entry.entry_id", ondelete="RESTRICT"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    bucket_id: Mapped[int] = mapped_column(
+        ForeignKey("allowance_bucket.bucket_id", ondelete="RESTRICT"), unique=True
+    )
+    offer_name: Mapped[str] = mapped_column(String(80))

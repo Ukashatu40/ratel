@@ -7,7 +7,8 @@ here writes: the ledger is appended to by the system only, and a correction is a
 
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel
@@ -16,7 +17,13 @@ from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.api.desk_reads import LineCountsOut
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
-from app.bss_money.repositories.ports import DeskReadScope, LedgerRow, LineCallRow, LineUsageRow
+from app.bss_money.repositories.ports import (
+    DeskReadScope,
+    LedgerRow,
+    LineCallRow,
+    LineUsageRow,
+    ReceiptRow,
+)
 from app.bss_money.services import desk_reads
 from app.meter_api.repositories.sql import MAX_TIMESTAMP_EPOCH
 from common.errors import ApiError
@@ -39,6 +46,28 @@ class LineWalletOut(BaseModel):
     line_id: int
     balance_kobo: int
     ledger_sum_kobo: int
+
+
+class ReceiptOut(BaseModel):
+    reference: str
+    kind: str
+    channel: str
+    created_at: int
+    amount_kobo: int
+    vat_kobo: int
+    balance_before_kobo: int
+    balance_after_kobo: int
+    offer_name: str | None
+    source_kind: str | None
+    data_bytes: int | None
+    valid_from: int | None
+    valid_to: int | None
+    status: str
+
+
+class ReceiptPageOut(BaseModel):
+    records: list[ReceiptOut]
+    next_before: int | None
 
 
 class LedgerEntryOut(BaseModel):
@@ -179,6 +208,68 @@ def get_line_wallet(request: Request, line_id: LineId, _staff: FinanceReader) ->
             raise _no_such_line()
         balance, ledger_sum = reads.money.wallet_figures(line_id)
     return LineWalletOut(line_id=line_id, balance_kobo=balance, ledger_sum_kobo=ledger_sum)
+
+
+def _receipt(row: ReceiptRow, now: datetime) -> ReceiptOut:
+    status = "Charged" if row.kind == "purchase" else "Credited"
+    if row.valid_to is not None and row.valid_from is not None:
+        if now >= row.valid_to:
+            status = "Data expired"
+        elif now < row.valid_from:
+            status = "Scheduled"
+        elif row.used_bytes == row.data_bytes:
+            status = "Data used up"
+        else:
+            status = "Active"
+    return ReceiptOut(
+        reference=f"RD-{row.entry_id}",
+        kind=row.kind,
+        channel=row.channel,
+        created_at=to_epoch(row.created_at),
+        amount_kobo=row.amount_kobo,
+        vat_kobo=row.vat_kobo,
+        balance_before_kobo=row.balance_after_kobo - row.amount_kobo,
+        balance_after_kobo=row.balance_after_kobo,
+        offer_name=row.offer_name,
+        source_kind=row.source_kind,
+        data_bytes=row.data_bytes,
+        valid_from=to_epoch(row.valid_from) if row.valid_from is not None else None,
+        valid_to=to_epoch(row.valid_to) if row.valid_to is not None else None,
+        status=status,
+    )
+
+
+@router.get("/lines/{line_id}/receipts", response_model=ReceiptPageOut)
+def get_receipts(
+    request: Request,
+    line_id: LineId,
+    _staff: FinanceReader,
+    kind: Literal["all", "top_up", "purchase", "renewal", "welcome"] = "all",
+    start: Annotated[int | None, Query(ge=0, le=MAX_TIMESTAMP_EPOCH)] = None,
+    end: Annotated[int | None, Query(ge=0, le=MAX_TIMESTAMP_EPOCH)] = None,
+    q: Annotated[str, Query(max_length=80)] = "",
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> ReceiptPageOut:
+    if start is not None and end is not None and start >= end:
+        raise ApiError(422, "validation_error", "Start must precede end.")
+    with _scope(request)() as reads:
+        if reads.money.line_imsi(line_id) is None:
+            raise _no_such_line()
+        rows = reads.money.receipts(
+            line_id,
+            kind=kind,
+            start=from_epoch(start) if start is not None else None,
+            end=from_epoch(end) if end is not None else None,
+            search=q.strip(),
+            before=before,
+            limit=limit + 1,
+        )
+    now = now_utc(request)
+    return ReceiptPageOut(
+        records=[_receipt(row, now) for row in rows[:limit]],
+        next_before=rows[limit - 1].entry_id if len(rows) > limit else None,
+    )
 
 
 @router.get("/lines/{line_id}/allowance", response_model=LineAllowanceOut)

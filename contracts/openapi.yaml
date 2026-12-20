@@ -1485,6 +1485,60 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/receipts:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_receipts
+      security:
+        - StaffSession: []
+      summary: Posted recharges, plan and bundle purchases, renewals and welcome credits.
+      description: |
+        Staff with read_finance only. Newest posting first. Each purchase includes its own
+        VAT once. Balances include all other ledger movements, even outside the filter.
+        Each new purchase and welcome credit links to its exact allowance. Older receipts
+        without a link omit the offer details. References are safe Desk identifiers.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - in: query
+          name: kind
+          description: Purchase includes automatic renewals. Renewal selects those alone.
+          schema: {type: string, enum: [all, top_up, purchase, renewal, welcome], default: all}
+        - in: query
+          name: start
+          description: Inclusive UTC epoch second.
+          schema: {type: integer, minimum: 0, maximum: 253402300799}
+        - in: query
+          name: end
+          description: Exclusive UTC epoch second.
+          schema: {type: integer, minimum: 0, maximum: 253402300799}
+        - in: query
+          name: q
+          description: Match the offer name, channel or Desk receipt number.
+          schema: {type: string, maxLength: 80}
+        - in: query
+          name: before
+          description: Use next_before for the next page. Omit for the newest page.
+          schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+      responses:
+        "200":
+          description: One page of this line's receipts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineReceiptPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/allowance:
     get:
       tags: [RatelBSS]
@@ -4876,6 +4930,36 @@ components:
           type: integer
           minimum: 0
           description: Unix epoch seconds, UTC.
+    LineReceiptPage:
+      type: object
+      additionalProperties: false
+      required: [records, next_before]
+      properties:
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineReceipt"
+        next_before:
+          type: [integer, "null"]
+    LineReceipt:
+      type: object
+      additionalProperties: false
+      required: [reference, kind, channel, created_at, amount_kobo, vat_kobo, balance_before_kobo, balance_after_kobo, offer_name, source_kind, data_bytes, valid_from, valid_to, status]
+      properties:
+        reference: {type: string, pattern: "^RD-[0-9]+$"}
+        kind: {type: string, enum: [purchase, top_up, welcome]}
+        channel: {type: string}
+        created_at: {type: integer}
+        amount_kobo: {type: integer, description: Signed change including any VAT.}
+        vat_kobo: {type: integer, description: VAT included in the charge.}
+        balance_before_kobo: {type: integer}
+        balance_after_kobo: {type: integer}
+        offer_name: {type: [string, "null"]}
+        source_kind: {type: [string, "null"]}
+        data_bytes: {type: [integer, "null"]}
+        valid_from: {type: [integer, "null"]}
+        valid_to: {type: [integer, "null"]}
+        status: {type: string}
     LedgerEntry:
       type: object
       required: [entry_id, line_id, msisdn, amount_kobo, kind, reference, created_at]

@@ -29,6 +29,7 @@ READS = [
     ("/v1/lines/1/history", "read_lines"),
     ("/v1/lines/1/allowance", "read_lines"),
     ("/v1/lines/1/usage", "read_lines"),
+    ("/v1/lines/1/receipts", "read_finance"),
     ("/v1/lines/1/wallet", "read_finance"),  # money
     ("/v1/lines/1/calls", "read_customers"),  # who called whom: the customer records' rule
     ("/v1/plans", "read_catalogue"),

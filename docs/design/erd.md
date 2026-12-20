@@ -149,6 +149,13 @@ erDiagram
     line ||--o| wallet : has
     wallet ||--o{ ledger_entry : "sum of"
     line ||--o{ allowance_bucket : has
+    ledger_entry ||--o| allowance_receipt : identifies
+    allowance_bucket ||--o| allowance_receipt : supplies
+    allowance_receipt {
+        bigint entry_id PK,FK
+        bigint bucket_id UK,FK
+        varchar offer_name
+    }
     line ||--o{ payment : "paid for"
     line ||--o{ call_reservation : holds
     line |o--o{ sms_charge : pays
@@ -221,6 +228,9 @@ erDiagram
 
 - Two tables stand alone: `catalogue_setting` (exactly one row: airtime limits, call and SMS rates, the
   voucher values) and `catalogue_audit` (every catalogue change, append only by convention).
+- A new purchase or welcome credit links to its exact bucket in the same transaction.
+  `allowance_receipt` keeps the original name even after a catalogue edit. A historical
+  charge without this link shows only confirmed financial details in RatelDesk.
 - `ledger_entry` refuses `UPDATE`, `DELETE` and `TRUNCATE` by database triggers
   ([ADR 0009](../adr/0009-ledger-append-only-in-the-database.md)). DBML cannot draw a trigger, so the
   diagram does not show them.

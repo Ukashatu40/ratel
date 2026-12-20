@@ -98,6 +98,15 @@ def test_every_kobo_column_is_bigint_in_the_real_database(db: Database) -> None:
     assert {r[2] for r in rows} == {"bigint"}
 
 
+def test_receipt_fk_also_prevents_truncating_just_the_ledger(db: Database) -> None:
+    from sqlalchemy.exc import NotSupportedError
+
+    db.post(1, 5_000, "top_up", "pay-1")
+    with pytest.raises(NotSupportedError, match="foreign key"), db.engine.begin() as conn:
+        conn.execute(text("TRUNCATE ledger_entry"))
+    assert db.scalar("SELECT count(*) FROM ledger_entry") == 1
+
+
 # --- append-only, enforced by the database ------------------------------------------------------
 
 
@@ -107,7 +116,8 @@ def test_every_kobo_column_is_bigint_in_the_real_database(db: Database) -> None:
         "UPDATE ledger_entry SET amount_kobo = amount_kobo + 1",
         "UPDATE ledger_entry SET reference = 'edited'",
         "DELETE FROM ledger_entry",
-        "TRUNCATE ledger_entry",
+        "TRUNCATE ledger_entry, allowance_receipt",
+        "TRUNCATE allowance_receipt",
         "TRUNCATE ledger_entry, wallet CASCADE",
     ],
 )

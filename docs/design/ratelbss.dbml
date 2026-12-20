@@ -255,6 +255,14 @@ Table allowance_bucket [headercolor: #047857] {
   Note: 'Data from one plan or bundle, until it expires'
 }
 
+Table allowance_receipt [headercolor: #047857] {
+  entry_id bigint [pk]
+  bucket_id bigint [not null, unique]
+  offer_name varchar(80) [not null]
+
+  Note: 'Original offer name and exact posting for a data allowance'
+}
+
 Table usage_rating [headercolor: #047857] {
   usage_record_id bigint [pk]
   line_id integer [not null]
@@ -658,6 +666,8 @@ Ref fk_customer_sms_line_id_line: customer_sms.line_id > line.line_id [delete: r
 Ref fk_wallet_line_id_line: wallet.line_id - line.line_id [delete: restrict]
 Ref fk_ledger_entry_line_id_wallet: ledger_entry.line_id > wallet.line_id [delete: restrict]
 Ref fk_allowance_bucket_line_id_line: allowance_bucket.line_id > line.line_id [delete: restrict]
+Ref fk_allowance_receipt_bucket_id_allowance_bucket: allowance_receipt.bucket_id - allowance_bucket.bucket_id [delete: restrict]
+Ref fk_allowance_receipt_entry_id_ledger_entry: allowance_receipt.entry_id - ledger_entry.entry_id [delete: restrict]
 Ref fk_usage_rating_line_id_line: usage_rating.line_id > line.line_id [delete: restrict]
 Ref fk_usage_rating_usage_record_id_usage_record: usage_rating.usage_record_id - usage_record.id [delete: restrict]
 Ref fk_call_reservation_line_id_line: call_reservation.line_id > line.line_id [delete: restrict]
@@ -688,6 +698,7 @@ TableGroup money [color: #047857] {
   wallet
   ledger_entry
   allowance_bucket
+  allowance_receipt
   usage_rating
   call_reservation
   call_charge
