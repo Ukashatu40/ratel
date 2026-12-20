@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.bss_lines.models.lines import Bundle, Customer, CustomerSms, Line, Number, Plan, Sim
 from app.bss_money.domain.entries import EntryKind, new_posting
+from app.bss_money.models.prepaid import CallReservation
 from app.bss_money.repositories.sql import SqlLedgerRepository
 from app.config import Settings
 from app.db import Base
@@ -218,3 +220,112 @@ def test_a_bundle_bought_by_sms_asks_for_the_line_to_come_back_at_once(client: T
     assert first.status_code == 200  # type: ignore[attr-defined]
     _buy(client, 1, "restore-1")  # the same key again: a replay, nothing asked
     assert len(asked) == 1
+
+
+def _phone_plan(client: TestClient, **changes: object) -> None:
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        plan = s.get_one(Plan, 1)
+        plan.name, plan.price_kobo, plan.channels = "Ratel Day", 20_000, "desk,sms,ussd"
+        plan.data_bytes, plan.validity_days = GB, 1
+        for key, value in changes.items():
+            setattr(plan, key, value)
+
+
+def _order(client: TestClient, **changes: object):
+    data = {"plan_id": 1, "channel": "sms", "expected_price_kobo": 20_000, **changes}
+    return client.post(
+        f"/v1/pay/lines/{MSISDN}/purchases",
+        json=data,
+        headers={**AUTH, "Idempotency-Key": "order-1"},
+    )
+
+
+def test_phone_plans_opt_in_and_channel_filter(client: TestClient):
+    _phone_plan(client, channels="desk,sms")
+    path = "/v1/pay/bundles?include_plans=true"
+    assert client.get(path + "&channel=sms").status_code == 401
+    assert "plans" not in client.get("/v1/pay/bundles?channel=sms", headers=AUTH).json()
+    assert "plans" not in client.get(path + "&channel=pay", headers=AUTH).json()
+    assert client.get(path + "&channel=ussd", headers=AUTH).json()["plans"] == []
+    listed = client.get(path + "&channel=sms", headers=AUTH).json()
+    assert listed["plans"] == [
+        {
+            "plan_id": 1,
+            "name": "Ratel Day",
+            "price_kobo": 20_000,
+            "data_bytes": GB,
+            "validity_days": 1,
+        }
+    ]
+    assert listed["bundles"][0]["bundle_id"] == 1
+    assert _order(client, channel="ussd").status_code == 409
+    _phone_plan(client, state="retired")
+    assert client.get(path + "&channel=sms", headers=AUTH).json()["plans"] == []
+    assert _order(client).status_code == 409
+
+
+@pytest.mark.parametrize("channel", ["sms", "ussd"])
+def test_plan_debit_receipt_and_replay(client: TestClient, channel: str):
+    _phone_plan(client)
+    bought = _order(client, channel=channel)
+    assert bought.status_code == 200 and bought.json()["name"] == "Ratel Day"
+    assert bought.json()["price_kobo"] == 20_000 and bought.json()["balance_kobo"] == 5_000
+    assert _order(client, channel=channel).json()["replayed"] is True
+    balance = client.get(f"/v1/pay/lines/{MSISDN}/balance", headers=AUTH).json()
+    assert balance["balance_kobo"] == 5_000 and balance["data_bytes_left"] == GB
+    messages = client.get("/v1/pay/customer-sms", headers=AUTH).json()["items"]
+    assert len(messages) == 1 and "Ratel Day" in messages[0]["text"]
+    assert messages[0]["kind"] == "purchase"
+    # IDs and prices can overlap. A reference cannot pay for a different kind of item.
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.get_one(Bundle, 1).price_kobo = 20_000
+    assert _buy(client, 1, "order-1", channel).status_code == 409  # type: ignore[attr-defined]
+
+
+def test_plan_declines_never_debit(client: TestClient):
+    _phone_plan(client)
+    assert _order(client, expected_price_kobo=1).status_code == 409
+    assert _order(client, plan_id=42).status_code == 409
+    assert _order(client, bundle_id=1).status_code == 422
+    assert _order(client, plan_id=True).status_code == 422
+    assert _order(client, channel="desk").status_code == 422
+    assert (
+        client.post(
+            f"/v1/pay/lines/{MSISDN}/purchases",
+            headers=AUTH,
+            json={"channel": "sms", "plan_id": 1, "expected_price_kobo": 20_000},
+        ).status_code
+        == 422
+    )
+    _phone_plan(client, price_kobo=70000)
+    assert _order(client, expected_price_kobo=70000).json()["error"]["code"] == "insufficient_funds"
+    _phone_plan(client)
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.get_one(Line, 1).state = "awaiting_activation"
+    assert _order(client).status_code == 409
+    current = client.get(f"/v1/pay/lines/{MSISDN}/balance", headers=AUTH).json()
+    assert current["balance_kobo"] == 25_000 and current["data_bytes_left"] == 0
+
+
+@pytest.mark.parametrize("channel", ["sms", "ussd"])
+def test_phone_sales_protect_airtime_held_for_calls(client: TestClient, channel: str):
+    _phone_plan(client)
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.add(
+            CallReservation(
+                call_id="call-in-progress",
+                line_id=1,
+                rate_kobo_per_min=1000,
+                max_seconds=600,
+                reserved_kobo=10_000,
+                state="open",
+                expires_at=datetime.now(UTC) + timedelta(minutes=15),
+            )
+        )
+    assert _order(client, channel=channel).json()["error"]["code"] == "insufficient_funds"
+    assert (
+        client.get(f"/v1/pay/lines/{MSISDN}/balance", headers=AUTH).json()["balance_kobo"] == 25_000
+    )
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.get_one(CallReservation, 1).state = "settled"
+    assert _order(client, channel=channel).json()["balance_kobo"] == 5_000

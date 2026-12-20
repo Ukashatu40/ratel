@@ -28,6 +28,7 @@ BOUNDARY = "ratelboundary"
 class FakePay(BaseHTTPRequestHandler):
     redeems: ClassVar[list] = []  # the bodies of the redeem calls
     calls: ClassVar[list] = []
+    plans: ClassVar[list] = []
     offers: ClassVar[list] = [
         {
             "bundle_id": 7,
@@ -67,8 +68,11 @@ class FakePay(BaseHTTPRequestHandler):
                     "data_valid_to": 1795996800,
                 },
             )  # 30 Nov 2026
-        if self.path in ("/v1/pay/bundles?channel=sms", "/v1/pay/bundles?channel=ussd"):
-            return self._send(200, {"bundles": FakePay.offers})
+        if self.path in (
+            "/v1/pay/bundles?channel=sms&include_plans=true",
+            "/v1/pay/bundles?channel=ussd&include_plans=true",
+        ):
+            return self._send(200, {"bundles": FakePay.offers, "plans": FakePay.plans})
         if self.path == "/v1/pay/airtime":
             return self._send(
                 200,
@@ -94,6 +98,13 @@ class FakePay(BaseHTTPRequestHandler):
                 },
             )
         if self.path.endswith("/purchases"):
+            if "plan_id" in body:
+                plan = next((p for p in FakePay.plans if p["plan_id"] == body["plan_id"]), None)
+                if not plan or body.get("expected_price_kobo") != plan["price_kobo"]:
+                    return self._send(409, {"error": {"code": "conflict"}})
+                return self._send(
+                    200, {"name": plan["name"], "balance_kobo": 40000, "replayed": False}
+                )
             if body["bundle_id"] == 7 and body["channel"] == "sms":
                 return self._send(
                     409, {"error": {"code": "insufficient_funds", "message": "short"}}
@@ -526,6 +537,109 @@ def sms_listing_tests(me):
         FakePay.offers = original
 
 
+def plan_tests(me):
+    """Go through the real SMS and USSD listeners with overlapping IDs and multiple pages."""
+    before = len(FakePay.calls)
+    old = FakePay.offers
+    amounts = [
+        (1, 1, 200),
+        (3, 7, 700),
+        (3, 30, 1000),
+        (5, 30, 1250),
+        (10, 30, 2400),
+        (15, 30, 3500),
+        (30, 30, 6000),
+        (75, 30, 12000),
+        (1000, 30, 25000),
+    ]
+    FakePay.plans = [
+        dict(
+            plan_id=n,
+            name=f"Plan {n}",
+            data_bytes=gb * 10**9,
+            price_kobo=price * 100,
+            validity_days=days,
+        )
+        for n, (gb, days, price) in enumerate(amounts, 5)
+    ]
+    FakePay.offers = []
+
+    def reply(text, who=me):
+        status, sent = sms_case(who, text)
+        assert status == 200 and sent and sent["to"] == who
+        answer = sent["text"]
+        assert len(answer) <= 160 and answer.isascii() and not answer.endswith("...")
+        return answer
+
+    def orders():
+        return [c for c in FakePay.calls[before:] if c[0] == "POST"]
+
+    def code():
+        match = re.search(r"YES ([0-9]{6})", reply("pLaN 6"))
+        assert match
+        return match[1]
+
+    try:
+        page = reply("bundles")
+        assert reply("pLaNs") == page
+        rows = []
+        for i in range(1, 11):
+            rows.extend(int(n) for n in re.findall(r"PLAN ([0-9]+) -", page))
+            if "Send MORE" not in page:
+                break
+            assert page.endswith(f"MORE {i + 1}.")
+            page = reply(f"more {i + 1}")
+        assert rows == list(range(5, 14))
+        assert "No bundle" in reply("BUNDLE 6")
+        assert "unavailable" in reply("PLAN 4")
+        assert "No matching" in reply("YES")
+        first = code()
+        assert "No matching" in reply("YES " + first, "2348000000905")
+        assert "cancelled" in reply("no")
+        assert "No matching" in reply("YES " + first)
+        assert not orders()
+        second = code()
+        confirmation = "yEs " + second
+        assert reply(confirmation).startswith("Plan 6 is active")
+        assert "No matching" in reply(confirmation)
+        assert len(orders()) == 1 and orders()[0][2] == {
+            "channel": "sms",
+            "plan_id": 6,
+            "expected_price_kobo": 70000,
+        }
+        assert "1TB" in reply("PLAN 13")
+        FakePay.plans[-1]["price_kobo"] += 1
+        pending = reply("PLAN 13")
+        FakePay.plans[-1]["price_kobo"] -= 1
+        assert "declined" in reply("YES " + re.search(r"YES ([0-9]{6})", pending)[1])
+        FakePay.offers = old
+        assert "PLAN asks first. BUNDLE buys now." in reply("plans")
+        assert "Daily 500MB is active" in reply("BUNDLE 1")
+        assert orders()[-1][2] == {"bundle_id": 4, "channel": "sms"}
+        FakePay.offers = []
+        # Session indexes refer to the displayed page. 9 and 0 navigate without charging.
+        n = len(orders())
+        pages = session("*123#", ["3", "9", "0", "2", "0"])
+        assert pages[-1][1] == "Purchase cancelled. No charge." and len(orders()) == n
+        assert "3GB, 7 days, N700" in pages[1][1] and pages[1] == pages[3]
+        pages = session("*123#", ["3", "9", "9", "3", "1"])
+        assert all(len(t) <= 182 for _, t in pages)
+        assert "1TB, 30 days, N25,000" in pages[-2][1] and "Confirm" in pages[-2][1]
+        assert pages[-1][1].startswith("Plan 13 is active")
+        assert len(orders()) == n + 1 and orders()[-1][2] == {
+            "channel": "ussd",
+            "plan_id": 13,
+            "expected_price_kobo": 2500000,
+        }
+        print(
+            "   ok  nine plans, SMS confirmation, replay, prices, USSD navigation and cancellation"
+        )
+        return 0
+    finally:
+        FakePay.plans = []
+        FakePay.offers = old
+
+
 def sms_tests():
     failures = 0
     smsc = HTTPServer(("127.0.0.1", 17090), FakeSmsc)
@@ -544,7 +658,7 @@ def sms_tests():
         "Ratelplus 555",
         "BAL - Check airtime and data.",
         "BUY 500 - N500 top-up link.",
-        "BUNDLES - Prices and how to buy.",
+        "PLANS - Data offers and prices.",
         "CARD PIN - Recharge with 16-digit PIN.",
     ]
 
@@ -584,6 +698,7 @@ def sms_tests():
     ]
     try:
         failures += sms_listing_tests(me)
+        failures += plan_tests(me)
         for text, check in cases:
             status, sent = sms_case(me, text)
             ok = (
@@ -689,7 +804,7 @@ def main():
         print("  ", t)
         assert t[0] == (
             "INFO",
-            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy a bundle\n4. Recharge card",
+            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card",
         )
         assert t[1][0] == "BYE" and "not available yet" in t[1][1]
     except AssertionError as e:
@@ -704,7 +819,7 @@ def main():
     cases = [
         ("*123#", ["1"], "Airtime N1,234.50. Data 2.5GB until 30 Nov"),
         ("*123#", ["2", "3"], "Pay N500 at https://checkout.paystack.com/abc123"),
-        ("*123#", ["3", "1"], "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
+        ("*123#", ["3", "1", "1"], "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
         (
             "*123#",
             ["4", "12345678901234567890*22222222222222"],

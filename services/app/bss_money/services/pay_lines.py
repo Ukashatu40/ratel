@@ -5,8 +5,8 @@ payments key (deploy/bss-app/nginx). The number comes from the network (the SMS 
 S-CSCF asserts who sent it), never from what a customer typed.
 
 - The balance: airtime, and the data left in buckets valid now.
-- Buying a bundle from airtime: the same purchase as at RatelDesk (services/purchase.py), for a
-  bundle that lists the channel it is bought from.
+- Buying a plan or bundle from available airtime uses the RatelDesk purchase transaction
+  (services/purchase.py) and checks the channel, quoted price and outstanding call holds.
 - The customer SMS queue (docs/customer-sms.md): what is due, with its text, and marking one sent.
 """
 
