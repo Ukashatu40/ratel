@@ -1139,7 +1139,7 @@ paths:
       operationId: bss_activate_line
       security:
         - StaffSession: []
-      summary: Activate a line. First plan paid for and KYC verified.
+      summary: Activate a verified, unblocked line with an included package or existing allowance.
       description: |
         Calls RatelLink's `/activate` with the plan's speeds and voice true (PRODUCT_RULES.md,
         Line lifecycle). Only the state machine calls RatelLink; each transition writes an audit
@@ -1148,9 +1148,11 @@ paths:
         `Idempotency-Key` (PRODUCT_RULES.md, failure in the middle of a transition).
         A line whose `kyc_status` is not `verified`, or that is not in `awaiting_activation`,
         answers `409` (the line is in a state where it cannot be activated).
-        A line with no paid-for allowance answers `409` too: it must hold an allowance with data
-        left that has not expired (one that starts later counts). A plan is bought with
-        `bss_buy_offer`. TODO(PRD): how the first plan is paid for at the counter.
+        When welcome is true, the line must use the configured on-sale 2 GB / 7 day profile
+        and have no allowance history. First activation includes 2 GB for 7 days and 50000 kobo
+        of prepaid airtime once, with no purchase, VAT or wallet debit. Otherwise an existing
+        usable allowance is required. Ineligible requests return 409. Retrying a successful
+        activation with the original key never grants further benefits.
       parameters:
         - $ref: "#/components/parameters/LineId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -4132,6 +4134,18 @@ components:
       required: [plans]
       additionalProperties: false
       properties:
+        welcome:
+          description: Included registration package. Omitted when disabled and null if misconfigured.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [plan_id, airtime_kobo]
+          properties:
+            plan_id:
+              type: integer
+              minimum: 1
+            airtime_kobo:
+              type: integer
+              const: 50000
         plans:
           type: array
           items:
@@ -4344,6 +4358,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        welcome:
+          type: boolean
+          default: false
+          description: Request the server-defined first activation package.
         speed_ul_mbps:
           $ref: "#/components/schemas/SpeedMbps"
         speed_dl_mbps:
@@ -4878,7 +4896,7 @@ components:
         kind:
           type: string
           maxLength: 30
-          x-todo: The entry kinds are not fixed (PRODUCT_RULES.md). The code has top_up, purchase, vat, correction and call (a voice call paid from airtime); RatelDesk's mock names others.
+          x-todo: The entry kinds are not fixed (PRODUCT_RULES.md). The code has welcome (promotional airtime), top_up, purchase, vat, correction and call (a voice call paid from airtime); RatelDesk's mock names others.
         reference:
           type: string
           maxLength: 120

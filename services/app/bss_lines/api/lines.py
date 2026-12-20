@@ -11,6 +11,7 @@ audit `actor` is taken from that session, never from the request.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Request
@@ -108,6 +109,7 @@ Db = Annotated[Session, Depends(get_db)]
 class ActivateLineRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    welcome: StrictBool = False
     speed_ul_mbps: float | None = Field(default=None, gt=0)
     speed_dl_mbps: float | None = Field(default=None, gt=0)
 
@@ -181,6 +183,12 @@ def activate(
     if body.speed_ul_mbps is not None or body.speed_dl_mbps is not None:
         # TODO(contract): whether a caller may override the plan's speeds is not decided.
         raise ApiError(422, "validation_error", "Overriding the plan's speeds is not supported.")
+
+    def grant(line_id: int, plan_id: int, now: datetime) -> bool:
+        if plan_id != get_settings(request).welcome_plan_id:
+            return False
+        return bool(request.app.state.welcome_grant(session, line_id, plan_id, now))
+
     try:
         activate_line(
             lines,
@@ -190,6 +198,7 @@ def activate(
             actor=f"staff:{staff.staff_id}",
             idempotency_key=_key(idempotency_key),
             paid_plan=paid_plan,
+            welcome=grant if body.welcome else None,
             now=now_utc(request),
         )
     except ActivationLineNotFound:

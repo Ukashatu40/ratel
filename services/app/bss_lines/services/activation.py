@@ -9,6 +9,7 @@ Idempotency store (repositories/idempotency.py), not through a database session.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -86,12 +87,12 @@ def activate_line(
     idempotency_key: str,
     paid_plan: PaidPlanCheck,
     now: datetime,
+    welcome: Callable[[int, int, datetime], bool] | None = None,
 ) -> ActivationResult:
     """Run the sell-to-activate flow for one line.
 
-    Refused unless KYC is verified and a plan has been paid for: the line must hold an allowance
-    with data left (PRODUCT_RULES.md, line lifecycle). How the first plan is paid for at the
-    counter is still open, but every way ends in a purchase, which creates the allowance.
+    A verified, unblocked customer needs a usable paid allowance or a first activation
+    grant. The grant shares the transaction with the state change, audit and welcome SMS.
 
     A repeat with the same Idempotency-Key for the same line returns the first
     result and changes nothing (M-26). A repeat for a *different* line raises
@@ -109,6 +110,8 @@ def activate_line(
     if line is None:
         raise LineNotFoundError(f"line {line_id} not found")
 
+    if line.customer.blocked:
+        raise ActivationError("Customer blocked. Activation refused.")
     if line.customer.kyc_status != "verified":
         raise ActivationError("KYC is not verified; activation is refused")
 
@@ -117,7 +120,10 @@ def activate_line(
     except InvalidTransition as exc:
         raise ActivationError(str(exc)) from exc
 
-    if not paid_plan.has_paid_allowance(line.line_id, now):
+    if welcome is not None:
+        if not welcome(line.line_id, line.plan_id, now):
+            raise ActivationError("Welcome package unavailable. Review this line before retrying.")
+    elif not paid_plan.has_paid_allowance(line.line_id, now):
         raise ActivationError("No plan has been paid for; activation is refused")
 
     for call in transition.calls:
@@ -146,11 +152,11 @@ def activate_line(
         from_state=transition.from_state.value,
         to_state=transition.to_state.value,
         actor=actor,
-        reason="customer activation",
+        reason="customer activation" if welcome is None else "welcome package activation",
     )
     # The welcome SMS goes out when the number first registers (docs/customer-sms.md). Queued in
     # this transaction, so an SMS problem never fails an activation and an activation gets one.
-    lines.add_welcome_sms(line.line_id, line.msisdn)
+    lines.add_welcome_sms(line.line_id, line.msisdn, welcome=welcome is not None)
     lines.commit()
 
     result = ActivationResult(line.line_id, transition.from_state, transition.to_state)

@@ -29,6 +29,20 @@ export const createLine = async (req: CreateLineRequest, idempotencyKey: string)
 export const getWallet = (lineId: number): Promise<Wallet> =>
   apiGet<WireLineWallet>(`/v1/lines/${lineId}/wallet`).then(walletFromWire);
 
+// Missing means a pre-rollout backend. A configured but invalid offer must stop the sale.
+export async function getWelcomePlan(): Promise<Plan | null> {
+  const { plans, welcome } = await apiGet<{ plans: WirePlan[]; welcome?: { plan_id: number; airtime_kobo: number } | null }>("/v1/plans");
+  if (welcome === undefined) return null;
+  const plan = plans.find(p => p.plan_id === welcome?.plan_id && p.state === "on_sale");
+  if (!plan || welcome?.airtime_kobo !== 50_000 || plan.data_bytes !== 2_000_000_000 || plan.validity_days !== 7) {
+    throw new Error("Check the registration package with a supervisor.");
+  }
+  return planFromWire(plan);
+}
+
+export const activateWelcome = (lineId: number): Promise<CreatedLine> =>
+  apiPost<WireLine>(`/v1/lines/${lineId}/activate`, { welcome: true }, `first-activation-${lineId}`).then(lineFromWire);
+
 // The purchase's identity is its Idempotency-Key: a repeat returns the first purchase and debits nothing more.
 export const buyOffer = async (lineId: number, kind: "plan" | "bundle", offerId: string, idempotencyKey: string): Promise<Purchase> =>
   purchaseFromWire(await apiPost<WirePurchase>(`/v1/lines/${lineId}/purchases`, { offer_kind: kind, offer_id: wireId(offerId) }, idempotencyKey));

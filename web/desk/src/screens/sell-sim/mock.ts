@@ -104,10 +104,14 @@ export async function mockBuyOffer(lineId: number, offer: { priceKobo: number; v
   return done;
 }
 
-export async function mockActivateLine(lineId: number): Promise<CreatedLine> {
+export async function mockActivateLine(lineId: number, welcome = false): Promise<CreatedLine> {
   await wait(700);
   const w = walletOf(lineId);
   const line = mockFindLine(lineId)!;
+  if (welcome && line.state === "awaiting_activation" && line.planId === mockPlans[0].planId && !w.bought) {
+    w.balanceKobo += 50_000;
+    w.bought = true;
+  }
   if (!w.bought) throw new ApiError(409, "conflict", "The line has no paid-for allowance yet");
   const expiresAt = Math.floor(Date.now() / 1000) + planOf(line.planId).validityDays * 86400;
   mockSetLineState(lineId, "active", expiresAt);

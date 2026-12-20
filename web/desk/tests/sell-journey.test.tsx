@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CollectPayment } from "../src/screens/sell-sim/CollectPayment";
 import * as wire from "../src/lib/api";
-import { firstPlanStatus as readSale } from "../src/screens/sell-sim/realApi";
+import { firstPlanStatus as readSale, getWelcomePlan, activateWelcome } from "../src/screens/sell-sim/realApi";
 import type { CreatedLine } from "../src/screens/sell-sim/types";
 import SellSimScreen from "../src/screens/sell-sim/SellSimScreen";
 
@@ -27,13 +27,14 @@ function renderSellSim() {
 }
 
 const toSimStep = async (user: ReturnType<typeof userEvent.setup>) => {
-  await user.type(screen.getByRole("searchbox", { name: /search customers/i }), "fatima");
+  await user.type(await screen.findByRole("searchbox", { name: /search customers/i }), "fatima");
   await user.click(await screen.findByRole("button", { name: /fatima/i }, { timeout: 5000 }));
   await user.click(screen.getByRole("button", { name: /^continue$/i }));
 };
 
 describe("SIM and number step (mock mode)", () => {
   it("says why when the SIM's own number cannot be used, and does not go on without a number", async () => {
+    vi.spyOn(sales, "getWelcomePlan").mockResolvedValue(null);
     const user = userEvent.setup();
     renderSellSim();
     await toSimStep(user);
@@ -90,7 +91,7 @@ describe("Sell SIM journey (mock mode)", () => {
     const user = userEvent.setup();
     renderSellSim();
 
-    const search = screen.getByRole("searchbox", { name: /search customers/i });
+    const search = await screen.findByRole("searchbox", { name: /search customers/i });
     await user.type(search, "danjuma");
 
     const resultButton = await waitFor(
@@ -107,7 +108,7 @@ describe("Sell SIM journey (mock mode)", () => {
     const user = userEvent.setup();
     renderSellSim();
 
-    const search = screen.getByRole("searchbox", { name: /search customers/i });
+    const search = await screen.findByRole("searchbox", { name: /search customers/i });
     await user.type(search, "fatima");
 
     const resultButton = await waitFor(
@@ -120,11 +121,12 @@ describe("Sell SIM journey (mock mode)", () => {
     expect(continueBtn).not.toBeDisabled();
   });
 
-  it("sells a line end to end: create, the customer tops up, buy the plan, activate", async () => {
+  it("supports a legacy paid sale when welcome is disabled", async () => {
+    vi.spyOn(sales, "getWelcomePlan").mockResolvedValue(null);
     const user = userEvent.setup();
     renderSellSim();
 
-    await user.type(screen.getByRole("searchbox", { name: /search customers/i }), "fatima");
+    await user.type(await screen.findByRole("searchbox", { name: /search customers/i }), "fatima");
     await user.click(await screen.findByRole("button", { name: /fatima/i }, { timeout: 5000 }));
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
 
@@ -148,7 +150,7 @@ describe("Sell SIM journey (mock mode)", () => {
   it("stops pending KYC before choosing a SIM", async () => {
     const user = userEvent.setup();
     renderSellSim();
-    await user.type(screen.getByRole("searchbox"), "aisha");
+    await user.type(await screen.findByRole("searchbox"), "aisha");
     await user.click(await screen.findByRole("button", { name: /aisha sani/i }));
     expect(screen.getByRole("alert")).toHaveTextContent("Do not collect payment");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
@@ -161,6 +163,52 @@ const checkout = (line: CreatedLine) => render(
     <MemoryRouter><CollectPayment line={line} customerName="Test" plan={mockPlans[0]} /></MemoryRouter>
   </QueryClientProvider>
 );
+
+describe("included registration package", () => {
+  it.each([true, false])("registers without payment, activation needs retry=%s", async (fail) => {
+    const create = vi.spyOn(sales, "createLine");
+    const activate = vi.spyOn(sales, "activateWelcome");
+    const wallet = vi.spyOn(sales, "getWallet");
+    const buy = vi.spyOn(sales, "buyPlan");
+    if (fail) activate.mockRejectedValueOnce(new Error("No network response"));
+    const user = userEvent.setup();
+    renderSellSim();
+    await toSimStep(user);
+    await user.click(await screen.findByRole("button", { name: new RegExp(mockSims[3].iccid) }));
+    const button = await screen.findByRole("button", { name: "Register and activate" });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByText("2 GB for 7 days")).toBeInTheDocument();
+    expect(screen.getByText("₦500")).toBeInTheDocument();
+    expect(screen.queryByText(/wallet|voucher|\bVAT\b|first plan|payment/i)).toBeNull();
+    expect(screen.queryByRole("radio", { name: /weekly 2gb/i })).toBeNull();
+    await user.click(button);
+    if (fail) await user.click(await screen.findByRole("button", { name: "Retry activation" }, { timeout: 3000 }));
+    await screen.findByRole("heading", { name: "Line activated" }, { timeout: 4000 });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledTimes(fail ? 2 : 1);
+    const id = activate.mock.calls[0][0];
+    expect(activate).toHaveBeenLastCalledWith(id);
+    expect(wallet).not.toHaveBeenCalled();
+    expect(buy).not.toHaveBeenCalled();
+    expect((await sales.getWallet(id)).balanceKobo).toBe(50000);
+  }, 10000);
+
+  it("uses the server profile and never sends money or data amounts", async () => {
+    vi.spyOn(wire, "apiGet").mockResolvedValue({
+      plans: [{ plan_id: 4, state: "on_sale", validity_days: 7, data_bytes: 2000000000 }],
+      welcome: { plan_id: 4, airtime_kobo: 50000 },
+    });
+    expect((await getWelcomePlan())?.planId).toBe("4");
+    const send = vi.spyOn(wire, "apiPost").mockResolvedValue({ line_id: 10, state: "active", plan_id: 4 });
+    await activateWelcome(10);
+    expect(send).toHaveBeenCalledWith("/v1/lines/10/activate", { welcome: true }, "first-activation-10");
+  });
+
+  it("stops registration if the configured offer cannot be loaded", async () => {
+    vi.spyOn(wire, "apiGet").mockResolvedValue({ plans: [], welcome: null });
+    await expect(getWelcomePlan()).rejects.toThrow(/registration package/i);
+  });
+});
 
 describe("first sale recovery", () => {
   it("reopens a paid sale after activation failure without charging the wallet again", async () => {

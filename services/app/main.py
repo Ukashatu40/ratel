@@ -6,6 +6,7 @@ from typing import Any, cast
 from fastapi import FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
 from app import readiness
 from app.bss_lines.api.data_gate import router as data_gate_router
@@ -57,6 +58,7 @@ from app.bss_money.repositories.sql import (
 from app.bss_money.services.line_control import LifecycleLineControl
 from app.bss_money.services.pay_lines import PayLineRepositories
 from app.bss_money.services.rating_job import restore_after_purchase
+from app.bss_money.services.welcome import grant_welcome
 from app.config import Settings
 from app.db import make_engine, session_factory
 from app.meter_api.api import router as meter_api_router
@@ -169,6 +171,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # BSS: lines asks BSS: money whether a line has paid for data, and may not import it, so the
     # answer is wired here. Given a session, it returns the checker (services/activation.py).
     app.state.paid_plan_check = SqlPaidPlanCheck
+
+    def welcome_grant(session: Session, line_id: int, plan_id: int, now: datetime) -> bool:
+        # Share the request's transaction. Never commit money independently of activation.
+        return grant_welcome(
+            SqlPurchaseRepository(session), SqlLedgerRepository(session), line_id, plan_id, now
+        )
+
+    app.state.welcome_grant = welcome_grant
 
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:

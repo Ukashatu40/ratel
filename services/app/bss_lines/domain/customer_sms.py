@@ -39,7 +39,12 @@ def check_text(text: str) -> str:
     return text
 
 
-def welcome_text(msisdn: str) -> str:
+def welcome_text(msisdn: str, *, welcome: bool = False) -> str:
+    if welcome:
+        return check_text(
+            f"Welcome to Ratelplus! {national_number(msisdn)} includes 2 GB for 7 days "
+            "and N500 airtime. Text MENU to 555 for balance, bundles and top-up."
+        )
     return check_text(
         f"Welcome to Ratelplus! Your number is {national_number(msisdn)}. "
         "Text MENU to 555 for balance, bundles and top-up."

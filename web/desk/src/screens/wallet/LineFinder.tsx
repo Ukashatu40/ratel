@@ -11,7 +11,7 @@ export function LineFinder({ onPick }: { onPick: (lineId: string) => void }) {
   return (
     <div className="wal-finder">
       <div className="field" style={{ marginBottom: 0 }}>
-        <label htmlFor="wallet-find">Find a line's wallet</label>
+        <label htmlFor="wallet-find">Find a line’s airtime balance</label>
         <input id="wallet-find" className="input" type="search" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} placeholder="Name, phone number, ICCID or IMSI" />
       </div>
       <div role="status">

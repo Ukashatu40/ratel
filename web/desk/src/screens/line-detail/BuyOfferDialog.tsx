@@ -53,7 +53,7 @@ export function BuyOfferDialog({ kind, line, onClose }: { kind: "plan" | "bundle
   return (
     <Dialog wide title={kind === "plan" ? `Renew the plan for ${number}?` : `Buy a bundle for ${number}`} onClose={onClose}>
       <p className="muted" style={{ margin: "4px 0 12px" }}>
-        {kind === "plan" ? `${line.customerName} gets a new period of ${line.planName}.` : `${line.customerName} gets extra data on top of ${line.planName}.`} The price is taken from the line's wallet.
+        {kind === "plan" ? `${line.customerName} gets a new period of ${line.planName}.` : `${line.customerName} gets extra data on top of ${line.planName}.`} The price comes out of the line’s airtime balance.
       </p>
 
       {loading && <div className="skeleton" style={{ height: 96, borderRadius: 6 }} aria-busy="true" />}
@@ -74,7 +74,7 @@ export function BuyOfferDialog({ kind, line, onClose }: { kind: "plan" | "bundle
 
       {offer && (
         <dl className="facts" style={{ marginTop: 12 }}>
-          <dt>Wallet balance</dt>
+          <dt>Airtime balance</dt>
           <dd className="num">{balance === null ? (wallet.isError ? "Could not load" : "Loading...") : formatNaira(balance)}</dd>
           <dt>{offer.name} (VAT included)</dt>
           <dd className="num">{formatNaira(offer.priceKobo)}</dd>
@@ -83,10 +83,10 @@ export function BuyOfferDialog({ kind, line, onClose }: { kind: "plan" | "bundle
         </dl>
       )}
 
-      {wallet.isError && <ErrorNote onRetry={() => void wallet.refetch()}>The wallet could not be loaded, so nothing can be bought yet.</ErrorNote>}
+      {wallet.isError && <ErrorNote onRetry={() => void wallet.refetch()}>The airtime balance could not be loaded, so nothing can be bought yet.</ErrorNote>}
       {shortfall !== null && shortfall > 0 && (
         <div className="alert alert--warn" style={{ marginTop: 12 }}>
-          The wallet is short by <b className="num">{formatNaira(shortfall)}</b>. Ask the customer to top up {number} on RatelPay, then check again.
+          The airtime balance is short by <b className="num">{formatNaira(shortfall)}</b>. Ask the customer to top up {number} on RatelPay, then check again.
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
             <button type="button" className="btn btn--outline btn--sm" onClick={() => void wallet.refetch()} disabled={wallet.isFetching}>{wallet.isFetching ? "Checking..." : "Check the balance again"}</button>
             {isMock() && <button type="button" className="btn btn--outline btn--sm" onClick={() => { mockTopUp(line.lineId, shortfall); void wallet.refetch(); }}>Simulate a card top-up (mock only)</button>}

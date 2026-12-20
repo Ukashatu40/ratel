@@ -956,7 +956,18 @@ class SqlMoneyReadRepository:
         money_in, money_out, entries = self._session.execute(
             select(
                 func.coalesce(
-                    func.sum(case((LedgerEntry.amount_kobo > 0, LedgerEntry.amount_kobo), else_=0)),
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    LedgerEntry.amount_kobo > 0,
+                                    LedgerEntry.kind != EntryKind.WELCOME.value,
+                                ),
+                                LedgerEntry.amount_kobo,
+                            ),
+                            else_=0,
+                        )
+                    ),
                     0,
                 ),
                 func.coalesce(

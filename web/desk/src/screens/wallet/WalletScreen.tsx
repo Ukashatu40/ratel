@@ -17,7 +17,7 @@ import "./WalletScreen.css";
 
 const PAGE_SIZE = 10;
 const COLUMNS = 7;
-const KIND_TONE: Record<string, Tone> = { top_up: "green", purchase: "blue", vat: "grey", correction: "amber", call: "blue" };
+const KIND_TONE: Record<string, Tone> = { welcome: "blue", top_up: "green", purchase: "blue", vat: "grey", correction: "amber", call: "blue" };
 // The tabs are "All", the kinds we know, and any other kind the API reports.
 const tabsFor = (counts: Record<string, number> | undefined): { key: LedgerTab; label: string }[] => {
   const extra = Object.keys(counts ?? {}).filter((k) => k !== "all" && !KNOWN_KINDS.includes(k));
@@ -52,12 +52,12 @@ export default function WalletScreen() {
 
   return (
     <div className="page">
-      <PageHeader title="Wallet" context="Each line has its own wallet. The ledger only grows: a correction is a new entry, never an edit." />
+      <PageHeader title="Airtime & ledger" context="Check a line’s airtime, recharges and usage. Welcome airtime is listed separately from paid top-ups." />
 
       {s ? (
         <div className="figures figures--three">
-          <KeyFigure label="Sum of all line wallets" value={formatNaira(s.totalBalanceKobo)} context="Money customers hold, not yet spent" />
-          <KeyFigure label="Wallets with a balance" value={formatCount(s.walletsWithBalance)} context="Lines whose wallet is above zero" />
+          <KeyFigure label="Total airtime balance" value={formatNaira(s.totalBalanceKobo)} context="Includes unspent welcome airtime" />
+          <KeyFigure label="Lines with airtime" value={formatCount(s.walletsWithBalance)} context="Lines with a positive balance" />
           <KeyFigure label="Ledger entries today" value={formatCount(s.entriesToday)} context="Since 00:00 WAT" />
         </div>
       ) : summary.isError ? (

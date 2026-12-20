@@ -55,7 +55,7 @@ returns to whichever of `active` or `out_of_data` it was in (stored as `state_be
 
 | From | To | When | RatelBSS calls RatelLink |
 | ---- | -- | ---- | ------------------------ |
-| awaiting_activation | active | First plan paid for and KYC verified | `/activate` with the plan's speeds, voice true |
+| awaiting_activation | active | Verified, unblocked customer with the welcome package or an existing paid allowance | `/activate` with the plan's speeds, voice true |
 | active | out_of_data | Allowance used up before the plan expires | `/data` mode slow with the plan's slow speeds, or mode off, per the plan's `on_exhaustion` |
 | out_of_data | active | Customer buys a bundle or a new plan | `/data` mode full with the plan's speeds |
 | active or out_of_data | expired | Plan validity ends without renewal | `/data` mode off: no internet; calls and texts go on from airtime (decided 2026-11-30 and 2026-12-01, below) |
@@ -99,6 +99,8 @@ Money is whole kobo, never a decimal. Time is stored and sent as UTC, epoch seco
 Both are engineering rules ([ENGINEERING_RULES.md](ENGINEERING_RULES.md)); the Build Plan itself
 says only that usage intervals align to UTC.
 
+- When enabled, registration includes 2 GB (2,000,000,000 bytes) for seven days from activation and ₦500 ordinary prepaid airtime. The airtime carries over. The offer is once per newly activated line, including eligible reserved lines. Existing active lines, replacements and retries receive no further grant.
+- The welcome package uses the Weekly 2GB profile. The normal retail price still applies to later purchases. The ledger records the airtime as `welcome`, outside paid top-ups and money received. There is no registration debit, purchase or VAT entry.
 - A **plan** has `plan_id`, name, `price_kobo`, `validity_days`, `data_bytes`, upload and download speeds, channels, `on_exhaustion` (`slow` or `stop`) and slow upload and download speeds. States: `on_sale`, `retired`.
 - A **bundle** has `bundle_id`, name, `price_kobo`, `validity_days`, `data_bytes` and channels. States: `on_sale`, `retired`.
 - Each plan period or bundle bought creates one **allowance bucket** with total bytes, used bytes, `valid_from` and `valid_to`. Data left in an expired bucket is lost. **There is no rollover in the first release.**
@@ -222,7 +224,7 @@ demo, and are revisited after it.
 freeze on 2026-11-23. The Build Plan says RatelDesk and RatelPay are done when "the four journeys in
 the PRD" run through the screens without anyone touching the API by hand, but does not list them.
 
-1. Buy and activate a line (pay, KYC verified, line becomes `active`, phone has data).
+1. Register a verified customer’s SIM. Check included data, airtime and the welcome SMS on activation.
 2. Top up with a voucher or a payment.
 3. Run out of data and be slowed or cut (`out_of_data`), then buy a bundle and be restored.
 4. Suspend a line with a reason and reinstate it.

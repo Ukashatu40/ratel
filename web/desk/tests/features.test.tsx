@@ -34,7 +34,7 @@ describe("screens the API cannot serve yet", () => {
     expect(items).toContain("Stock & Vouchers"); // for its Vouchers tab
     expect(items).not.toContain("Reports");
     expect(items).not.toContain("Staff & Audit");
-    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Wallet"]));
+    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger"]));
   });
 
   it("each say what to use instead", () => {

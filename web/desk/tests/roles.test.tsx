@@ -35,7 +35,7 @@ describe("the menu", () => {
   it("shows an auditor every record but no Sell SIM", () => {
     const menu = menuFor("Auditor");
     expect(menu).not.toContain("Sell SIM");
-    expect(menu).toEqual(expect.arrayContaining(["Dashboard", "Lines", "Customers", "Plans & Bundles", "Wallet"]));
+    expect(menu).toEqual(expect.arrayContaining(["Dashboard", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger"]));
   });
 
   it("follows the list the API sent, not the role's name", () => {
@@ -120,7 +120,7 @@ describe("buttons that change things", () => {
       expect(await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /renew plan|buy bundle/i })).not.toBeInTheDocument();
       const more = screen.queryByRole("button", { name: /^more actions for/i }); // an auditor's holds the wallet link only
-      if (more) { await userEvent.setup().click(more); expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["View wallet and ledger"]); }
+      if (more) { await userEvent.setup().click(more); expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["View airtime and ledger"]); }
       unmount();
     }
   });
