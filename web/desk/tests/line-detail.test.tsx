@@ -7,6 +7,7 @@ import { AuthContext, type AuthUser } from "../src/lib/authContext";
 import LineDetailScreen from "../src/screens/line-detail/LineDetailScreen";
 import { OverviewTab } from "../src/screens/line-detail/OverviewTab";
 import * as api from "../src/screens/line-detail/api";
+import { mockSims, mockWelcomePlan } from "../src/screens/sell-sim/mock";
 import * as sales from "../src/screens/sell-sim/api";
 import type { LineDetail, NetworkCheck } from "../src/screens/line-detail/types";
 import { ApiError } from "../src/lib/api";
@@ -176,12 +177,22 @@ describe("Line detail page (mock mode)", () => {
     const user = userEvent.setup();
     const buy = vi.spyOn(sales, "buyPlan");
     const activate = vi.spyOn(sales, "activateWelcome");
-    renderLineDetail("157");
+    const line = await sales.createLine({
+      customerId: "c2", iccid: mockSims[0].iccid, msisdn: "2347000000150", planId: mockWelcomePlan.planId,
+    }, "reserved-welcome");
+    renderLineDetail(String(line.lineId));
+    expect(await screen.findByText("3 GB for 7 days", {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await findButton(/^activate sim$/i));
     expect(await findButton(/^renew plan$/i)).toBeEnabled();
-    expect(activate).toHaveBeenCalledWith(157);
+    expect(activate).toHaveBeenCalledWith(line.lineId);
     expect(buy).not.toHaveBeenCalled();
   }, 10000);
+
+  it("keeps a reservation with the previous profile for review", async () => {
+    renderLineDetail("157");
+    expect(await screen.findByText(/Registration needs review/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^activate sim$/i })).toBeNull();
+  });
 
   it("picks up a sale that stopped before activation", async () => {
     vi.spyOn(sales, "getWelcomePlan").mockResolvedValue(null);

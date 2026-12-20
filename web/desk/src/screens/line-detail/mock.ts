@@ -11,6 +11,7 @@ const rng = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 const PLANS: Record<string, { total: number; ul: number; dl: number }> = {
+  "Ratel Week": { total: 3e9, ul: 10, dl: 20 },
   "Weekly 2GB": { total: 2e9, ul: 10, dl: 20 }, "Starter 5GB": { total: 5e9, ul: 10, dl: 20 }, "Family 20GB": { total: 20e9, ul: 20, dl: 40 },
 };
 const num = (imsi: string) => Number(imsi.slice(-3));
