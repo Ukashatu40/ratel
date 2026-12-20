@@ -11,15 +11,19 @@ the P-CSCF's and the SMS centre's prepaid questions (see "Prepaid checks" below)
 
 ## SMS 555
 
-Text one of these to 555 (any case):
+Text one command per SMS to 555. Capitalisation and extra spaces do not matter.
+For example, `menu`, `MENU` and `MeNu` give the same reply.
 
 ```
-MENU                       the list below
+MENU or HELP               the quick guide
 BAL                        airtime, and the data left with its end date
 BUY 500                    a Paystack link to buy N500 airtime (within the card limits set in RatelDesk)
-BUNDLES                    the bundles on sale on SMS, numbered, cheapest first
-BUNDLE 2                   buy bundle number 2 from the list, paid from airtime
-CARD <card number> <PIN>   recharge with a card (20 and 14 digits, spaces allowed)
+BUNDLES                    view data amounts, validity, prices and purchase codes
+MORE 2                     view page 2 when offered, without buying anything
+BUNDLE 1                   buy the first listed bundle immediately with airtime
+CARD <PIN>                 load a 16-digit recharge PIN, with or without spaces
+<PIN>                      the same 16-digit PIN on its own
+CARD <card number> <PIN>   older cards use a 20-digit number and a 14-digit PIN
 ```
 
 Bundles, prices, airtime amounts and limits come from the catalogue an admin keeps in RatelDesk
@@ -27,8 +31,11 @@ Bundles, prices, airtime amounts and limits come from the catalogue an admin kee
 `/v1/pay/lines/{msisdn}/balance` and `/purchases`). A bundle appears on SMS only when it lists the
 SMS channel, and on USSD only when it lists USSD.
 
-Every text is a full command and gets one answer of at most 160 characters. Card numbers and PINs
-are never logged, only the command word.
+The SMS list uses the same six cheapest offers and numbering as the purchase command. Check
+the current list before buying. Each page shows whole offers and gives the next `MORE` command
+when needed. The menu and list use blank lines plus a space so options remain separated even
+when a phone strips line breaks. Each reply fits one SMS of at most 160 characters. The service
+logs only the command word and masks digits.
 
 The SMSC change (`apply-smsc-shortcode.py`) does three things in `kamailio_smsc.cfg`, after the
 `smsc` container's own Kamailio has checked the new file (`kamailio -c`):
