@@ -1222,6 +1222,52 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/plan:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_change_line_plan
+      security:
+        - StaffSession: []
+      summary: Move a line to another plan on sale.
+      description: |
+        Changes which plan the line is on: the plan "Renew plan" and automatic renewal buy, the
+        line's speeds, and what happens when its data runs out. It moves no money and gives no
+        data; buying the new plan is `bss_buy_offer` afterwards.
+        Calls RatelLink's `/data` with the new plan's speeds first when the line's state has speeds
+        of its own (`active`, or `out_of_data` on a plan that slows); if RatelLink refuses, nothing
+        changes (`502`, like activation). In the other states nothing is sent: bringing the line
+        back already sends the plan's speeds. The phone picks new speeds up at its next attach.
+        Anyone who can sell a plan may do it (decided 2026-12-20). Only a plan on sale can be
+        chosen (`409` for a retired plan, `404` for none). A real change is in the line's history;
+        a line already on the plan, and a repeat, change nothing. A terminated line answers `409`.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeLinePlanRequest"
+      responses:
+        "200":
+          description: The line, on the plan asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/suspend:
     post:
       tags: [RatelBSS]
@@ -4408,6 +4454,15 @@ components:
       properties:
         enabled:
           type: boolean
+    ChangeLinePlanRequest:
+      type: object
+      required: [plan_id]
+      additionalProperties: false
+      properties:
+        plan_id:
+          type: integer
+          minimum: 1
+          description: A plan on sale (`bss_list_plans`).
     ActivateLineRequest:
       type: object
       additionalProperties: false

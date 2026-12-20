@@ -1,5 +1,6 @@
 import { ApiError } from "../../lib/api";
 import { mockFindLine, mockRouterLines } from "../lines/mock";
+import { mockPlans } from "../sell-sim/mock";
 import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -104,4 +105,14 @@ export async function mockSetRouterMode(key: string, enabled: boolean): Promise<
   await wait(300);
   const l = need(key);
   if (enabled) mockRouterLines.add(l.lineId); else mockRouterLines.delete(l.lineId);
+}
+
+// The line moves to another plan on sale; nothing is bought. The lines list reads the same rows, so it shows there too.
+export async function mockChangePlan(key: string, planId: string): Promise<void> {
+  await wait(300);
+  const l = need(key);
+  const plan = mockPlans.find((p) => p.planId === planId);
+  if (!plan) throw new ApiError(404, "not_found", "No such plan.");
+  l.planId = plan.planId;
+  l.planName = plan.name;
 }

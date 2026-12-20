@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bss_lines.domain.customer_sms import SmsKind, welcome_text
-from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, Sim
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, Plan, Sim
 
 
 class SqlLinesRepository:
@@ -59,6 +59,9 @@ class SqlLinesRepository:
 
     def save(self, line: Line) -> None:
         self._session.add(line)
+
+    def get_plan(self, plan_id: int) -> Plan | None:
+        return self._session.get(Plan, plan_id)
 
     def retire_sim(self, iccid: str) -> None:
         """Mark a SIM retired. Used when a line is terminated."""
