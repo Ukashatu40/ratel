@@ -101,7 +101,7 @@ describe("Line detail page (mock mode)", () => {
 
     // It is suspended now: reinstating is offered, suspending is not, and nothing can be bought.
     expect(await screen.findByText("Suspended", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^renew plan$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^renew or change plan$/i })).not.toBeInTheDocument();
     await user.click(await more());
     expect(screen.queryByRole("menuitem", { name: /^suspend line$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: /^reinstate line$/i }));
@@ -133,7 +133,7 @@ describe("Line detail page (mock mode)", () => {
   it("renews the plan from the wallet, and only once the wallet covers it", async () => {
     const user = userEvent.setup();
     renderLineDetail("103");
-    await user.click(await findButton(/^renew plan$/i));
+    await user.click(await findButton(/^renew or change plan$/i));
     const dialog = await screen.findByRole("dialog");
     expect(await within(dialog).findByText(/the airtime balance is short by/i, {}, { timeout: 5000 })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeDisabled();
@@ -149,11 +149,108 @@ describe("Line detail page (mock mode)", () => {
     vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
     vi.spyOn(sales, "buyOffer").mockRejectedValue(new ApiError(409, "conflict", "This plan is no longer on sale"));
     renderLineDetail("104");
-    await user.click(await findButton(/^renew plan$/i));
+    await user.click(await findButton(/^renew or change plan$/i));
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeEnabled(), { timeout: 5000 });
     await user.click(within(dialog).getByRole("button", { name: /^renew plan$/i }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/nothing was bought: this plan is no longer on sale/i);
+  });
+
+  // The first plan in the dialog that is not the line's own.
+  const anotherPlan = (dialog: HTMLElement) => within(dialog).getAllByRole<HTMLInputElement>("radio").find((r) => !r.checked)!;
+
+  it("moves the line to another plan, then buys that plan", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    const move = vi.spyOn(api, "changePlan").mockResolvedValue();
+    const buy = vi.spyOn(sales, "buyOffer").mockResolvedValue({ priceKobo: 1, netKobo: 1, vatKobo: 0, balanceKobo: 1, validTo: null, replayed: false });
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew or change plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/\(current plan\)/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    // Nothing chosen yet: the line's own plan is the one on offer, as before.
+    expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /^change plan only$/i })).not.toBeInTheDocument();
+
+    const other = anotherPlan(dialog);
+    await user.click(other);
+    expect(within(dialog).getByText(/its new speed reaches the phone the next time it attaches/i)).toBeInTheDocument();
+    await user.click(await within(dialog).findByRole("button", { name: /^change plan and buy$/i }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 5000 });
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(move.mock.calls[0].slice(0, 2)).toEqual(["104", other.value]);
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(buy.mock.calls[0][1]).toMatchObject({ kind: "plan", id: other.value });
+    // The move is asked for first: a purchase of a plan the line is not on would leave it on the old one.
+    expect(move.mock.invocationCallOrder[0]).toBeLessThan(buy.mock.invocationCallOrder[0]);
+  });
+
+  it("changes the plan only, and buys nothing, when the wallet does not cover the new plan", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 0, ledgerSumKobo: 0 });
+    const move = vi.spyOn(api, "changePlan").mockResolvedValue();
+    const buy = vi.spyOn(sales, "buyOffer");
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew or change plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/\(current plan\)/i, {}, { timeout: 5000 });
+    await user.click(anotherPlan(dialog));
+    expect(await within(dialog).findByText(/the airtime balance is short by/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^change plan and buy$/i })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: /^change plan only$/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 5000 });
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it("says the line has moved when the purchase after the move is refused", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    vi.spyOn(api, "changePlan").mockResolvedValue();
+    vi.spyOn(sales, "buyOffer").mockRejectedValue(new ApiError(402, "payment_required", "The wallet does not cover the price"));
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew or change plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/\(current plan\)/i, {}, { timeout: 5000 });
+    await user.click(anotherPlan(dialog));
+    await user.click(await within(dialog).findByRole("button", { name: /^change plan and buy$/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/the line was moved to .+, but nothing was bought: the wallet does not cover the price/i);
+  });
+
+  it("keeps the line where it is when the move itself is refused", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    vi.spyOn(api, "changePlan").mockRejectedValue(new ApiError(502, "bad_gateway", "The network service did not accept the change"));
+    const buy = vi.spyOn(sales, "buyOffer");
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew or change plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/\(current plan\)/i, {}, { timeout: 5000 });
+    await user.click(anotherPlan(dialog));
+    await user.click(await within(dialog).findByRole("button", { name: /^change plan and buy$/i }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^nothing was bought: the network service did not accept the change/i);
+    expect(buy).not.toHaveBeenCalled();
+  });
+
+  it("makes a line on a retired plan choose a plan that is still sold", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(sales, "getWallet").mockResolvedValue({ balanceKobo: 10_000_000, ledgerSumKobo: 10_000_000 });
+    // None of the plans on sale is the line's own: its plan was retired.
+    vi.spyOn(sales, "getPlansOnSale").mockResolvedValue([
+      { planId: "91", name: "Ratel Classic", priceKobo: 125_000, validityDays: 30, dataBytes: 5_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "stop", slowUlMbps: 0, slowDlMbps: 0 },
+    ]);
+    const move = vi.spyOn(api, "changePlan").mockResolvedValue();
+    renderLineDetail("104");
+    await user.click(await findButton(/^renew or change plan$/i));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/is no longer sold, so it cannot be renewed/i, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/\(current plan\)/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^renew plan$/i })).toBeDisabled(); // nothing is chosen for it
+    await user.click(within(dialog).getByRole("radio", { name: /ratel classic/i }));
+    await user.click(within(dialog).getByRole("button", { name: /^change plan only$/i }));
+    await waitFor(() => expect(move).toHaveBeenCalledTimes(1));
+    expect(move.mock.calls[0].slice(0, 2)).toEqual(["104", "91"]);
   });
 
   it("offers the bundles on sale and buys the chosen one", async () => {
@@ -183,7 +280,7 @@ describe("Line detail page (mock mode)", () => {
     renderLineDetail(String(line.lineId));
     expect(await screen.findByText("3 GB for 7 days", {}, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await findButton(/^activate sim$/i));
-    expect(await findButton(/^renew plan$/i)).toBeEnabled();
+    expect(await findButton(/^renew or change plan$/i)).toBeEnabled();
     expect(activate).toHaveBeenCalledWith(line.lineId);
     expect(buy).not.toHaveBeenCalled();
   }, 10000);
@@ -204,7 +301,7 @@ describe("Line detail page (mock mode)", () => {
     await user.click(await findButton(/simulate a card top-up/i));
     await waitFor(() => expect(buy).toBeEnabled(), { timeout: 5000 });
     await user.click(buy);
-    expect(await findButton(/^renew plan$/i)).toBeEnabled();
+    expect(await findButton(/^renew or change plan$/i)).toBeEnabled();
     expect(screen.queryByRole("button", { name: /buy plan for/i })).toBeNull();
   }, 12000);
 });

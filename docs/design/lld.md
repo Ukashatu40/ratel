@@ -748,7 +748,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |
 | `bss_lines.api.kyc`, `nin_check`, `reports` | RatelDesk | `bss_decide_kyc`, `bss_get_customer_history`, `bss_check_nin`, `bss_ncc_kyc_report` |
-| `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |
+| `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_change_line_plan`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |
 | `bss_lines.api.stock` | RatelDesk | `desk_sim_stock_summary`, `desk_list_sim_batches`, `desk_import_sims`, `desk_number_inventory`, `desk_import_numbers` |
 | `bss_money.api.desk` | RatelDesk | `bss_get_line_usage`, `bss_get_line_calls`, `bss_get_line_wallet`, `bss_get_line_receipts`, `bss_get_line_allowance`, `bss_list_ledger`, `bss_wallet_summary`, `bss_dashboard` |
 | `bss_money.api.purchases` | RatelDesk | `bss_buy_offer` |

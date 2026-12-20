@@ -128,7 +128,7 @@ describe("buttons that change things", () => {
           <MemoryRouter initialEntries={["/lines/100"]}><Routes><Route path="/lines/:lineId" element={<LineDetailScreen />} /></Routes></MemoryRouter>
         </QueryClientProvider>));
       expect(await screen.findByRole("tab", { name: /overview/i }, { timeout: 5000 })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /renew plan|buy bundle/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /renew or change plan|buy bundle/i })).not.toBeInTheDocument();
       const more = screen.queryByRole("button", { name: /^more actions for/i }); // an auditor's holds the wallet link only
       if (more) { await userEvent.setup().click(more); expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["View airtime and ledger"]); }
       unmount();
@@ -140,7 +140,7 @@ describe("buttons that change things", () => {
       <QueryClientProvider client={client()}>
         <MemoryRouter initialEntries={["/lines/100"]}><Routes><Route path="/lines/:lineId" element={<LineDetailScreen />} /></Routes></MemoryRouter>
       </QueryClientProvider>));
-    expect(await screen.findByRole("button", { name: /^renew plan$/i }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^renew or change plan$/i }, { timeout: 5000 })).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: /^more actions for/i }));
     expect(screen.getByRole("menuitem", { name: /suspend line/i })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /terminate line/i })).not.toBeInTheDocument();

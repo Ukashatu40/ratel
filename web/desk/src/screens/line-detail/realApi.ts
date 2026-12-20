@@ -70,6 +70,10 @@ export const getHistory = (key: string): Promise<HistoryEntry[]> =>
 export const setRouterMode = async (key: string, enabled: boolean, idempotencyKey: string): Promise<void> => {
   await apiPost<WireLine>(`/v1/lines/${wireId(key)}/router-mode`, { enabled }, idempotencyKey);
 };
+// Move the line to another plan on sale (bss_change_line_plan). It buys nothing: the purchase is a separate request.
+export const changePlan = async (key: string, planId: string, idempotencyKey: string): Promise<void> => {
+  await apiPost<WireLine>(`/v1/lines/${wireId(key)}/plan`, { plan_id: Number(planId) }, idempotencyKey);
+};
 
 export interface Receipt {
   reference: string;

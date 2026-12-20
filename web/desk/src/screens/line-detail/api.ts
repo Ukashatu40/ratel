@@ -16,6 +16,8 @@ export const getCalls = (key: string, msisdn: string, cursor: string | null): Pr
   isMock() ? mock.mockGetCalls(key, cursor) : real.getCalls(key, msisdn, cursor);
 export const setRouterMode = (key: string, enabled: boolean, idempotencyKey: string): Promise<void> =>
   isMock() ? mock.mockSetRouterMode(key, enabled) : real.setRouterMode(key, enabled, idempotencyKey);
+export const changePlan = (key: string, planId: string, idempotencyKey: string): Promise<void> =>
+  isMock() ? mock.mockChangePlan(key, planId) : real.changePlan(key, planId, idempotencyKey);
 
 
 export const getReceipts = (key: string, filters: real.ReceiptFilters, before: number | null): Promise<real.ReceiptPage> =>

@@ -80,7 +80,7 @@ export default function LineDetailScreen() {
           <span className="num">ICCID {line.iccid}</span>
         </span>}
       >
-        {canBuy && <button type="button" className="btn" onClick={() => setBuying("plan")}>Renew plan</button>}
+        {canBuy && <button type="button" className="btn" onClick={() => setBuying("plan")}>Renew or change plan</button>}
         {canBuy && <button type="button" className="btn btn--outline" onClick={() => setBuying("bundle")}>Buy bundle</button>}
         {hasMore && (
           <Menu label={`More actions for ${number}`} trigger={<>More <span aria-hidden="true">▾</span></>} triggerClassName="btn btn--outline">
