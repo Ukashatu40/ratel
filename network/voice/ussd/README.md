@@ -9,6 +9,13 @@ the P-CSCF's and the SMS centre's prepaid questions (see "Prepaid checks" below)
 | SMS to **555** | every phone that sends SMS over IMS (tested: iPhone, desk phone) | the SMSC hands texts to 555 to the service, answers come back from 555 |
 | USSD `*123#` | Android phones whose line is EPS-only (see below); not iPhone, not the desk phone | the S-CSCF sends `*` and `#` dial strings to the service |
 
+## Balance details
+
+Text `BAL` to 555 or dial `*123#` and select **1. My balance**. Each usable plan or bundle
+has its own remaining amount and expiry in West Africa Time, earliest first. The total does
+not extend any expiry. To see further entries, send the displayed `BAL` page number by SMS
+or select **9. More** in USSD. SMS reads the current balance again on each request.
+
 ## SMS 555
 
 Text one command per SMS to 555. Capitalisation and extra spaces do not matter.
@@ -16,7 +23,8 @@ For example, `menu`, `MENU` and `MeNu` give the same reply.
 
 ```
 MENU or HELP               the quick guide
-BAL                        airtime, and the data left with its end date
+BAL                        airtime, total data and each active bundle with its own expiry
+BAL 2                      next balance page when prompted
 BUY 500                    a Paystack link to buy N500 airtime (within the card limits set in RatelDesk)
 PLANS or BUNDLES           view data amounts, validity, prices and purchase codes
 MORE 2                     view page 2 when offered, without buying anything

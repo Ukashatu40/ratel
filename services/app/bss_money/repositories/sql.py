@@ -1003,13 +1003,19 @@ class SqlMoneyReadRepository:
     def line_imsi(self, line_id: int) -> str | None:
         return self._session.scalar(select(Line.imsi).where(Line.line_id == line_id))
 
-    def line_allowance(self, line_id: int) -> list[AllowanceRow]:
+    def line_allowance(
+        self, line_id: int, *, active_at: datetime | None = None
+    ) -> list[AllowanceRow]:
         name = case(
             (AllowanceBucket.source_kind == "plan", PlanRow.name),
             else_=BundleRow.name,
         )
-        rows = self._session.execute(
-            select(AllowanceBucket, name)
+        # For phone balances use the name at sale, with the catalogue for older grants.
+        display_name = (
+            func.coalesce(AllowanceReceipt.offer_name, name) if active_at is not None else name
+        )
+        query = (
+            select(AllowanceBucket, display_name)
             .outerjoin(
                 PlanRow,
                 and_(
@@ -1027,6 +1033,15 @@ class SqlMoneyReadRepository:
             .where(AllowanceBucket.line_id == line_id)
             .order_by(AllowanceBucket.valid_to, AllowanceBucket.bucket_id)
         )
+        if active_at is not None:
+            query = query.outerjoin(
+                AllowanceReceipt, AllowanceReceipt.bucket_id == AllowanceBucket.bucket_id
+            ).where(
+                AllowanceBucket.valid_from <= active_at,
+                AllowanceBucket.valid_to > active_at,
+                AllowanceBucket.data_bytes_used < AllowanceBucket.data_bytes_total,
+            )
+        rows = self._session.execute(query)
         return [
             AllowanceRow(
                 bucket=Bucket(

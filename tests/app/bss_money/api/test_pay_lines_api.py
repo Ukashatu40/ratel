@@ -145,6 +145,38 @@ def test_buying_a_bundle_by_sms_takes_airtime_and_shows_in_the_balance(client: T
     assert after["data_valid_to"] is not None
 
 
+def test_balance_only_shows_usable_bundles_with_individual_expiries(client: TestClient) -> None:
+    url = f"/v1/pay/lines/{MSISDN}/balance?include_bundles=true"
+    state = client.app.state  # type: ignore[attr-defined]
+    now = datetime(2026, 12, 21, 12, tzinfo=UTC)
+    state.clock = lambda: now
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=AUTH).json()["bundles"] == []
+    assert _buy(client, 1, "active").status_code == 200  # type: ignore[attr-defined]
+    day = timedelta(days=1)
+    with state.session_factory() as s, s.begin():
+        s.get_one(Bundle, 1).name = "Renamed"
+        for start, end, used in [(0, 30, GB), (-1, 0, 0), (1, 2, 0), (0, 3, 2 * GB)]:
+            s.add(
+                AllowanceBucket(
+                    line_id=1,
+                    source_kind="plan",
+                    source_id=1,
+                    data_bytes_total=2 * GB,
+                    data_bytes_used=used,
+                    valid_from=now + start * day,
+                    valid_to=now + end * day,
+                )
+            )
+    result = client.get(url, headers=AUTH).json()
+    assert result["data_bytes_left"] == 1_500_000_000
+    assert result["bundles"] == [
+        dict(name="Daily 500MB", data_bytes_left=GB // 2, valid_to=int((now + day).timestamp())),
+        dict(name="Monthly", data_bytes_left=GB, valid_to=int((now + 30 * day).timestamp())),
+    ]
+    assert result["data_valid_to"] == result["bundles"][-1]["valid_to"]
+
+
 def test_a_bundle_not_sold_on_the_channel_or_not_covered_is_refused(client: TestClient) -> None:
     assert _buy(client, 2, "k1").status_code == 409  # type: ignore[attr-defined]
     for n in range(2):

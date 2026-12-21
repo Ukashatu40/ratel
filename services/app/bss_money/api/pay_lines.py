@@ -46,11 +46,18 @@ class AirtimeOut(BaseModel):
     card_max_kobo: int
 
 
+class BalanceBundleOut(BaseModel):
+    name: str
+    data_bytes_left: int
+    valid_to: int
+
+
 class BalanceOut(BaseModel):
     balance_kobo: int
     data_bytes_left: int
     data_valid_to: int | None
     renewal: RenewalOut | None = None
+    bundles: list[BalanceBundleOut] = Field(default_factory=list)
 
 
 class PhoneRenewal(RenewalChange):
@@ -167,6 +174,7 @@ def get_balance(
     msisdn: Msisdn,
     lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
     include_renewal: bool = False,
+    include_bundles: bool = False,
 ) -> BalanceOut:
     """The line's airtime and the data it has left now."""
     scope: PayLineScope = request.app.state.pay_line_scope
@@ -184,6 +192,15 @@ def get_balance(
         data_valid_to=None if result.data_valid_to is None else to_epoch(result.data_valid_to),
     )
 
+    if include_bundles:
+        response.bundles = [
+            BalanceBundleOut(
+                name=row.name or row.bucket.source_kind.value.title(),
+                data_bytes_left=row.bucket.remaining_bytes,
+                valid_to=to_epoch(row.bucket.valid_to),
+            )
+            for row in result.bundles
+        ]
     if renewal is not None:
         response.renewal = renewal
     return response
