@@ -1,7 +1,6 @@
 # SMS to customers: welcome, call summaries, data warnings, top-ups and purchases
 
-Decided by the project lead on 2026-11-25. The app sends two kinds of SMS to customers, from the
-short number 555 (647 until 2026-11-25; changed before launch, so nothing announced 647):
+The app sends customer notifications from short number 555.
 
 | Kind | When | Text |
 | ---- | ---- | ---- |
@@ -11,12 +10,23 @@ short number 555 (647 until 2026-11-25; changed before launch, so nothing announ
 | `data_finished` | the line ran out of data | `Ratelplus: your data is finished. Calls and texts still work. Text MENU to 555 to buy a bundle.` (on a plan that slows: browsing is now slow) |
 | `plan_ending` | the plan ends within a day and no renewal is waiting | `Ratelplus: your plan ends on 13 Dec at 18:00. Text MENU to 555 to renew and keep browsing.` |
 | `plan_ended` | the line expired (only within a day of the end) | `Ratelplus: your plan has ended. Calls and texts still work. Text MENU to 555 to renew and browse again.` |
+| `renew_ending` | last 24 hours of usable data | Ratel Plus ends 13 Dec at 18:00 WAT. Auto-renewal takes N3,500 from airtime then or if data ends sooner. Text STOP to 555 to cancel. |
+| `renew_low` | at or below 20% of usable data | 20% or less data left. Ratel Week auto-renews for N700 from airtime when data runs out or expires. Text STOP to 555 to cancel. |
+| `renew_short` | data has ended and the balance cannot cover renewal | Insufficient airtime to auto-renew Ratel Week for N700. No charge. We will retry after top-up. Text STOP to 555 to cancel. |
 | `top_up` | money added to the wallet: a voucher, a payment through RatelPay, a manual credit (`ops_cli wallet credit`) | `N25,000 added to your Ratelplus line. Balance N25,000. Text MENU to 555.` |
 | `purchase` | a plan or a bundle bought: RatelDesk, 555, RatelPay or the automatic renewal | `Ratel Max 30 is active: 1TB until 18 Jan. Balance N0. Text MENU to 555.` |
 
-The four data warnings were added on 2026-12-11 (customer satisfaction work, project lead). The rating
-job queues them after it has judged each line (`bss_money/domain/data_warnings.py`), once per bucket
-or end date, so a warning arrives within about five minutes of the change. Times are West Africa Time.
+Every five minutes the rating job checks the remaining data and end date. It queues each
+renewal alert once per consent version and allowance or end date. The two advance notices can
+both apply and include a low airtime hint if needed. A one-day plan can enter the 24-hour window
+on the first pass. Times are West Africa Time. Fast usage between runs can skip the low threshold.
+
+Only opted-in lines on the agreed price of a plan still on sale get renewal messages, and only
+when automatic charging is enabled. These replace ordinary data reminders. A future allowance
+suppresses renewal warnings. Money held for an active call alone does not prompt a top-up.
+The SMS list rechecks renewal notices on every poll so a line returning after STOP, a plan
+change, renewal or top-up gets only applicable alerts. The sender needs IMS registration.
+Delivery is not guaranteed before charging. No warning changes when the billing job renews.
 
 The top-up and purchase SMS were added on 2026-12-19 (project lead), because a customer who
 topped up or bought a bundle was told nothing (`bss_money/domain/money_sms.py`). Money is shown in

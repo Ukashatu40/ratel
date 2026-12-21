@@ -9,7 +9,7 @@ import pytest
 from app.bss_lines.domain.customer_sms import SmsKind
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_money.domain.allowance import Bucket
-from app.bss_money.domain.data_warnings import amount, warnings_for, when
+from app.bss_money.domain.data_warnings import Renewal, amount, renewal_warnings, warnings_for, when
 from app.bss_money.domain.plans import OnExhaustion
 
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
@@ -127,3 +127,63 @@ def test_amounts_and_times_read_naturally() -> None:
 def test_now_must_be_utc() -> None:
     with pytest.raises(ValueError):
         warnings_for(7, LineState.ACTIVE, OnExhaustion.STOP, [bucket()], datetime(2026, 12, 11))  # noqa: DTZ001
+
+
+PLUS = Renewal("Ratel Plus", 350_000, 4, 350_000)
+
+
+def test_auto_thresholds_and_local_expiry_are_exact() -> None:
+    assert not renewal_warnings(
+        7,
+        LineState.ACTIVE,
+        [bucket(used=4 * GB - 1, ends=NOW + DAY + timedelta(seconds=1))],
+        NOW,
+        PLUS,
+    )
+    low, ending = renewal_warnings(
+        7, LineState.ACTIVE, [bucket(used=4 * GB, ends=NOW + DAY)], NOW, PLUS
+    )
+    assert low.kind == SmsKind.RENEW_LOW and "20%" in low.text
+    assert ending.kind == SmsKind.RENEW_ENDING and "12 Dec at 13:00 WAT" in ending.text
+    for w in (low, ending):
+        assert "Ratel Plus" in w.text and "N3,500" in w.text and "STOP to 555" in w.text
+        assert "Low airtime" not in w.text
+    assert low.dedupe_key != ending.dedupe_key
+
+
+def test_only_usable_data_counts_and_a_future_allowance_prevents_a_false_alert() -> None:
+    almost_empty = bucket(used=4 * GB, ends=NOW + HOUR)
+    next_month = bucket(2, starts=NOW + HOUR, ends=NOW + DAY)
+    for state in (LineState.ACTIVE, LineState.OUT_OF_DATA, LineState.EXPIRED):
+        assert not renewal_warnings(7, state, [almost_empty, next_month], NOW, PLUS)
+    assert not renewal_warnings(7, LineState.ACTIVE, [almost_empty, bucket(2)], NOW, PLUS)
+    assert not renewal_warnings(7, LineState.SUSPENDED, [almost_empty], NOW, PLUS)
+    assert not renewal_warnings(
+        7, LineState.ACTIVE, [bucket(used=5 * GB, ends=NOW + HOUR), bucket(2)], NOW, PLUS
+    )
+
+
+@pytest.mark.parametrize("state", [LineState.OUT_OF_DATA, LineState.EXPIRED])
+def test_insufficient_airtime_warns_once_per_cycle_only_when_needed(state: LineState) -> None:
+    depleted = bucket(used=5 * GB)
+    poor = Renewal("Ratel Week", 70_000, 3, 69_999)
+    [short] = renewal_warnings(7, state, [depleted], NOW, poor)
+    assert short.kind == SmsKind.RENEW_SHORT
+    assert "N700" in short.text and "No charge" in short.text and "retry after top-up" in short.text
+    assert "STOP to 555" in short.text
+    assert renewal_warnings(7, state, [depleted], NOW + DAY, poor) == [short]
+    assert not renewal_warnings(7, state, [depleted], NOW, PLUS)
+    assert not renewal_warnings(7, state, [depleted, bucket(2)], NOW, poor)
+    assert not renewal_warnings(7, state, [], NOW, poor)
+
+
+@pytest.mark.parametrize("name", ["X" * 80, "Naira ₦", "Plan ^[]", "Ratel Week"])
+def test_renewal_text_fits_one_sms_even_at_the_highest_price(name: str) -> None:
+    renewal = Renewal(name, 2**63 - 1, 2147483647, 0)
+    line = 2147483647
+    data = bucket(2**63 - 1, used=4 * GB, ends=NOW + DAY)
+    low, ending = renewal_warnings(line, LineState.ACTIVE, [data], NOW, renewal)
+    [short] = renewal_warnings(line, LineState.EXPIRED, [data], NOW + DAY, renewal)
+    for w in (low, ending, short):
+        assert len(w.text) <= 160 and w.text.isascii() and len(w.dedupe_key) <= 64
+        assert "STOP to 555" in w.text and "N92,233,720,368,547,758.07" in w.text

@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from app.bss_money.domain.data_warnings import warnings_for
+from app.bss_money.domain.data_warnings import renewal_warnings, warnings_for
 from app.bss_money.domain.exhaustion import ServiceAction, action_for
 from app.bss_money.domain.rating import rate
 from app.bss_money.repositories.ports import RatingRepository, WarningRepositories
@@ -270,15 +270,24 @@ WarningScope = Callable[[], AbstractContextManager[WarningRepositories]]
 """One transaction: the line, its buckets and the SMS queue."""
 
 
-def queue_data_warnings(scope: WarningScope, line_id: int, now: datetime) -> None:
+def queue_data_warnings(
+    scope: WarningScope, line_id: int, now: datetime, *, auto_renew: bool = False
+) -> None:
     """Queue the warning SMS due now for one line (`domain/data_warnings.py`), each only once."""
     with scope() as repositories:
         line = repositories.rating.lock_line(line_id)
         if line is None:
             return
-        due = warnings_for(
-            line_id, line.state, line.plan.on_exhaustion, repositories.rating.buckets(line_id), now
+        buckets = repositories.rating.buckets(line_id)
+        renewal = (
+            repositories.rating.renewal_terms(line_id)
+            if auto_renew and line.renewal_price_kobo is not None
+            else None
         )
+        if renewal is not None:
+            due = renewal_warnings(line_id, line.state, buckets, now, renewal)
+        else:
+            due = warnings_for(line_id, line.state, line.plan.on_exhaustion, buckets, now)
         for warning in due:
             repositories.sms.add(
                 line_id=line_id,

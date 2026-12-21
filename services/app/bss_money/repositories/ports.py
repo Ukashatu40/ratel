@@ -15,6 +15,7 @@ from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.catalogue import CatalogueSettings
+from app.bss_money.domain.data_warnings import Renewal
 from app.bss_money.domain.entries import Posting
 from app.bss_money.domain.plans import Bundle, Plan
 from app.bss_money.domain.purchase import OfferKind
@@ -97,6 +98,8 @@ class RatingRepository(Protocol):
         ...
 
     def buckets(self, line_id: int) -> list[Bucket]: ...
+
+    def renewal_terms(self, line_id: int) -> Renewal | None: ...
 
     def save_rating(self, line_id: int, result: RatingResult) -> None:
         """Store the new bucket totals and mark every rated record, all or nothing."""
@@ -195,7 +198,7 @@ class CustomerSmsRepository(Protocol):
         """Queue one, once per `dedupe_key`: a second add with the same key changes nothing."""
         ...
 
-    def pending(self, limit: int) -> list[PendingSms]:
+    def pending(self, limit: int, *, now: datetime, auto_renew: bool) -> list[PendingSms]:
         """Unsent SMS of lines in service (active, out of data, expired), oldest first."""
         ...
 
