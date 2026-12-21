@@ -238,3 +238,22 @@ sudo systemctl enable --now ratel-attach-nft.service && sudo nft list table inet
 The reload replaces a table of the same name loaded by hand, so a hand-made `ratel_attach` table
 is taken over. Check: `sudo nft list table inet ratel_attach` shows the pool and counters that stay
 at 0. Undo: `sudo systemctl disable --now ratel-attach-nft.service`.
+
+### Immediate data restoration after a purchase
+
+With enforcement enabled, the gate keeps an authenticated long poll open to the existing
+`GET /v1/data-blocks` endpoint. A new purchase wakes the gate after billing finishes the restore
+attempt. The gate reads the full list and current assignments again. Only this reconciliation
+can change the blocked set. Repeated confirmations and declined purchases send no notification.
+
+The gate still reconciles every 30 seconds by default, even during notification failures.
+The cursor is local to the billing process. Restarts or a rolling switch can trigger an
+extra read. Keep the single Uvicorn worker in the supplied unit. A missed notification
+across workers is repaired by the regular poll. No new port, API key or database migration
+is needed.
+
+Deploy billing first. Verify an authenticated `?watch=start` returns 204 and an
+`X-Ratel-Gate-Cursor` header. Then update the meter release and restart only
+`ratel-gate.service`. Existing kernel rules remain loaded. Check the journal for
+`meter.gate.refresh_requested` and `meter.gate.watch_unavailable`. If necessary, point
+`current` back to the previous meter release and restart the gate to resume polling alone.

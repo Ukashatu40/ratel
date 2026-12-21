@@ -346,11 +346,19 @@ paths:
       description: |
         The IMSIs of every line whose data is stopped (ADR 0016): the plan ended (`expired`), or the
         allowance is used up on a plan that stops data (`out_of_data`, `on_exhaustion` `stop`). The
-        RatelMeter agent on core-up reads it every 30 seconds in gate mode, turns the IMSIs into
+        RatelMeter agent on core-up reads it every 30 seconds and after purchase notifications, turns the IMSIs into
         addresses with `link_list_assignments`, and drops those addresses' internet traffic, except
         DNS and HTTPS to the RatelPay page. Calls and texts are never affected. `version` changes
         exactly when the list does. Sorted, each IMSI once. Same key as `meter_ingest_usage`; the
         proxy lets only core-up and the office reach it. Not cached (`Cache-Control: no-store`).
+        With watch, wait up to 15 seconds for a different purchase cursor. A 204 response is
+        only a hint to fetch the full list again. It never authorizes internet access.
+      parameters:
+        - name: watch
+          in: query
+          required: false
+          description: Pass start to initialize, then the last X-Ratel-Gate-Cursor.
+          schema: { type: string, minLength: 1, maxLength: 64 }
       responses:
         "200":
           description: The lines whose data is stopped.
@@ -358,6 +366,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DataBlockList"
+        "204":
+          description: Current purchase cursor, unchanged on timeout. No subscriber data.
+          headers:
+            X-Ratel-Gate-Cursor:
+              schema: { type: string }
         "401":
           $ref: "#/components/responses/Unauthorized"
         default:

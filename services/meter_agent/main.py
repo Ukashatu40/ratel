@@ -20,6 +20,7 @@ from .config import CallSettings, GateSettings, Settings
 from .counters import CounterReader, NftablesCounterReader, SnapshotCounterReader
 from .gate import GateAgent, GateConfig, HttpDataBlocks, NftablesGateApplier, parse_addresses
 from .gate.rules import check_family, check_name
+from .gate.watch import GateWatch, watch_gate
 from .ingest import HttpMeterPoster
 from .spool import ReadingStore, Spool
 
@@ -124,7 +125,11 @@ def tick_at_start(agent: Agent | CallAgent | GateAgent, aligned: bool) -> bool:
 
 
 def run_agent_loop(
-    agent: Agent | CallAgent | GateAgent, interval_seconds: int = 300, aligned: bool = True
+    agent: Agent | CallAgent | GateAgent,
+    interval_seconds: int = 300,
+    aligned: bool = True,
+    *,
+    gate_watch: GateWatch | None = None,
 ) -> None:
     running = True
 
@@ -137,6 +142,11 @@ def run_agent_loop(
     signal.signal(signal.SIGINT, handle_signal)
 
     log_event(log, logging.INFO, "meter.agent.started", interval=interval_seconds)
+
+    if gate_watch is not None:
+        watch_gate(agent.run_once, interval_seconds, gate_watch, lambda: running)
+        log_event(log, logging.INFO, "meter.agent.stopped")
+        return
 
     skip_first = not tick_at_start(agent, aligned)
     if skip_first:
@@ -200,7 +210,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 1
             return 0
-        run_agent_loop(gate_agent, gate_settings.gate_interval_seconds, aligned=False)
+        watch = None
+        if gate_settings.gate_mode == "enforce":
+            watch = GateWatch(
+                gate_settings.meter_api_base_url, gate_settings.api_key.get_secret_value()
+            )
+        run_agent_loop(
+            gate_agent, gate_settings.gate_interval_seconds, aligned=False, gate_watch=watch
+        )
         return 0
 
     if args.mode == "call":

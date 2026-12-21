@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import readiness
+from app.bss_lines.api.data_gate import GateChanges
 from app.bss_lines.api.data_gate import router as data_gate_router
 from app.bss_lines.api.desk import router as desk_router
 from app.bss_lines.api.desk_reads import router as desk_reads_router
@@ -276,7 +277,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         control = LifecycleLineControl(lines_scope, client)
         return restore_after_purchase(rating_scope, control, line_id, now)
 
-    app.state.restore_line_now = restore_line_now
+    changes = GateChanges()
+    app.state.gate_changes = changes
+
+    def after_purchase(line_id: int, now: datetime) -> bool:
+        # Both purchase handlers call this only for a newly committed sale. Wait for
+        # restoration to commit before waking the gate. A wake-up never grants data.
+        restored = restore_line_now(line_id, now)
+        changes.purchased()
+        return restored
+
+    app.state.restore_line_now = after_purchase
 
     # The NIN check (services/nin_check.py): off (None) until BIA_API_KEY is set.
     bia_key = settings.bia_api_key_value
