@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
+from typing import cast as type_cast
 
 from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
@@ -33,11 +35,17 @@ from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
+from app.bss_money.domain.voice_tariffs import Action, RevisionConflict, TariffEvent
 from app.bss_money.domain.voucher_batches import batch_name
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
 from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
-from app.bss_money.models.catalogue import CallCharge, CatalogueAudit, CatalogueSetting
+from app.bss_money.models.catalogue import (
+    CallCharge,
+    CatalogueAudit,
+    CatalogueSetting,
+    VoiceTariffEvent,
+)
 from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
 from app.bss_money.models.prepaid import CallReservation, SmsCharge
@@ -1261,9 +1269,57 @@ def _utc_or_none(moment: datetime | None) -> datetime | None:
     return None if moment is None else _utc(moment)
 
 
+def _event(row: VoiceTariffEvent) -> TariffEvent:
+    return TariffEvent(
+        row.revision,
+        type_cast(Action, row.action),
+        row.onnet,
+        row.offnet,
+        row.effective_at,
+        row.approval_ref,
+        row.actor,
+        row.reason,
+        row.recorded_at,
+    )
+
+
 class SqlCatalogueRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
+
+    def tariff_history(self, limit: int) -> list[TariffEvent]:
+        rows = self._session.scalars(
+            select(VoiceTariffEvent).order_by(VoiceTariffEvent.revision.desc()).limit(limit)
+        )
+        return [_event(row) for row in rows]
+
+    def tariff_at(self, at: int) -> TariffEvent | None:
+        # Only the last event may be withdrawn, and only before it takes effect.
+        # A withdrawal therefore always targets the immediately preceding revision.
+        event = VoiceTariffEvent
+        following = aliased(event)
+        withdrawn = exists().where(
+            following.revision == event.revision + 1, following.action == "withdraw"
+        )
+        row = self._session.scalar(
+            select(event)
+            .where(event.action == "approve", event.effective_at <= at, ~withdrawn)
+            .order_by(event.effective_at.desc(), event.revision.desc())
+            .limit(1)
+        )
+        return _event(row) if row else None
+
+    def append_tariff(self, event: TariffEvent) -> None:
+        # A unique revision serialises competing editors even on the first ever change.
+        dialect = postgresql if self._session.get_bind().dialect.name == "postgresql" else sqlite
+        insert = dialect.insert(VoiceTariffEvent).values(**asdict(event))
+        result = self._session.scalar(
+            insert.on_conflict_do_nothing(index_elements=["revision"]).returning(
+                VoiceTariffEvent.revision
+            )
+        )
+        if result is None:
+            raise RevisionConflict
 
     def offers(self) -> list[OfferView]:
         plans = self._session.scalars(select(PlanRow).order_by(PlanRow.plan_id))
@@ -1452,6 +1508,7 @@ class SqlCallChargeRepository:
                 call_id=r.call_id,
                 from_msisdn=r.from_msisdn,
                 to_msisdn=r.to_msisdn,
+                started_at=_utc(r.started_at),
                 answered_at=_utc_or_none(r.answered_at),
                 ended_at=_utc(r.ended_at),
             )
@@ -1496,6 +1553,14 @@ class SqlCallChargeRepository:
             )
         )
         self._session.flush()
+
+    def reserved_price(self, call_id: str, line_id: int) -> tuple[int, bool | None] | None:
+        row = self._session.execute(
+            select(CallReservation.rate_kobo_per_min, CallReservation.on_net).where(
+                CallReservation.call_id == call_id, CallReservation.line_id == line_id
+            )
+        ).first()
+        return (row[0], row[1]) if row else None
 
     def settle_reservation(self, call_id: str) -> None:
         self._session.execute(
@@ -1556,6 +1621,7 @@ class SqlPrepaidRepository:
         call_id: str,
         line_id: int,
         rate_kobo_per_min: int,
+        on_net: bool,
         max_seconds: int,
         reserved_kobo: int,
         expires_at: datetime,
@@ -1565,6 +1631,7 @@ class SqlPrepaidRepository:
                 call_id=call_id,
                 line_id=line_id,
                 rate_kobo_per_min=rate_kobo_per_min,
+                on_net=on_net,
                 max_seconds=max_seconds,
                 reserved_kobo=reserved_kobo,
                 state="open",

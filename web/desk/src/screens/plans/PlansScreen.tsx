@@ -9,6 +9,7 @@ import { formatGB, formatNaira } from "../../lib/format";
 import { bundlesListed, getBundles, getPlans, offersEditable } from "./api";
 import { bundleToForm, emptyForm, planToForm } from "./form";
 import { OfferDrawer } from "./OfferDrawer";
+import { VoiceTariffs } from "./VoiceTariffs";
 import { SettingsCard } from "./SettingsCard";
 import type { Kind, OfferStatus } from "./types";
 import "./PlansScreen.css";
@@ -17,7 +18,7 @@ import { useCan } from "../../lib/permissions";
 const StatusBadge = ({ status }: { status: OfferStatus }) => (status === "on_sale" ? <Badge tone="green">On sale</Badge> : <Badge tone="grey">Retired</Badge>);
 
 // Two parts: what is sold, and the amounts for airtime, calls and texts (a long form that gets its own tab).
-const TABS = [{ key: "offers", label: "Plans and bundles" }, { key: "settings", label: "Airtime, calls and texts" }] as const;
+const TABS = [{ key: "offers", label: "Plans and bundles" }, { key: "settings", label: "Airtime and texts" }, { key: "voice", label: "Voice tariffs" }] as const;
 
 // ?open=plan:p2 | bundle:b1 | new:plan | new:bundle  (the open drawer lives in the URL)
 function parseOpen(v: string | null): { kind: Kind; id: string | null } | null {
@@ -34,7 +35,7 @@ export default function PlansScreen() {
   const open = editable ? parseOpen(params.get("open")) : null;
   const plans = useQuery({ queryKey: ["plans"], queryFn: getPlans });
   const bundles = useQuery({ queryKey: ["bundles"], queryFn: getBundles });
-  const tab = params.get("tab") === "settings" ? "settings" : "offers"; // the open tab lives in the URL
+  const tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "offers"; // the open tab lives in the URL
   const setOpen = (v: string | null) => setParams(v ? { open: v } : {}, { replace: true });
 
   // Work out what the drawer should show.
@@ -104,6 +105,7 @@ export default function PlansScreen() {
       )}
 
       {tab === "settings" && <SettingsCard editable={editable} />}
+      {tab === "voice" && <VoiceTariffs editable={editable} />}
 
       {drawer && <OfferDrawer key={params.get("open")} kind={drawer.kind} id={drawer.id} status={drawer.status} initial={drawer.initial} onClose={() => setOpen(null)} />}
     </div>

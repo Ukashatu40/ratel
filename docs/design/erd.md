@@ -4,7 +4,7 @@ One diagram per database we own, not per service: a service without its own data
 
 | Service | Stores its data in | Diagram |
 | ------- | ------------------ | ------- |
-| RatelBSS, with RatelDesk, RatelPay and the Network page | PostgreSQL on bss-app, 32 tables | [ratelbss.dbml](ratelbss.dbml) |
+| RatelBSS, with RatelDesk, RatelPay and the Network page | PostgreSQL on bss-app, 34 tables | [ratelbss.dbml](ratelbss.dbml) |
 | RatelMeter | The **same** PostgreSQL: `usage_record` and `call_record`. RatelBSS's rating and charging tables have foreign keys to them, so they cannot be drawn apart. Its agents keep files only (spool, last reading) | [ratelbss.dbml](ratelbss.dbml), group `metering` |
 | RatelLink | MongoDB on core-cp, database `ratel_link`, 5 collections | [ratellink.dbml](ratellink.dbml) |
 | LTE core (Open5GS) | MongoDB on core-cp, database `open5gs`. Open5GS's own design | [subscribers](#ratellink-mongodb-on-core-cp), only what RatelLink writes |
@@ -226,7 +226,7 @@ erDiagram
     }
 ```
 
-- Two tables stand alone: `catalogue_setting` (exactly one row: airtime limits, call and SMS rates, the
+- Three tables stand alone, including `voice_tariff_event` (append-only voice rates and start times), `catalogue_setting` (exactly one row: airtime limits, call and SMS rates, the
   voucher values) and `catalogue_audit` (every catalogue change, append only by convention).
 - A new purchase or welcome credit links to its exact bucket in the same transaction.
   `allowance_receipt` keeps the original name even after a catalogue edit. A historical

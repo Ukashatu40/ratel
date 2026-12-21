@@ -8,7 +8,7 @@ caller's Idempotency-Key; retiring an offer that is already retired changes noth
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.bss_money.domain.catalogue import (
     DEFAULT_SETTINGS,
@@ -21,6 +21,7 @@ from app.bss_money.domain.catalogue import (
 )
 from app.bss_money.domain.plans import Bundle, OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
+from app.bss_money.domain.voice_tariffs import TariffChange, TariffEvent, next_event
 from app.bss_money.repositories.ports import (
     AuditRow,
     CatalogueRepository,
@@ -77,6 +78,60 @@ def settings_or_default(repository: CatalogueRepository) -> CatalogueSettings:
     return repository.settings() or DEFAULT_SETTINGS
 
 
+def with_rates(base: CatalogueSettings, event: TariffEvent | None) -> CatalogueSettings:
+    if event is None:
+        return base
+    return replace(
+        base, voice_onnet_kobo_per_min=event.onnet, voice_offnet_kobo_per_min=event.offnet
+    )
+
+
+def voice_settings(repository: CatalogueRepository, at: int) -> CatalogueSettings:
+    return with_rates(settings_or_default(repository), repository.tariff_at(at))
+
+
+@dataclass(frozen=True)
+class VoiceOverview:
+    settings: CatalogueSettings
+    active: TariffEvent | None
+    history: list[TariffEvent]
+
+
+def voice_overview(scope: CatalogueScope, *, now: int) -> VoiceOverview:
+    with scope() as repository:
+        history = repository.tariff_history(50)
+        active = repository.tariff_at(now)
+        return VoiceOverview(with_rates(settings_or_default(repository), active), active, history)
+
+
+def change_voice(scope: CatalogueScope, *, change: TariffChange, now: int, actor: str) -> None:
+    with scope() as repository:
+        history = repository.tariff_history(1)
+        latest = history[0] if history else None
+        # A retried conditional PUT is safe, including 'apply now' sent a second time.
+        if latest and latest.revision == change.revision + 1 and latest.actor == actor:
+            recent = repository.tariff_history(2)
+            previous = recent[1] if len(recent) == 2 else None
+            if next_event(change, previous, now=latest.recorded_at, actor=actor) == latest:
+                return
+        event = next_event(change, latest, now=now, actor=actor)
+        before = voice_settings(repository, now)
+        repository.append_tariff(event)
+        repository.add_audit(
+            actor=actor,
+            action=f"voice_{event.action}",
+            offer_kind=None,
+            offer_id=None,
+            idempotency_key=None,
+            reason=event.reason,
+            detail=(
+                f"Voice #{event.revision} kobo/min on/off {event.onnet}/{event.offnet}, "
+                f"current {before.voice_onnet_kobo_per_min}/{before.voice_offnet_kobo_per_min}, "
+                f"effective {event.effective_at}, reference {event.approval_ref or '-'}"
+            ),
+        )
+
+
 def card_limits(scope: CatalogueScope, *, floor_kobo: int, ceiling_kobo: int) -> tuple[int, int]:
     """The card payment limits: the admin's, kept inside the deployment's gateway limits."""
     with scope() as repository:
@@ -84,9 +139,14 @@ def card_limits(scope: CatalogueScope, *, floor_kobo: int, ceiling_kobo: int) ->
     return max(floor_kobo, settings.card_min_kobo), min(ceiling_kobo, settings.card_max_kobo)
 
 
-def view(scope: CatalogueScope) -> Catalogue:
+def view(scope: CatalogueScope, *, now: int | None = None) -> Catalogue:
     with scope() as repository:
-        return Catalogue(offers=repository.offers(), settings=settings_or_default(repository))
+        return Catalogue(
+            offers=repository.offers(),
+            settings=settings_or_default(repository)
+            if now is None
+            else voice_settings(repository, now),
+        )
 
 
 def audit(scope: CatalogueScope, *, limit: int, before_id: int | None) -> list[AuditRow]:
@@ -164,6 +224,7 @@ def update_settings(
     actor: str,
     settings: CatalogueSettings,
     reason: str,
+    now: int,
     gateway_min_kobo: int,
     gateway_max_kobo: int,
 ) -> CatalogueSettings:
@@ -178,10 +239,25 @@ def update_settings(
             f"the payment gateway takes no more than {gateway_max_kobo / 100:,.2f} naira"
         )
     with scope() as repository:
-        before = settings_or_default(repository)
+        baseline = settings_or_default(repository)
+        before = with_rates(baseline, repository.tariff_at(now))
+        if (settings.voice_onnet_kobo_per_min, settings.voice_offnet_kobo_per_min) != (
+            before.voice_onnet_kobo_per_min,
+            before.voice_offnet_kobo_per_min,
+        ):
+            raise CatalogueInvalid(
+                "Use Voice tariffs to change call rates. Refresh stale settings."
+            )
         if before == settings:
             return before
-        repository.save_settings(settings)
+        # Preserve historical rates for calls made before the first approved revision.
+        repository.save_settings(
+            replace(
+                settings,
+                voice_onnet_kobo_per_min=baseline.voice_onnet_kobo_per_min,
+                voice_offnet_kobo_per_min=baseline.voice_offnet_kobo_per_min,
+            )
+        )
         repository.add_audit(
             actor=actor,
             action=CatalogueAction.UPDATE_SETTINGS.value,

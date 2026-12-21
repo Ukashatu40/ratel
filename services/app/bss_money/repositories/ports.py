@@ -20,6 +20,7 @@ from app.bss_money.domain.entries import Posting
 from app.bss_money.domain.plans import Bundle, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
+from app.bss_money.domain.voice_tariffs import TariffEvent
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
 
@@ -657,6 +658,12 @@ class AuditRow:
 class CatalogueRepository(Protocol):
     """Works inside the caller's transaction and never commits."""
 
+    def tariff_history(self, limit: int) -> list[TariffEvent]: ...
+
+    def tariff_at(self, at: int) -> TariffEvent | None: ...
+
+    def append_tariff(self, event: TariffEvent) -> None: ...
+
     def offers(self) -> list[OfferView]:
         """Every plan and bundle, on sale or retired, plans first, oldest first."""
         ...
@@ -705,6 +712,7 @@ class CallToCharge:
     call_id: str  # the SIP Call-ID: settles the call's reservation (ADR 0013)
     from_msisdn: str
     to_msisdn: str
+    started_at: datetime
     answered_at: datetime | None
     ended_at: datetime
 
@@ -735,6 +743,8 @@ class CallChargeRepository(Protocol):
         charged_kobo: int,
         uncovered_kobo: int,
     ) -> None: ...
+
+    def reserved_price(self, call_id: str, line_id: int) -> tuple[int, bool | None] | None: ...
 
     def settle_reservation(self, call_id: str) -> None:
         """The call's reservation, if any, is settled: its record has been charged."""
@@ -796,6 +806,7 @@ class PrepaidRepository(Protocol):
         call_id: str,
         line_id: int,
         rate_kobo_per_min: int,
+        on_net: bool,
         max_seconds: int,
         reserved_kobo: int,
         expires_at: datetime,

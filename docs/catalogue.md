@@ -27,6 +27,32 @@ Prepaid control of calls and texts was decided on 2026-11-26 (docs/adr/0013).
   that ended before it are marked done at no cost (`call_charge` row with rate 0, charged 0,
   uncovered 0): test and rehearsal calls were never priced. Unset, no call is charged at all.
 
+### Voice tariffs
+
+In RatelDesk, open **Plans & Bundles → Voice tariffs**. An admin can save a draft with a reason.
+A draft is never used for pricing. Check the call cost preview and use the optional carrier cost
+to estimate the remainder after VAT for one full minute. This input is local to the browser.
+It excludes other expenses and assumes the quote is the cost of a full minute.
+
+Once the written tariff approval is verified, review the saved draft, record its document reference,
+give a reason and confirm the prices. Keep the document in the compliance register. Desk records the
+reference and the staff attestation. It has no connection to the regulator. Apply immediately or
+choose a future time in WAT. A scheduled change can be withdrawn before its start. To replace current
+rates, draft another change. Catalogue readers see rates and history. The newest 50 revisions are
+shown and the full audit trail is retained. A stale write cannot replace a newer proposal.
+
+The deployment's charging time is read-only in Desk. Publishing a tariff never enables charging.
+Until the first approval takes effect, the existing catalogue rates remain the baseline. The general
+settings endpoint requires both rates to echo the current prices and never updates the baseline.
+Each revision and its catalogue audit entry commit together. Only the most recent pending change may
+be withdrawn, so a withdrawal always targets the immediately preceding revision.
+
+Prices include VAT. Whole kobo per minute × answered seconds ÷ 60 is rounded up once per call to
+whole kobo. A reservation fixes both the price and destination class at setup. A legacy hold keeps its
+price. A record without a hold uses the rates at call start, even if settlement runs after a change.
+Apply the additive migration before upgrading Desk and the app. No charging environment settings,
+call routes, SMS settings or SIM records are changed by the migration.
+
 ### Prepaid calls and texts (ADR 0013)
 
 - At call set-up the P-CSCF asks `POST /v1/pay/calls/authorize`. A billed caller's call is limited
