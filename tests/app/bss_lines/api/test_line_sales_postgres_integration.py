@@ -82,6 +82,7 @@ def test_a_sale_takes_the_sim_and_the_number_and_waits_for_activation(
         "line_id": 1, "customer_id": 1, "iccid": "8923400000000000001", "imsi": "621000000000001",
         "msisdn": "2348000000001", "plan_id": 1, "state": "awaiting_activation",
         "state_before_suspension": None, "expires_at": None, "router_device": False,
+        "pending_welcome_bytes": 0,
     }  # fmt: skip
     assert states(db) == {
         "sims": ["in_use", "in_stock"], "numbers": ["in_use", "available"],
