@@ -318,7 +318,10 @@ class Menu:
         text = text.strip()
         if s.state == "main":
             if text == "1":
-                return Reply(self.pay.balance_text(s.msisdn), True)
+                s.choices = self.pay.balance_pages(s.msisdn, sms=False)
+                s.state = "balance"
+                s.page = 0
+                return Reply(s.choices[0], len(s.choices) == 1)
             if text == "2":
                 s.state = "airtime"
                 s.choices = [str(a) for a in self.pay.airtime_amounts()]
@@ -344,6 +347,12 @@ class Menu:
                 s.state = "card"
                 return Reply("Enter the 20 digit card number, a star, then the 14 digit PIN", False)
             return Reply("Invalid choice. Dial *123# to start again.", True)
+        if s.state == "balance":
+            if text == "0":
+                return self.start(s, "*123#")
+            if text == "9" and s.page + 1 < len(s.choices):
+                s.page += 1
+            return Reply(s.choices[s.page], s.page == len(s.choices) - 1)
         if s.state in ("renewal", "enable") and s.selection:
             if text == "0":
                 return self.start(s, "*123#")
@@ -551,9 +560,12 @@ class PayApi:
 
     @staticmethod
     def size(data_bytes: int) -> str:
-        if data_bytes >= 1_000_000_000:
-            return f"{data_bytes / 1_000_000_000:.3g}GB"
-        return f"{data_bytes / 1_000_000:.3g}MB"
+        for scale, unit in ((10**12, "TB"), (10**9, "GB"), (10**6, "MB"), (1000, "KB")):
+            if data_bytes >= scale:
+                # Round down so a partially used bundle never looks full again.
+                whole, fraction = divmod(data_bytes * 100 // scale, 100)
+                return f"{whole}.{fraction:02}".rstrip("0").rstrip(".") + unit
+        return f"{data_bytes}B"
 
     def airtime_amounts(self) -> list[int]:
         """The amounts (naira) an admin set for the menus, inside the card limits."""
@@ -647,21 +659,26 @@ class PayApi:
             return "Purchase declined. Check your line and the latest offers before trying again."
         return "Purchase unconfirmed. Check BAL or your receipt before trying again."
 
-    def balance_text(self, msisdn: str | None) -> str:
+    def balance_pages(self, msisdn: str | None, *, sms: bool) -> list[str]:
         if not (self.ready and msisdn):
-            return "Balance is not available yet. Please try again later."
-        status, body = self._call("GET", f"/v1/pay/lines/{msisdn}/balance")
-        if status == 200 and "balance_kobo" in body:
-            text = f"Airtime {self.naira(body['balance_kobo'])}"
-            left = body.get("data_bytes_left") or 0
-            if left > 0:
-                text += f". Data {self.size(left)}"
-                if body.get("data_valid_to"):
-                    text += " until " + time.strftime("%d %b", time.gmtime(body["data_valid_to"]))
-            else:
-                text += ". No data bundle"
-            return text
-        return "Balance is not available right now. Please try again later."
+            return ["Balance is not available yet. Please try again later."]
+        status, body = self._call("GET", f"/v1/pay/lines/{msisdn}/balance?include_bundles=true")
+        if status != 200 or "balance_kobo" not in body:
+            return ["Balance is not available right now. Please try again later."]
+        airtime = f"Airtime {self.naira(body['balance_kobo'])}"
+        left = body.get("data_bytes_left") or 0
+        if left <= 0:
+            return [airtime + ". No data bundle"]
+        # Older billing servers return only the latest expiry. Never apply it to the total.
+        header = f"{airtime}. Total data {self.size(left)}"
+        rows = []
+        for bundle in body.get("bundles", []):
+            name = " ".join(re.sub(r"[^A-Za-z0-9.() +_-]", " ", bundle["name"]).split())
+            name = (name[:21] + "..." if len(name) > 24 else name) or "Data"
+            size = self.size(bundle["data_bytes_left"])
+            expiry = time.strftime("%d %b %H:%M WAT", time.gmtime(bundle["valid_to"] + 3600))
+            rows.append(f"{name} {size} expires {expiry}")
+        return balance_messages(header, rows, sms=sms)
 
     def payment_text(self, msisdn: str | None, naira: int) -> str:
         if not (self.ready and msisdn):
@@ -760,6 +777,22 @@ def sms_offer_size(data_bytes: int) -> str:
         if data_bytes >= scale:
             return f"{Decimal(data_bytes) / scale:f}{unit}"
     return f"{data_bytes}B"
+
+
+def balance_messages(header: str, rows: list[str], *, sms: bool) -> list[str]:
+    """Keep each allowance and its expiry together, including on phones without line breaks."""
+    gap, limit = (SMS_GAP, SMS_LIMIT) if sms else ("\n", USSD_MAX)
+    pages = []
+    current = header
+    for i, row in enumerate(rows):
+        more = f"Send BAL {len(pages) + 2} for more" if sms else "9. More  0. Back"
+        suffix = gap + more if i + 1 < len(rows) else ""
+        if len(current + gap + row + suffix) > limit:
+            pages.append(current + gap + more)
+            current = row
+        else:
+            current += gap + row
+    return [*pages, current]
 
 
 def sms_bundle_menu(offers: list[dict], page: int) -> str:
@@ -875,8 +908,14 @@ class SmsCommands:
         word, _, rest = t.partition(" ")
         if t in ("", "MENU", "HELP", "HI", "HELLO", "START", "?", "0"):
             return SMS_HELP
-        if t in ("BAL", "BALANCE", "1"):
-            return self.pay.balance_text(msisdn)
+        if t == "1" or word in ("BAL", "BALANCE"):
+            if rest and not re.fullmatch(r"[1-9][0-9]{0,5}", rest):
+                return "Text BAL to see your balance."
+            page = int(rest or "1")
+            pages = self.pay.balance_pages(msisdn, sms=True)
+            if page > len(pages):
+                return "No more bundles on this page. Text BAL for your current balance."
+            return pages[page - 1]
         if t in ("PLANS", "PLAN", "BUNDLES", "BUNDLE", "DATA", "3"):
             return sms_bundle_menu(self.pay.data_offers("sms"), 1)
         if word == "MORE" and re.fullmatch(r"[0-9]{1,6}", rest):

@@ -157,7 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield PayLineRepositories(
                 lines=SqlLineLookup(session),
                 ledger=SqlLedgerRepository(session),
-                buckets=SqlRatingRepository(session),
+                buckets=SqlMoneyReadRepository(session),
                 sms=SqlCustomerSmsRepository(session),
             )
 

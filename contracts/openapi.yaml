@@ -2501,6 +2501,10 @@ paths:
         `data_valid_to` is the latest end among them, or null.
       parameters:
         - $ref: "#/components/parameters/PayMsisdn"
+        - name: include_bundles
+          in: query
+          description: Include each usable allowance with its own expiry, earliest expiry first.
+          schema: {type: boolean, default: false}
         - name: include_renewal
           in: query
           schema: {type: boolean, default: false}
@@ -3321,7 +3325,17 @@ components:
           minimum: 0
         data_valid_to:
           type: [integer, "null"]
-          description: Epoch seconds, UTC.
+          description: Latest expiry in UTC epoch seconds. Individual allowances may end earlier.
+        bundles:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, data_bytes_left, valid_to]
+            properties:
+              name: {type: string}
+              data_bytes_left: {type: integer, minimum: 1}
+              valid_to: {type: integer, description: UTC epoch seconds.}
     CustomerSmsList:
       type: object
       required: [items]
