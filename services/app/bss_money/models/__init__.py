@@ -6,7 +6,12 @@ them. Money is BIGINT kobo.
 """
 
 from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
-from app.bss_money.models.catalogue import CallCharge, CatalogueAudit, CatalogueSetting
+from app.bss_money.models.catalogue import (
+    CallCharge,
+    CatalogueAudit,
+    CatalogueSetting,
+    VoiceTariffEvent,
+)
 from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
 from app.bss_money.models.prepaid import CallReservation, SmsCharge
@@ -30,6 +35,7 @@ __all__ = [
     "Payment",
     "SmsCharge",
     "UsageRating",
+    "VoiceTariffEvent",
     "Voucher",
     "VoucherAttempt",
     "VoucherBatch",

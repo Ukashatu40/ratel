@@ -290,6 +290,7 @@ Table call_reservation [headercolor: #047857] {
   call_id varchar(128) [not null, unique]
   line_id integer [not null]
   rate_kobo_per_min bigint [not null]
+  on_net boolean
   max_seconds integer [not null]
   reserved_kobo bigint [not null]
   used_seconds integer
@@ -410,6 +411,29 @@ Table catalogue_setting [headercolor: #047857] {
   }
 
   Note: 'One row: airtime limits, call and SMS rates, voucher values'
+}
+
+Table voice_tariff_event [headercolor: #047857] {
+  revision integer [pk]
+  action varchar(10) [not null]
+  onnet bigint [not null]
+  offnet bigint [not null]
+  effective_at bigint
+  approval_ref varchar(120)
+  actor varchar(120) [not null]
+  reason varchar(200) [not null]
+  recorded_at bigint [not null]
+
+  indexes {
+    (effective_at) [name: 'ix_voice_tariff_event_effective_at']
+  }
+
+  checks {
+    `onnet > 0 AND offnet > 0` [name: 'ck_voice_tariff_event_positive_rates']
+    `(action = 'approve' AND effective_at IS NOT NULL AND approval_ref IS NOT NULL) OR (action IN ('draft','withdraw') AND effective_at IS NULL AND approval_ref IS NULL)` [name: 'ck_voice_tariff_event_valid_action']
+  }
+
+  Note: 'Voice price drafts, approvals and withdrawals in revision order'
 }
 
 Table catalogue_audit [headercolor: #047857] {
@@ -707,6 +731,7 @@ TableGroup money [color: #047857] {
   sms_charge
   payment
   catalogue_setting
+  voice_tariff_event
   catalogue_audit
 }
 

@@ -36,8 +36,9 @@ from app.bss_money.domain.prepaid import (
 from app.bss_money.domain.purchase import split_vat
 from app.bss_money.domain.voice import national_msisdn
 from app.bss_money.repositories.ports import PrepaidRepositories, PrepaidScope
-from app.bss_money.services.catalogue import settings_or_default
+from app.bss_money.services.catalogue import settings_or_default, voice_settings
 from common.logging import log_event
+from common.timeutil import to_epoch
 
 log = logging.getLogger("ratel.bss.money.prepaid")
 
@@ -98,7 +99,7 @@ def authorize_call(
             return _logged(
                 CallDecision(True, existing.max_seconds, CallReason.LIMITED), line.line_id
             )
-        settings = settings_or_default(repositories.catalogue)
+        settings = voice_settings(repositories.catalogue, to_epoch(now))
         on_net = _on_net(repositories, digits(dialled), own_prefixes)
         rate = settings.voice_onnet_kobo_per_min if on_net else settings.voice_offnet_kobo_per_min
         decision, reserve = limited_call(_available(repositories, line.line_id, now), rate)
@@ -107,6 +108,7 @@ def authorize_call(
                 call_id=call_id,
                 line_id=line.line_id,
                 rate_kobo_per_min=rate,
+                on_net=on_net,
                 max_seconds=decision.max_seconds,
                 reserved_kobo=reserve,
                 expires_at=now

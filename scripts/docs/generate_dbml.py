@@ -55,6 +55,7 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "sms_charge": "One row per text the SMS centre asked about",
             "payment": "One row per gateway transaction. Credited once, after verification",
             "catalogue_setting": "One row: airtime limits, call and SMS rates, voucher values",
+            "voice_tariff_event": "Voice price drafts, approvals and withdrawals in revision order",
             "catalogue_audit": "Append only. Every catalogue change: who and why",
         },
     ),

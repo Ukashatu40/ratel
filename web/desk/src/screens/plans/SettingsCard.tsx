@@ -59,7 +59,7 @@ function SettingsForm({ view, editable }: { view: SettingsView; editable: boolea
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: ({ value, reason }: { value: CatalogueSettings; reason: string }) => saveSettings(value, reason),
-    onSuccess: () => { toast("Airtime, call and text settings saved"); setSaved(true); setForm((f) => ({ ...f, reason: "" })); void queryClient.invalidateQueries({ queryKey: ["catalogue-settings"] }); },
+    onSuccess: () => { toast("Airtime and text settings saved"); setSaved(true); setForm((f) => ({ ...f, reason: "" })); void queryClient.invalidateQueries({ queryKey: ["catalogue-settings"] }); },
   });
 
   const gateway = view.gateway;
@@ -82,24 +82,22 @@ function SettingsForm({ view, editable }: { view: SettingsView; editable: boolea
 
   return (
     <section className="card">
-      <h2>Airtime, calls and texts <span className="muted plans__hint">amounts in naira</span></h2>
+      <h2>Airtime and texts <span className="muted plans__hint">amounts in naira</span></h2>
       <form style={{ marginTop: 12 }} onSubmit={submit} noValidate>
       <div className="plans-form">
         {input("airtimeMin", "Smallest top-up (₦)", "Where no payment processor sets a floor")}
         {input("cardMin", "Card payment minimum (₦)", `Gateway floor ${formatNaira(gateway.minKobo)}`)}
         {input("cardMax", "Card payment maximum (₦)")}
         {input("presets", "Airtime amounts in the SMS and USSD menus (₦)", "Comma separated, smallest first, up to 6")}
-        {input("onnet", "Calls to Ratelplus numbers (₦ per minute)", "Charged per second")}
-        {input("offnet", "Calls to other networks (₦ per minute)", "Charged per second")}
         {input("sms", "Texts to Ratelplus numbers (₦ each)", "Texts to 555 are free; texts to other networks are not sent")}
         {input("vouchers", "Voucher face values (₦)", "Comma separated, smallest first, up to 8: the values a voucher batch can have")}
         {editable && input("reason", "Why the settings change (kept in the audit trail)")}
       </div>
       {(error || save.isError) && <div className="alert alert--danger" role="alert" style={{ margin: "8px 0" }}>{error || save.error?.message}</div>}
-      {saved && !save.isPending && <div className="alert alert--ok" style={{ margin: "8px 0" }}>Saved. New calls, texts and top-ups use these values.</div>}
+      {saved && !save.isPending && <div className="alert alert--ok" style={{ margin: "8px 0" }}>Saved. New texts and top-ups use these values.</div>}
       {editable && (
         <div className="plans-actions">
-          <button type="submit" className="btn" disabled={save.isPending || !changed || !form.reason.trim()}>{save.isPending ? "Saving..." : "Save airtime, call & text settings"}</button>
+          <button type="submit" className="btn" disabled={save.isPending || !changed || !form.reason.trim()}>{save.isPending ? "Saving..." : "Save airtime and text settings"}</button>
           {!changed ? <span className="muted">Nothing is changed yet.</span> : !form.reason.trim() ? <span className="muted">Say why the settings change to save them.</span> : null}
         </div>
       )}

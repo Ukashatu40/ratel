@@ -1887,17 +1887,74 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/catalogue/voice-tariffs:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_get_voice_tariffs
+      security:
+        - StaffSession: []
+      summary: Current voice pricing, charging status and the last 50 changes.
+      responses:
+        "200":
+          description: Prices in whole kobo per minute, including VAT. Newest entry first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTariffs"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    put:
+      tags: [RatelBSS]
+      operationId: desk_change_voice_tariffs
+      security:
+        - StaffSession: []
+      summary: Draft, approve or withdraw a voice tariff. Admins only.
+      description: |
+        A conditional write against the latest revision (0 for the first). Replaying the same
+        write cannot add a second revision. Draft requires onnet and offnet. Approve uses the
+        exact draft, requires approval_ref and takes effect now unless a future effective_at
+        is supplied. Withdraw only cancels a pending draft or scheduled approval. No action
+        enables charging. Timestamps are UTC epoch seconds.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceTariffChange"
+      responses:
+        "200":
+          description: Current prices and updated history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTariffs"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/catalogue/settings:
     put:
       tags: [RatelBSS]
       operationId: desk_update_catalogue_settings
       security:
         - StaffSession: []
-      summary: Save the airtime limits and the call rates. Admins only.
+      summary: Save airtime and SMS settings. Admins only.
       description: |
         The card limits must stay inside the deployment's gateway limits (`gateway` in
         `desk_get_catalogue`). Airtime amounts are whole kobo, different, smallest first, and inside
-        the card limits. Call rates are kobo per minute, charged per second after a call ends.
+        the card limits. The two voice fields must echo current rates. To edit, use voice-tariffs.
         Saving the same values changes nothing. Audited with the reason given.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -3420,6 +3477,51 @@ components:
           type: [number, "null"]
         slow_ul_mbps:
           type: [number, "null"]
+    VoiceTariffChange:
+      type: object
+      additionalProperties: false
+      required: [action, reason, revision]
+      properties:
+        revision: {type: integer, minimum: 0, maximum: 2147483646}
+        action: {type: string, enum: [draft, approve, withdraw]}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        onnet: {type: [integer, "null"], minimum: 1, maximum: 2147483647}
+        offnet: {type: [integer, "null"], minimum: 1, maximum: 2147483647}
+        effective_at: {type: [integer, "null"], minimum: 1, maximum: 253402300799}
+        approval_ref: {type: [string, "null"], minLength: 1, maxLength: 120}
+    VoiceTariffEvent:
+      type: object
+      additionalProperties: false
+      required: [revision, action, onnet, offnet, effective_at, approval_ref, actor, reason, recorded_at]
+      properties:
+        revision: {type: integer, minimum: 1}
+        action: {type: string, enum: [draft, approve, withdraw]}
+        onnet: {type: integer, minimum: 1}
+        offnet: {type: integer, minimum: 1}
+        effective_at: {type: [integer, "null"]}
+        approval_ref: {type: [string, "null"]}
+        actor: {type: string}
+        reason: {type: string}
+        recorded_at: {type: integer}
+    VoiceTariffs:
+      type: object
+      additionalProperties: false
+      required: [onnet, offnet, vat_bps, charging_from, server_time, active, history]
+      properties:
+        onnet: {type: integer, minimum: 0}
+        offnet: {type: integer, minimum: 0}
+        vat_bps: {type: integer, minimum: 0, maximum: 10000}
+        charging_from: {type: [integer, "null"], description: Deployment setting. Null means off.}
+        server_time: {type: integer}
+        active:
+          anyOf:
+            - $ref: "#/components/schemas/VoiceTariffEvent"
+            - type: "null"
+        history:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/VoiceTariffEvent"
     CatalogueSettings:
       type: object
       required: [airtime_min_kobo, card_min_kobo, card_max_kobo, airtime_presets_kobo, voice_onnet_kobo_per_min, voice_offnet_kobo_per_min, sms_onnet_kobo, voucher_values_kobo]

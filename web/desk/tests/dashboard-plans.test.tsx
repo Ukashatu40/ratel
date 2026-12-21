@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthContext } from "../src/lib/authContext";
 import { dashboardFromWire, type WireDashboard } from "../src/screens/dashboard/contract";
 import { getDashboard } from "../src/screens/dashboard/api";
+import { parseRate, callPrice, afterVAT, toWATSeconds } from "../src/screens/plans/voice";
 import { getPlans } from "../src/screens/plans/api";
 import DashboardScreen from "../src/screens/dashboard/DashboardScreen";
 import PlansScreen from "../src/screens/plans/PlansScreen";
@@ -79,9 +80,10 @@ describe("plans", () => {
     expect(await screen.findByText("Weekly 3GB", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("Old 1GB")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /create bundle/i })).toBeEnabled();
-    await userEvent.setup().click(screen.getByRole("tab", { name: /airtime, calls and texts/i })); // the long form has its own tab
+    await userEvent.setup().click(screen.getByRole("tab", { name: /airtime and texts/i })); // the long form has its own tab
     expect(await screen.findByLabelText(/smallest top-up/i)).toHaveValue("20");
-    expect(screen.getByLabelText(/calls to other networks/i)).toHaveValue("20");
+    expect(screen.queryByLabelText(/calls to other networks/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Voice tariffs" })).toBeInTheDocument();
     expect(screen.getByLabelText(/texts to ratelplus numbers/i)).toHaveValue("2");
   });
 
@@ -91,16 +93,61 @@ describe("plans", () => {
     const saved = () => Promise.resolve(new Response(JSON.stringify(catalogue.settings), { status: 200, headers: { "Content-Type": "application/json" } }));
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => (init?.method === "PUT" ? saved() : json(catalogue)));
     wrap(<PlansScreen />);
-    await user.click(await screen.findByRole("tab", { name: /airtime, calls and texts/i }));
+    await user.click(await screen.findByRole("tab", { name: /airtime and texts/i }));
     const sms = await screen.findByLabelText(/texts to ratelplus numbers/i, {}, { timeout: 5000 });
-    expect(screen.getByRole("button", { name: /save airtime, call & text settings/i })).toBeDisabled(); // nothing changed yet
+    expect(screen.getByRole("button", { name: /save airtime and text settings/i })).toBeDisabled(); // nothing changed yet
     await user.clear(sms);
     await user.type(sms, "2.50");
     await user.type(screen.getByLabelText(/why the settings change/i), "SMS launch price");
-    await user.click(screen.getByRole("button", { name: /save airtime, call & text settings/i }));
+    await user.click(screen.getByRole("button", { name: /save airtime and text settings/i }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(put?.[1].body)).toMatchObject({ sms_onnet_kobo: 250, voice_offnet_kobo_per_min: 2000, reason: "SMS launch price" });
+  });
+
+  it("previews exact kobo for different durations and converts WAT independently of the browser", () => {
+    expect(parseRate("7.20")).toBe(720);
+    for (const text of ["5.001", "-1", "0", "1e3", "Infinity", ""]) expect(parseRate(text)).toBeNull();
+    expect([1,10,30,60,90].map(s => callPrice(500,s))).toEqual([9,84,250,500,750]);
+    expect([1,10,30,60,90].map(s => callPrice(1000,s))).toEqual([17,167,500,1000,1500]);
+    expect(afterVAT(1000,750)).toBe(930);
+    expect(toWATSeconds("2027-01-01T01:00")).toBe(Date.UTC(2027,0,1)/1000);
+  });
+
+  it("saves a draft without enabling charging and approves the saved revision only", async () => {
+    realMode();
+    const user = userEvent.setup();
+    const view = {onnet: 1000,offnet:2000, active:null, charging_from:null, vat_bps:750, server_time:1800000000,history:[]};
+    const draft = {action:"draft",onnet:500,offnet:1000,reason:"test",revision:1,actor:"test",recorded_at:1800000000,approval_ref:null,effective_at:null};
+    const changes: unknown[] = [];
+    fetchMock.mockImplementation((path:string, init?:RequestInit) => {
+      if (path === "/v1/catalogue") return json(catalogue);
+      if (init?.method === "PUT") {
+        changes.push(JSON.parse(String(init.body)));
+        return json({...view,history:[draft]});
+      }
+      return json(view);
+    });
+    wrap(<PlansScreen />, "/plans?tab=voice");
+    const on = await screen.findByLabelText(/on-net .*min/i);
+    const off = screen.getByLabelText(/off-net .*min/i);
+    expect(screen.getByText("Charging off")).toBeInTheDocument();
+    await user.clear(on); await user.type(on, "5");
+    await user.clear(off); await user.type(off, "10");
+    await user.type(screen.getByLabelText(/carrier cost per minute/i),"8");
+    expect(screen.getByText(/₦1.30 per off-net minute/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Reason for change"),"test");
+    await user.click(screen.getByRole("button",{name:"Save draft"}));
+    await user.click(await screen.findByRole("button",{name:"Review approval"}));
+    expect(changes).toEqual([{revision:0,action:"draft",onnet:500,offnet:1000,reason:"test"}]);
+    const apply = screen.getByRole("button",{name:"Apply rates now"});
+    expect(apply).toBeDisabled();
+    expect(screen.getByLabelText(/on-net .*min/i)).toHaveAttribute("readonly");
+    await user.type(screen.getByLabelText(/NCC approval reference/),"TEST");
+    await user.type(screen.getByLabelText("Reason for change"),"reviewed");
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(apply);
+    await waitFor(()=>expect(changes[1]).toEqual({revision:1,action:"approve",approval_ref:"TEST",reason:"reviewed"}));
   });
 
   it("publishes a bundle with the reason, the channels and an Idempotency-Key", async () => {

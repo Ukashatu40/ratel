@@ -42,6 +42,30 @@ class CatalogueSetting(Base, TimestampMixin):
     )
 
 
+class VoiceTariffEvent(Base):
+    """Only an approval has an effective time. Revision is a compare-and-swap key."""
+
+    __tablename__ = "voice_tariff_event"
+    __table_args__ = (
+        CheckConstraint("onnet > 0 AND offnet > 0", name="positive_rates"),
+        CheckConstraint(
+            "(action = 'approve' AND effective_at IS NOT NULL AND approval_ref IS NOT NULL) OR "
+            "(action IN ('draft','withdraw') AND effective_at IS NULL AND approval_ref IS NULL)",
+            name="valid_action",
+        ),
+    )
+
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    action: Mapped[str] = mapped_column(String(10))
+    onnet: Mapped[int] = mapped_column(BigInteger)
+    offnet: Mapped[int] = mapped_column(BigInteger)
+    effective_at: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    approval_ref: Mapped[str | None] = mapped_column(String(120))
+    actor: Mapped[str] = mapped_column(String(120))
+    reason: Mapped[str] = mapped_column(String(200))
+    recorded_at: Mapped[int] = mapped_column(BigInteger)
+
+
 class CatalogueAudit(Base, TimestampMixin):
     __tablename__ = "catalogue_audit"
     __table_args__ = (Index("ix_catalogue_audit_created_at", "created_at"),)

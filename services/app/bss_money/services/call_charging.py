@@ -23,7 +23,7 @@ from datetime import datetime
 
 from app.bss_lines.domain.customer_sms import SmsKind
 from app.bss_money.domain.entries import EntryKind, new_posting
-from app.bss_money.domain.prepaid import in_own_range
+from app.bss_money.domain.prepaid import in_own_range, is_free_number
 from app.bss_money.domain.purchase import split_vat
 from app.bss_money.domain.voice import (
     answered_seconds,
@@ -32,8 +32,9 @@ from app.bss_money.domain.voice import (
     national_msisdn,
 )
 from app.bss_money.repositories.ports import CallChargeRepository, CallChargeScope, CallToCharge
-from app.bss_money.services.catalogue import settings_or_default
+from app.bss_money.services.catalogue import voice_settings
 from common.logging import log_event
+from common.timeutil import to_epoch
 
 log = logging.getLogger("ratel.bss.money.calls")
 
@@ -55,6 +56,7 @@ def charge_calls(
     charge_from: datetime,
     batch_size: int = 500,
     own_prefixes: tuple[str, ...] = (),
+    free_numbers: frozenset[str] = frozenset({"112", "199"}),
 ) -> CallChargeRun:
     if charge_from.tzinfo is None:
         raise ValueError("charge_from must carry its UTC offset")
@@ -63,10 +65,10 @@ def charge_calls(
     handled = charged = kobo = uncovered = failed = before = 0
     for call in calls:
         try:
-            if call.ended_at < charge_from:
-                _mark_before_start(scope, call, own_prefixes)
+            if call.ended_at < charge_from or is_free_number(call.to_msisdn, free_numbers):
+                _mark_free(scope, call, own_prefixes)
                 handled += 1
-                before += 1
+                before += int(call.ended_at < charge_from)
                 continue
             taken, short = _charge_one(scope, call, vat_rate_bps, own_prefixes)
         except Exception as exc:  # one bad record must not stop the others; the next run retries it
@@ -103,10 +105,10 @@ def _on_net(calls: CallChargeRepository, callee: str | None, prefixes: tuple[str
     return callee is not None and (in_own_range(callee, prefixes) or calls.is_ratel_number(callee))
 
 
-def _mark_before_start(
+def _mark_free(
     scope: CallChargeScope, call: CallToCharge, own_prefixes: tuple[str, ...] = ()
 ) -> None:
-    """Record a call from before charging started as done, at no cost, so it is never charged."""
+    """Mark a free destination or pre-launch call as handled without an airtime debit."""
     with scope() as repositories:
         caller = national_msisdn(call.from_msisdn)
         line_id = repositories.calls.lock_line_for_msisdn(caller) if caller else None
@@ -132,12 +134,25 @@ def _charge_one(
 ) -> tuple[int, int]:
     """(kobo taken, kobo uncovered) for one call, written in one transaction."""
     with scope() as repositories:
-        settings = settings_or_default(repositories.catalogue)
         caller = national_msisdn(call.from_msisdn)
         line_id = repositories.calls.lock_line_for_msisdn(caller) if caller else None
         callee = national_msisdn(call.to_msisdn)
         on_net = _on_net(repositories.calls, callee, own_prefixes)
-        rate = settings.voice_onnet_kobo_per_min if on_net else settings.voice_offnet_kobo_per_min
+        held = (
+            repositories.calls.reserved_price(call.call_id, line_id)
+            if call.call_id and line_id is not None
+            else None
+        )
+        if held is None:
+            # Delayed records, including calls made while authorisation was unavailable.
+            settings = voice_settings(repositories.catalogue, to_epoch(call.started_at))
+            rate = (
+                settings.voice_onnet_kobo_per_min if on_net else settings.voice_offnet_kobo_per_min
+            )
+        else:
+            rate, reserved_on_net = held
+            if reserved_on_net is not None:
+                on_net = reserved_on_net
         cost = call_cost(answered_seconds(call.answered_at, call.ended_at), rate, on_net=on_net)
         taken = 0
         if line_id is not None and cost.cost_kobo > 0:

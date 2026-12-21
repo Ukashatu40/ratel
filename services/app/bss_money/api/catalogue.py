@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.bss_lines.api.deps import require
+from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
 from app.bss_money.domain.catalogue import (
@@ -23,6 +23,13 @@ from app.bss_money.domain.catalogue import (
     CatalogueSettings,
 )
 from app.bss_money.domain.purchase import OfferKind
+from app.bss_money.domain.voice_tariffs import (
+    MAX_RATE,
+    Action,
+    RevisionConflict,
+    TariffChange,
+    TariffEvent,
+)
 from app.bss_money.repositories.ports import AuditRow, CatalogueScope, OfferView
 from app.bss_money.services import catalogue
 from app.config import Settings
@@ -176,7 +183,7 @@ def _invalid(exc: CatalogueInvalid) -> ApiError:
 def get_catalogue(request: Request, _staff: Reader) -> CatalogueOut:
     """Every plan and bundle (on sale and retired) and the airtime and call settings."""
     settings: Settings = request.app.state.settings
-    result = catalogue.view(_scope(request))
+    result = catalogue.view(_scope(request), now=to_epoch(now_utc(request)))
     return CatalogueOut(
         offers=[_offer(o) for o in result.offers],
         settings=_settings_out(result.settings),
@@ -247,7 +254,7 @@ def retire_offer(
 def put_settings(
     request: Request, body: SettingsIn, staff: Admin, _key: OptionalKey = None
 ) -> SettingsBody:
-    """Save the airtime limits and the call rates."""
+    """Save airtime and SMS settings. Call rates must match the current catalogue."""
     settings: Settings = request.app.state.settings
     try:
         saved = catalogue.update_settings(
@@ -264,12 +271,76 @@ def put_settings(
                 voucher_values_kobo=tuple(body.voucher_values_kobo),
             ),
             reason=body.reason,
+            now=to_epoch(now_utc(request)),
             gateway_min_kobo=settings.payment_min_kobo,
             gateway_max_kobo=settings.payment_max_kobo,
         )
     except CatalogueInvalid as exc:
         raise _invalid(exc) from None
     return _settings_out(saved)
+
+
+class VoiceChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(ge=0, le=2147483646)
+    action: Action
+    reason: str = Field(min_length=1, max_length=200)
+    onnet: int | None = Field(default=None, ge=1, le=MAX_RATE)
+    offnet: int | None = Field(default=None, ge=1, le=MAX_RATE)
+    effective_at: int | None = Field(default=None, ge=1, le=253402300799)
+    approval_ref: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class VoiceOut(BaseModel):
+    onnet: int
+    offnet: int
+    vat_bps: int
+    charging_from: int | None
+    server_time: int
+    active: TariffEvent | None
+    history: list[TariffEvent]
+
+
+def _voice(request: Request) -> VoiceOut:
+    settings: Settings = request.app.state.settings
+    start = settings.call_charging_from
+    now = to_epoch(now_utc(request))
+    result = catalogue.voice_overview(_scope(request), now=now)
+    return VoiceOut(
+        onnet=result.settings.voice_onnet_kobo_per_min,
+        offnet=result.settings.voice_offnet_kobo_per_min,
+        vat_bps=settings.vat_rate_bps,
+        charging_from=None if start is None else to_epoch(start),
+        server_time=now,
+        active=result.active,
+        history=result.history,
+    )
+
+
+@router.get("/voice-tariffs", response_model=VoiceOut)
+def voice_tariffs(request: Request, _staff: Reader) -> VoiceOut:
+    return _voice(request)
+
+
+@router.put("/voice-tariffs", response_model=VoiceOut)
+def change_voice_tariffs(
+    request: Request, body: VoiceChangeIn, staff: Admin, _key: OptionalKey = None
+) -> VoiceOut:
+    """Conditional PUT. Only the exact draft reviewed can be scheduled. No charging switch."""
+    try:
+        catalogue.change_voice(
+            _scope(request),
+            change=TariffChange(**body.model_dump()),
+            now=to_epoch(now_utc(request)),
+            actor=staff.email,
+        )
+    except CatalogueInvalid as exc:
+        raise _invalid(exc) from None
+    except RevisionConflict:
+        raise ApiError(
+            409, "conflict", "Rates changed in another session. Refresh and review them."
+        ) from None
+    return _voice(request)
 
 
 @router.get("/audit", response_model=AuditPage)
