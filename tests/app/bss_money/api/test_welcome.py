@@ -89,6 +89,7 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
             headers={"Authorization": "Bearer " + token},
         )
 
+    assert desk.options("/v1/network/reports").headers["allow"] == "POST, PUT, OPTIONS"
     assert send([event(later)], "wrong").status_code == 401
     assert send([event(later + timedelta(hours=1))]).status_code == 422
     assert (
