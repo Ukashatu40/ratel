@@ -91,7 +91,7 @@ export function BuyOfferDialog({ kind, line, onClose }: { kind: "plan" | "bundle
   return (
     <Dialog wide title={kind === "plan" ? `Renew or change the plan for ${number}` : `Buy a bundle for ${number}`} onClose={onClose}>
       <p className="muted" style={{ margin: "4px 0 12px" }}>
-        {kind === "plan" ? `${line.customerName} gets a new period of the plan chosen here.` : `${line.customerName} gets extra data on top of ${line.planName}.`} The price comes out of the line’s airtime balance.
+        {kind === "plan" ? `${line.customerName} gets a new period of the plan chosen here. A plan purchase or change turns off auto-renewal. Enable it separately with the customer’s consent.` : `${line.customerName} gets extra data on top of ${line.planName}.`} The price comes out of the line’s airtime balance.
       </p>
 
       {loading && <div className="skeleton" style={{ height: 96, borderRadius: 6 }} aria-busy="true" />}

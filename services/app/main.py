@@ -198,9 +198,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with app.state.session_factory() as session, session.begin():
                 lines = SqlLinesRepository(session, request_commits=True)
 
-                def switch_plan(line_id: int, plan_id: int, channel: str, bucket_id: int) -> None:
+                def apply_plan_sale(
+                    line_id: int, plan_id: int, actor: str, bucket_id: int, auto_renew: bool
+                ) -> None:
                     nonlocal attempted
-                    send = plan_change.stage_phone_change(lines, line_id, plan_id, channel)
+                    send = plan_change.stage_plan_sale(lines, line_id, plan_id, actor, auto_renew)
                     # Validate all writes locally before making the only external change.
                     session.flush()
                     if send:
@@ -213,7 +215,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     purchases=SqlPurchaseRepository(session),
                     ledger=SqlLedgerRepository(session),
                     sms=SqlCustomerSmsRepository(session),
-                    switch_plan=switch_plan,
+                    apply_plan_sale=apply_plan_sale,
                 )
         except Exception as exc:
             # A lost RatelLink reply or failed DB commit can leave the network ahead.

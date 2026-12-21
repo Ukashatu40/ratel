@@ -23,7 +23,12 @@ class SeededLine:
 
 
 def seed_line(
-    session: Session, n: int = 1, *, state: str = "active", on_exhaustion: str = "slow"
+    session: Session,
+    n: int = 1,
+    *,
+    state: str = "active",
+    on_exhaustion: str = "slow",
+    auto_renew: bool = False,
 ) -> SeededLine:
     """A customer, SIM, number, plan and line, all synthetic, numbered by `n`."""
     imsi = f"62100000000{n:04d}"
@@ -65,6 +70,7 @@ def seed_line(
         msisdn=f"23480000{n:05d}",
         plan_id=plan.plan_id,
         state=state,
+        renewal_price_kobo=plan.price_kobo if auto_renew else None,
     )
     session.add(line)
     session.flush()

@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
+from app.bss_lines.services.plan_change import PlanNotOnSale
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import PurchaseScope
 from app.bss_money.services import purchase
@@ -65,6 +66,7 @@ def buy(
             scope,
             line_id=line_id,
             kind=body.offer_kind,
+            staff_id=_staff.staff_id,
             offer_id=body.offer_id,
             reference=f"desk:{idempotency_key}",
             now=now_utc(request),
@@ -74,7 +76,7 @@ def buy(
         raise ApiError(404, "not_found", "No such line.") from None
     except purchase.LineCannotBuy:
         raise ApiError(409, "conflict", "This line cannot buy in its current state.") from None
-    except purchase.OfferNotAvailable:
+    except (purchase.OfferNotAvailable, PlanNotOnSale):
         raise ApiError(409, "conflict", "That plan or bundle is not on sale.") from None
     except purchase.ReferenceReused:
         raise ApiError(

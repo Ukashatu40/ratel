@@ -16,3 +16,14 @@
 .ld-buckets{width:100%;margin-top:6px;font-size:13px;text-align:left;border-top:1px solid #eef2f6}
 .ld-buckets>div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eef2f6}
 .ld-buckets>div>span:last-child{color:var(--muted);white-space:nowrap}
+
+
+.ld-renewal, .ld-renewal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ld-renewal { justify-content: space-between; padding: 16px 20px; }
+.ld-renewal .muted { margin-top: 4px; font-size: 14px; }
+.ld-renewal-actions { justify-content: flex-end; margin-top: 20px; }

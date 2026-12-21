@@ -285,7 +285,10 @@ def sdp_answer(offer: bytes | None, ip: str) -> bytes | None:
 # The menu
 # ---------------------------------------------------------------------------------------------
 
-MAIN_MENU = "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card"
+MAIN_MENU = (
+    "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card"
+    "\n5. Manage auto-renewal"
+)
 AMOUNTS = [100, 200, 500, 1000]  # naira, used only when the payments API is not configured
 
 
@@ -329,10 +332,29 @@ class Menu:
                 s.pages = ussd_pages(offers)
                 s.page = 0
                 return Reply(data_screen(s), False)
+            if text == "5":
+                s.selection = self.pay.renewal(s.msisdn)
+                if not s.selection:
+                    return Reply(RENEWAL_ERROR, True)
+                s.state = "renewal"
+                return Reply(
+                    renewal_label(s.selection) + "\n1. Turn off\n2. Turn on\n0. Back", False
+                )
             if text == "4":
                 s.state = "card"
                 return Reply("Enter the 20 digit card number, a star, then the 14 digit PIN", False)
             return Reply("Invalid choice. Dial *123# to start again.", True)
+        if s.state in ("renewal", "enable") and s.selection:
+            if text == "0":
+                return self.start(s, "*123#")
+            if s.state == "renewal" and text == "2" and s.selection["can_enable"]:
+                s.state = "enable"
+                return Reply(renewal_warning(s.selection) + "\n1. Confirm\n0. Back", False)
+            enable = s.state == "enable"
+            s.state = "done"
+            if text != "1":
+                return Reply("No change. Dial *123# to try again.", True)
+            return Reply(self.pay.set_renewal(s.msisdn, s.selection, "ussd", enable), True)
         if s.state == "airtime":
             if text.isdigit() and 1 <= int(text) <= len(s.choices):
                 return Reply(self.pay.payment_text(s.msisdn, int(s.choices[int(text) - 1])), True)
@@ -351,15 +373,21 @@ class Menu:
             if text in ("1", "2", "3") and int(text) <= len(current):
                 s.selection = current[int(text) - 1]
                 s.state = "confirm_data"
+                options = "1. Confirm"
+                if "plan_id" in s.selection:
+                    options += " once (renewal OFF)\n2. Buy and auto-renew when data ends"
                 return Reply(
-                    f"Buy {offer_text(s.selection)} from airtime?\n1. Confirm\n0. Cancel", False
+                    f"Buy {offer_text(s.selection)} from airtime?\n{options}\n0. Cancel", False
                 )
             return Reply("Invalid choice. Dial *123# to start again.", True)
         if s.state == "confirm_data" and s.selection is not None:
             s.state = "done"
-            if text != "1":
+            auto = text == "2" and "plan_id" in s.selection
+            if text != "1" and not auto:
                 return Reply("Purchase cancelled. No charge.", True)
-            return Reply(self.pay.buy_data_text(s.msisdn, s.selection, "ussd", s.call_id), True)
+            return Reply(
+                self.pay.buy_data_text(s.msisdn, s.selection, "ussd", s.call_id, auto), True
+            )
         if s.state == "card":
             m = re.fullmatch(r"([0-9]{20})\*([0-9]{14})", text.replace(" ", ""))
             if not m:
@@ -413,6 +441,19 @@ def data_screen(s: Session) -> str:
         lines.append("9. More")
     lines.append("0. Back")
     return "\n".join(lines)
+
+
+RENEWAL_ERROR = "Renewal unconfirmed. Text STATUS to 555 to check before trying again."
+
+
+def renewal_label(plan: dict) -> str:
+    price = PayApi.naira(plan["price_kobo"], whole=True)
+    return f"{offer_name(plan)} {price}. Auto-renewal {'ON' if plan['enabled'] else 'OFF'}."
+
+
+def renewal_warning(plan: dict) -> str:
+    price = PayApi.naira(plan["price_kobo"], whole=True)
+    return f"Auto-renew {offer_name(plan)} for {price} when data ends, even after top-up?"
 
 
 class PayApi:
@@ -542,12 +583,37 @@ class PayApi:
         bundles = sorted(body.get("bundles", []), key=lambda b: (b["price_kobo"], b["bundle_id"]))
         return plans + [dict(b, bundle_number=i) for i, b in enumerate(bundles, 1)]
 
-    def buy_data_text(self, msisdn: str | None, offer: dict, channel: str, request_id: str) -> str:
+    def renewal(self, msisdn: str | None) -> dict | None:
+        if not (self.ready and msisdn):
+            return None
+        status, body = self._call("GET", f"/v1/pay/lines/{msisdn}/balance?include_renewal=true")
+        if status == 200 and isinstance(body, dict):
+            return body.get("renewal")
+        return None
+
+    def set_renewal(self, msisdn: str | None, plan: dict, channel: str, enabled: bool) -> str:
+        if not (self.ready and msisdn):
+            return RENEWAL_ERROR
+        payload = {k: plan[k] for k in ("plan_id", "price_kobo", "version")}
+        payload.update(channel=channel, enabled=enabled)
+        status, body = self._call(
+            "POST", f"/v1/pay/lines/{msisdn}/balance", payload, {"Idempotency-Key": token(24)}
+        )
+        if status == 200 and isinstance(body, dict) and body.get("enabled") is enabled:
+            tip = " Text STOP to 555 to turn off." if enabled else " Your current data stays valid."
+            return renewal_label(body) + tip
+        return RENEWAL_ERROR
+
+    def buy_data_text(
+        self, msisdn: str | None, offer: dict, channel: str, request_id: str, auto: bool = False
+    ) -> str:
         if not (self.ready and msisdn and request_id):
             return NO_OFFERS
         payload: dict[str, int | str] = {"channel": channel}
         if "plan_id" in offer:
-            payload.update(plan_id=offer["plan_id"], expected_price_kobo=offer["price_kobo"])
+            payload.update(
+                plan_id=offer["plan_id"], expected_price_kobo=offer["price_kobo"], auto_renew=auto
+            )
         else:
             payload["bundle_id"] = offer["bundle_id"]
         key = hashlib.sha256(request_id.encode()).hexdigest()
@@ -564,7 +630,14 @@ class PayApi:
             if body.get("valid_to"):
                 until = " until " + time.strftime("%d %b", time.gmtime(body["valid_to"] + 3600))
             balance = self.naira(body["balance_kobo"])
-            return f"{offer_name(offer)} is active{until}. Airtime left {balance}"
+            text = f"{offer_name(offer)} is active{until}. Airtime left {balance}"
+            if "plan_id" in offer:
+                text += (
+                    ". Auto-renewal ON. Text STOP to 555 to turn off."
+                    if auto
+                    else ". Auto-renewal OFF."
+                )
+            return text
         error = (body.get("error") or {}) if isinstance(body, dict) else {}
         if error.get("code") == "insufficient_funds":
             return (
@@ -643,10 +716,12 @@ SMS_GAP = " \r\n\r\n"
 SMS_HELP = SMS_GAP.join(
     (
         "Ratelplus 555",
-        "BAL - Check airtime and data.",
-        "BUY 500 - N500 top-up link.",
-        "PLANS - Data offers and prices.",
-        "CARD PIN - Recharge with 16-digit PIN.",
+        "BAL - Balance",
+        "BUY 500 - Top up",
+        "PLANS - Buy data",
+        "CARD PIN - Recharge",
+        "Auto-renewal",
+        "STATUS / STOP / RENEW ON",
     )
 )
 MSISDN_RE = re.compile(r"^234[0-9]{10}$")
@@ -731,6 +806,7 @@ class PlanQuote:
     code: str
     reference: str
     expires: float
+    renewal_only: bool = False
 
 
 class SmsCommands:
@@ -746,6 +822,9 @@ class SmsCommands:
         plan = next((o for o in offers if o.get("plan_id") == plan_id), None)
         if not plan:
             return "Plan unavailable. Reply PLANS for current offers."
+        return self.new_quote(msisdn, plan)
+
+    def new_quote(self, msisdn: str, plan: dict, renewal_only: bool = False) -> str:
         with self.lock:
             now = time.monotonic()
             # Quotes are insertion ordered. Expire old entries and bound idle storage.
@@ -756,21 +835,34 @@ class SmsCommands:
                     break
                 del self.quotes[first]
             code = f"{secrets.randbelow(1000000):06d}"
-            self.quotes[msisdn] = PlanQuote(plan, code, token(24), now + 300)
+            self.quotes[msisdn] = PlanQuote(plan, code, token(24), now + 300, renewal_only)
+        if renewal_only:
+            return renewal_warning(plan) + SMS_GAP + f"Reply ON {code} in 5 min or NO to cancel."
         return (
             f"Buy {offer_text(plan)} from airtime?"
             + SMS_GAP
-            + f"Reply YES {code} within 5 min or NO to cancel."
+            + f"YES {code} once (renewal OFF)"
+            + SMS_GAP
+            + f"AUTO {code} auto-renew"
+            + SMS_GAP
+            + "5 min. NO cancels."
         )
 
-    def confirm(self, msisdn: str, code: str) -> str:
+    def confirm(self, msisdn: str, code: str, word: str) -> str:
         with self.lock:
             quote = self.quotes.get(msisdn)
-            if not quote or quote.expires <= time.monotonic() or quote.code != code:
+            if (
+                not quote
+                or quote.expires <= time.monotonic()
+                or quote.code != code
+                or quote.renewal_only != (word == "ON")
+            ):
                 return "No matching confirmation. Check your receipt or reply PLANS to start again."
             # Consume before I/O so two confirmations cannot issue two purchases.
             del self.quotes[msisdn]
-        return self.pay.buy_data_text(msisdn, quote.offer, "sms", quote.reference)
+        if quote.renewal_only:
+            return self.pay.set_renewal(msisdn, quote.offer, "sms", True)
+        return self.pay.buy_data_text(msisdn, quote.offer, "sms", quote.reference, word == "AUTO")
 
     @staticmethod
     def keyword(text: str) -> str:
@@ -791,8 +883,22 @@ class SmsCommands:
             return sms_bundle_menu(self.pay.data_offers("sms"), int(rest))
         if word == "PLAN" and re.fullmatch(r"[0-9]{1,10}", rest):
             return self.quote(msisdn, int(rest))
-        if word == "YES":
-            return self.confirm(msisdn, rest)
+        if word in ("YES", "AUTO", "ON"):
+            return self.confirm(msisdn, rest, word)
+        if t in ("STATUS", "STOP", "RENEW OFF", "RENEW ON"):
+            if t in ("STOP", "RENEW OFF"):
+                with self.lock:
+                    self.quotes.pop(msisdn, None)
+            plan = self.pay.renewal(msisdn)
+            if not plan:
+                return RENEWAL_ERROR
+            if t == "STATUS":
+                return renewal_label(plan) + SMS_GAP + "STOP to turn off. RENEW ON to turn on."
+            if t == "RENEW ON":
+                if not plan["can_enable"]:
+                    return "Renewal unavailable for this line or plan. Text PLANS for options."
+                return self.new_quote(msisdn, plan, True)
+            return self.pay.set_renewal(msisdn, plan, "sms", False)
         if t in ("NO", "CANCEL"):
             with self.lock:
                 pending = self.quotes.pop(msisdn, None)

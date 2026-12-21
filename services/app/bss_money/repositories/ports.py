@@ -71,6 +71,7 @@ class RatedLine:
     imsi: str
     state: LineState
     plan: Plan
+    renewal_price_kobo: int | None = None
 
 
 class RatingRepository(Protocol):
@@ -418,8 +419,8 @@ class PurchaseRepositories:
     purchases: PurchaseRepository
     ledger: LedgerRepository
     sms: CustomerSmsRepository  # the purchase SMS, queued with the bucket (domain/money_sms.py)
-    # Only the phone endpoint changes a base plan as part of the purchase.
-    switch_plan: Callable[[int, int, str, int], None] | None = None
+    # Desk and phone purchases save consent. Only phone purchases can switch plans here.
+    apply_plan_sale: Callable[[int, int, str, int, bool], None] | None = None
 
 
 PurchaseScope = Callable[[], AbstractContextManager[PurchaseRepositories]]

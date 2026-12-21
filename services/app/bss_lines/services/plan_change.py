@@ -129,6 +129,7 @@ def change_plan(
         )
 
     _record_change(lines, line, plan, actor)
+    record_renewal(lines, line, plan, actor, False)
     lines.commit()
     log_event(
         log,
@@ -154,7 +155,28 @@ def _record_change(lines: PlanChangeLines, line: Line, plan: Plan, actor: str) -
     )
 
 
-def stage_phone_change(lines: PlanChangeLines, line_id: int, plan_id: int, channel: str) -> bool:
+def record_renewal(
+    lines: PlanChangeLines, line: Line, plan: Plan, actor: str, enabled: bool
+) -> None:
+    """Invalidate old confirmations even for a same-plan purchase or a repeated STOP."""
+    price = plan.price_kobo if enabled else None
+    line.renewal_version = (line.renewal_version or 0) + 1
+    if line.renewal_price_kobo != price:
+        line.renewal_price_kobo = price
+        choice = f"ON at {price} kobo" if enabled else "OFF"
+        lines.add_audit(
+            line_id=line.line_id,
+            from_state=line.state,
+            to_state=line.state,
+            actor=actor,
+            reason=f"Auto-renewal {choice} for {plan.name}",
+        )
+    lines.save(line)
+
+
+def stage_plan_sale(
+    lines: PlanChangeLines, line_id: int, plan_id: int, actor: str, auto_renew: bool
+) -> bool:
     """Stage the already checked sale under the purchase lock. Return whether to push speeds.
 
     A depleted or expired line gets full speeds through the normal post-purchase restore.
@@ -164,12 +186,15 @@ def stage_phone_change(lines: PlanChangeLines, line_id: int, plan_id: int, chann
     plan = lines.get_plan(plan_id)
     if line is None or plan is None or plan.state != "on_sale":
         raise PlanNotOnSale
+    if actor.startswith("staff:") and line.plan_id != plan_id:
+        raise PlanNotOnSale
+    record_renewal(lines, line, plan, actor, auto_renew)
     if line.plan_id == plan_id:
         return False
     send = line.state == LineState.ACTIVE and speeds_to_send(
         line.state, line.plan
     ) != speeds_to_send(line.state, plan)
-    _record_change(lines, line, plan, f"selfcare:{channel}")
+    _record_change(lines, line, plan, actor)
     return send
 
 

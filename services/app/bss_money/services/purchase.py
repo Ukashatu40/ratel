@@ -85,6 +85,8 @@ def buy_offer(
     vat_rate_bps: int,
     channel: str | None = None,
     expected_price_kobo: int | None = None,
+    auto_renew: bool = False,
+    staff_id: int | None = None,
 ) -> PurchaseResult:
     """Debit the line's wallet for the offer and create its allowance bucket."""
     _require_utc(now)
@@ -118,13 +120,14 @@ def buy_offer(
             reference,
             now,
             vat_rate_bps,
-            respect_call_holds=channel is not None,
+            respect_call_holds=channel is not None or staff_id is not None,
             switching=switching,
         )
-        if switching and channel is not None and not result.replayed:
-            if repositories.switch_plan is None or result.bucket_id is None:
-                raise LineCannotBuy("phone plan switching is unavailable")
-            repositories.switch_plan(line_id, offer_id, channel, result.bucket_id)
+        if isinstance(offer, Plan) and not result.replayed and (channel or staff_id is not None):
+            if repositories.apply_plan_sale is None or result.bucket_id is None:
+                raise LineCannotBuy("plan preferences unavailable")
+            actor = f"selfcare:{channel}" if channel else f"staff:{staff_id}"
+            repositories.apply_plan_sale(line_id, offer_id, actor, result.bucket_id, auto_renew)
     if not result.replayed:
         _log_purchase(line_id, kind, offer_id, result)
     return result
@@ -139,9 +142,8 @@ def renew_plan_if_covered(
     is still on sale and costs something. Bought at most once per second per line (the reference
     carries the time), and once it is bought the line has allowance, so the next run does nothing.
 
-    TODO(PRD): automatic renewal is a product decision. It is off unless the deployment turns it on
-    (RATING_AUTO_RENEW), and it is what makes "top up and data returns" work without a customer
-    choosing a bundle.
+    The deployment switch only starts the job. Check the agreed price under the same line
+    lock as STOP, purchases and call reservations before spending any airtime.
     """
     _require_utc(now)
     with scope() as repositories:
@@ -154,7 +156,7 @@ def renew_plan_if_covered(
         ):
             return None  # allowance is there, or on its way: nothing to buy
         plan = repositories.purchases.get_offer(OfferKind.PLAN, line.plan.plan_id)
-        if plan is None or plan.price_kobo <= 0:
+        if plan is None or plan.price_kobo <= 0 or line.renewal_price_kobo != plan.price_kobo:
             return None
         balance = repositories.ledger.balance(line_id) or 0
         # Renewals must leave enough for calls that have not settled yet.

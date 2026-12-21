@@ -406,3 +406,21 @@ it("shows a single VAT-inclusive purchase receipt and filters by type", async ()
   expect(await screen.findByText("No matching transactions.")).toBeInTheDocument();
   expect(get).toHaveBeenLastCalledWith(ACTIVE, expect.objectContaining({ kind: "renewal" }), null);
 });
+
+
+it("requires customer consent before enabling renewal and lets care turn it off", async () => {
+  const user = userEvent.setup();
+  renderLineDetail(ACTIVE, "Customer Care");
+  await user.click(await findButton(/^turn on auto-renewal$/i));
+  expect(screen.getByText("Auto-renewal off")).toBeInTheDocument();
+  await user.click(await findButton(/confirm customer consent/i));
+  await user.click(await findButton(/^turn off auto-renewal$/i));
+  await user.click(await findButton(/confirm turn off/i));
+  expect(await screen.findByText("Auto-renewal off")).toBeInTheDocument();
+}, 15000);
+
+it("shows renewal to network operations without editing controls", async () => {
+  renderLineDetail("104", "Network Operations");
+  expect(await screen.findByText("Auto-renewal off", {}, { timeout: 5000 })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /turn on auto-renewal/i })).not.toBeInTheDocument();
+});

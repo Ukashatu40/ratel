@@ -57,8 +57,14 @@ class FakePay(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    renewal = dict(  # noqa: RUF012 (shared simulated server state)
+        plan_id=6, name="Ratel Week", price_kobo=70000, enabled=False, version=0, can_enable=True
+    )
+
     def do_GET(self):
         FakePay.calls.append(("GET", self.path, self.headers.get("Authorization")))
+        if self.path.endswith("/balance?include_renewal=true"):
+            return self._send(200, {"renewal": FakePay.renewal})
         if self.path.endswith("/balance"):
             return self._send(
                 200,
@@ -97,6 +103,11 @@ class FakePay(BaseHTTPRequestHandler):
                     "checkout_url": "https://checkout.paystack.com/abc123",
                 },
             )
+        if self.path.endswith("/balance"):
+            if body["version"] != FakePay.renewal["version"]:
+                return self._send(409, {})
+            FakePay.renewal.update(enabled=body["enabled"], version=body["version"] + 1)
+            return self._send(200, FakePay.renewal)
         if self.path.endswith("/purchases"):
             if "plan_id" in body:
                 plan = next((p for p in FakePay.plans if p["plan_id"] == body["plan_id"]), None)
@@ -606,6 +617,7 @@ def plan_tests(me):
             "channel": "sms",
             "plan_id": 6,
             "expected_price_kobo": 70000,
+            "auto_renew": False,
         }
         assert "1TB" in reply("PLAN 13")
         FakePay.plans[-1]["price_kobo"] += 1
@@ -630,7 +642,20 @@ def plan_tests(me):
             "channel": "ussd",
             "plan_id": 13,
             "expected_price_kobo": 2500000,
+            "auto_renew": False,
         }
+        assert "OFF" in reply("sTaTuS")
+        on = re.search(r"ON (\d{6})", reply("renew  On"))[1]
+        assert "No matching" in reply("YES " + on)
+        assert "ON." in reply("on " + on)
+        assert "ON." in session("*123#", ["5", "0"])[1][1]
+        assert "OFF." in session("*123#", ["5", "1"])[-1][1]
+        assert "ON." in session("*123#", ["5", "2", "1"])[-1][1]
+        pending = code()
+        assert "OFF." in reply("sToP")
+        assert "No matching" in reply("AUTO " + pending)
+        assert "ON." in reply("auto " + code()) and orders()[-1][2]["auto_renew"]
+        assert "ON." in session("*123#", ["3", "2", "2"])[-1][1] and orders()[-1][2]["auto_renew"]
         print(
             "   ok  nine plans, SMS confirmation, replay, prices, USSD navigation and cancellation"
         )
@@ -656,10 +681,12 @@ def sms_tests():
     me = "2348000000902"
     menu = [
         "Ratelplus 555",
-        "BAL - Check airtime and data.",
-        "BUY 500 - N500 top-up link.",
-        "PLANS - Data offers and prices.",
-        "CARD PIN - Recharge with 16-digit PIN.",
+        "BAL - Balance",
+        "BUY 500 - Top up",
+        "PLANS - Buy data",
+        "CARD PIN - Recharge",
+        "Auto-renewal",
+        "STATUS / STOP / RENEW ON",
     ]
 
     def complete_menu(answer):
@@ -804,7 +831,8 @@ def main():
         print("  ", t)
         assert t[0] == (
             "INFO",
-            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card",
+            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card"
+            "\n5. Manage auto-renewal",
         )
         assert t[1][0] == "BYE" and "not available yet" in t[1][1]
     except AssertionError as e:

@@ -105,3 +105,19 @@ export function getReceipts(key: string, { kind, q, from, to }: ReceiptFilters, 
   if (before !== null) params.set("before", String(before));
   return apiGet<ReceiptPage>(`/v1/lines/${wireId(key)}/receipts?${params}`);
 }
+
+
+export interface Renewal {
+  plan_id: number;
+  name: string;
+  price_kobo: number;
+  enabled: boolean;
+  can_enable: boolean;
+  version: number;
+}
+
+export const getRenewal = (key: string) => apiGet<Renewal>(`/v1/lines/${wireId(key)}/renewal`);
+export const setRenewal = (key: string, quote: Renewal, id: string) =>
+  apiPost<Renewal>(`/v1/lines/${wireId(key)}/renewal`, {
+    plan_id: quote.plan_id, price_kobo: quote.price_kobo, version: quote.version, enabled: !quote.enabled,
+  }, id);
