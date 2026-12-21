@@ -118,7 +118,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=now,
             settle=settle if gateway is not None else None,
             renew=renew if settings.rating_auto_renew else None,
-            warn=lambda line_id: queue_data_warnings(warning_scope, line_id, now),
+            warn=lambda line_id: queue_data_warnings(
+                warning_scope, line_id, now, auto_renew=settings.rating_auto_renew
+            ),
         )
     except SQLAlchemyError as exc:
         # Type only: a driver message can carry the database host and user.

@@ -20,12 +20,14 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.bss_lines.domain.customer_sms import SmsKind
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.models.lines import Bundle as BundleRow
 from app.bss_lines.models.lines import CustomerSms, Line
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
+from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
 from app.bss_money.domain.entries import EntryKind, Posting
 from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
@@ -531,13 +533,30 @@ class SqlRatingRepository:
             for row in rows.scalars()
         ]
 
-    def buckets(self, line_id: int) -> list[Bucket]:
-        rows = self._session.execute(
+    def renewal_terms(self, line_id: int) -> Renewal | None:
+        row = self._session.execute(
+            select(PlanRow.name, PlanRow.price_kobo, Line.renewal_version, Wallet.balance_kobo)
+            .select_from(Line)
+            .join(PlanRow, PlanRow.plan_id == Line.plan_id)
+            .outerjoin(Wallet, Wallet.line_id == Line.line_id)
+            .where(
+                Line.line_id == line_id,
+                PlanRow.state == "on_sale",
+                PlanRow.price_kobo > 0,
+                Line.renewal_price_kobo == PlanRow.price_kobo,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return Renewal(row.name, row.price_kobo, row.renewal_version, row.balance_kobo or 0)
+
+    def buckets(self, line_id: int, *, lock: bool = True) -> list[Bucket]:
+        query = (
             select(AllowanceBucket)
             .where(AllowanceBucket.line_id == line_id)
             .order_by(AllowanceBucket.valid_to, AllowanceBucket.bucket_id)
-            .with_for_update()
         )
+        rows = self._session.execute(query.with_for_update() if lock else query)
         return [
             Bucket(
                 bucket_id=row.bucket_id,
@@ -596,20 +615,72 @@ class SqlCustomerSmsRepository:
             )
             self._session.flush()
 
-    def pending(self, limit: int) -> list[PendingSms]:
-        rows = self._session.execute(
-            select(CustomerSms, Line.msisdn)
-            .join(Line, Line.line_id == CustomerSms.line_id)
-            .where(CustomerSms.sent_at.is_(None), Line.state.in_(_IN_SERVICE))
-            .order_by(CustomerSms.sms_id)
-            .limit(limit)
-        )
-        return [
-            PendingSms(
-                sms_id=sms.sms_id, line_id=sms.line_id, msisdn=msisdn, kind=sms.kind, text=sms.text
-            )
-            for sms, msisdn in rows
-        ]
+    def pending(self, limit: int, *, now: datetime, auto_renew: bool) -> list[PendingSms]:
+        # An offline phone can return after STOP, a purchase or a top-up. Recheck the
+        # original event without holding locks or consuming slots needed for other SMS.
+        rating = SqlRatingRepository(self._session)
+        reminders = {SmsKind.RENEW_LOW, SmsKind.RENEW_ENDING, SmsKind.RENEW_SHORT}
+        ordinary = {
+            SmsKind.DATA_LOW,
+            SmsKind.PLAN_ENDING,
+            SmsKind.DATA_FINISHED,
+            SmsKind.PLAN_ENDED,
+        }
+        result: list[PendingSms] = []
+        # Several notices may be waiting for the same offline line. Reuse the current
+        # eligibility and allowance for this poll only. Never cache across sender passes.
+        eligible: dict[int, Renewal | None] = {}
+        alerts: dict[int, dict[str, str]] = {}
+        after = 0
+        while len(result) < limit:
+            rows = self._session.execute(
+                select(CustomerSms, Line)
+                .join(Line, Line.line_id == CustomerSms.line_id)
+                .where(
+                    CustomerSms.sent_at.is_(None),
+                    Line.state.in_(_IN_SERVICE),
+                    CustomerSms.sms_id > after,
+                )
+                .order_by(CustomerSms.sms_id)
+                .limit(limit)
+            ).all()
+            for sms, line in rows:
+                after = sms.sms_id
+                text = sms.text
+                if sms.kind in reminders or (
+                    sms.kind in ordinary and line.renewal_price_kobo is not None
+                ):
+                    if line.line_id not in eligible:
+                        eligible[line.line_id] = (
+                            rating.renewal_terms(line.line_id)
+                            if auto_renew and line.renewal_price_kobo is not None
+                            else None
+                        )
+                    renewal = eligible[line.line_id]
+                    if sms.kind in ordinary:
+                        if renewal is not None:
+                            continue
+                    elif renewal is None:
+                        continue
+                    else:
+                        if line.line_id not in alerts:
+                            due = renewal_warnings(
+                                line.line_id,
+                                LineState(line.state),
+                                rating.buckets(line.line_id, lock=False),
+                                now,
+                                renewal,
+                            )
+                            alerts[line.line_id] = {w.dedupe_key: w.text for w in due}
+                        if sms.dedupe_key not in alerts[line.line_id]:
+                            continue
+                        text = alerts[line.line_id][sms.dedupe_key]
+                result.append(PendingSms(sms.sms_id, sms.line_id, line.msisdn, sms.kind, text))
+                if len(result) == limit:
+                    break
+            if len(rows) < limit:
+                break
+        return result
 
     def mark_sent(self, sms_id: int, at: datetime) -> datetime | None:
         row = self._session.get(CustomerSms, sms_id, with_for_update=True)

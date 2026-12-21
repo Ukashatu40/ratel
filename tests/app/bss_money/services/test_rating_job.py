@@ -14,9 +14,10 @@ import pytest
 from sqlalchemy import Engine, Select, func, select
 from sqlalchemy.orm import Session
 
-from app.bss_lines.models.lines import CustomerSms, Line, LineAudit
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, Plan
 from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_money.models.allowance import AllowanceBucket
+from app.bss_money.models.ledger import Wallet
 from app.bss_money.models.rating import UsageRating
 from app.bss_money.repositories.ports import RatingRepository, WarningRepositories
 from app.bss_money.repositories.sql import SqlCustomerSmsRepository, SqlRatingRepository
@@ -535,7 +536,7 @@ def test_a_missing_line_is_not_an_error(job: Job) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _run_with_warnings(job: Job) -> RatingRun:
+def _run_with_warnings(job: Job, *, auto: bool = False) -> RatingRun:
     @contextmanager
     def warning_scope() -> Iterator[WarningRepositories]:
         with Session(job.engine) as session, session.begin():
@@ -548,7 +549,7 @@ def _run_with_warnings(job: Job) -> RatingRun:
         job.scope,
         control,
         now=T0,
-        warn=lambda line_id: queue_data_warnings(warning_scope, line_id, T0),
+        warn=lambda line_id: queue_data_warnings(warning_scope, line_id, T0, auto_renew=auto),
     )
 
 
@@ -598,3 +599,60 @@ def test_a_line_with_plenty_left_gets_no_sms(job: Job) -> None:
     job.seed(build)
     _run_with_warnings(job)
     assert _sms(job) == []
+
+
+def _pending(job: Job, *, auto: bool = True, limit: int = 50) -> list[str]:
+    with Session(job.engine) as s:
+        return [m.kind for m in SqlCustomerSmsRepository(s).pending(limit, now=T0, auto_renew=auto)]
+
+
+def test_renewal_notifications_are_idempotent_and_stop_invalidates_queued_texts(job: Job) -> None:
+    with Session(job.engine) as s, s.begin():
+        line = seed_line(s, auto_renew=True)
+        add_bucket(s, line, 1000, used=800, expires=T0 + DAY)
+    for _ in range(3):
+        assert _run_with_warnings(job, auto=True).failures == 0
+    assert _pending(job) == ["renew_low", "renew_ending"]
+    assert len(_sms(job)) == 2
+    assert not _pending(job, auto=False)
+    with Session(job.engine) as s, s.begin():
+        row = s.get_one(Line, line.line_id)
+        row.renewal_price_kobo = None
+        row.renewal_version += 1
+        SqlCustomerSmsRepository(s).add(
+            line_id=line.line_id, kind="call", dedupe_key="call:2", text="Call receipt"
+        )
+    assert _pending(job, limit=1) == ["call"]
+    _run_with_warnings(job, auto=True)
+    assert _pending(job) == ["call", "data_low", "plan_ending"]
+
+
+@pytest.mark.parametrize("change", ["retire", "price", "global", "off"])
+def test_only_an_eligible_opt_in_replaces_ordinary_reminders(job: Job, change: str) -> None:
+    with Session(job.engine) as s, s.begin():
+        line = seed_line(s, auto_renew=change != "off")
+        add_bucket(s, line, 1000, used=900, expires=T0 + DAY)
+        plan = s.get_one(Plan, line.plan_id)
+        if change == "retire":
+            plan.state = "retired"
+        elif change == "price":
+            plan.price_kobo += 1
+    enabled = change != "global"
+    assert _run_with_warnings(job, auto=enabled).failures == 0
+    assert _pending(job, auto=enabled) == ["data_low", "plan_ending"]
+
+
+def test_top_up_or_new_data_suppresses_an_offline_insufficient_airtime_warning(job: Job) -> None:
+    with Session(job.engine) as s, s.begin():
+        line = seed_line(s, auto_renew=True)
+        add_bucket(s, line, 1000, used=1000)
+    for _ in range(2):
+        assert _run_with_warnings(job, auto=True).failures == 0
+    assert _pending(job) == ["renew_short"] and len(_sms(job)) == 1
+    with Session(job.engine) as s, s.begin():
+        s.add(Wallet(line_id=line.line_id, balance_kobo=100_000))
+    assert not _pending(job)
+    with Session(job.engine) as s, s.begin():
+        s.get_one(Wallet, line.line_id).balance_kobo = 0
+        add_bucket(s, line, 1000)
+    assert not _pending(job)

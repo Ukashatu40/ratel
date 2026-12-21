@@ -2528,8 +2528,8 @@ paths:
       operationId: bss_list_customer_sms
       summary: SMS to customers not sent yet, with their text, for the voice VM.
       description: |
-        Queued by the app in the same transaction as what each reports: the welcome after an
-        activation, the summary after each charged call (docs/customer-sms.md). Only lines in
+        Welcome, charged call summaries, data alerts, renewal warnings and receipts.
+        Renewal warnings are rechecked before dispatch (docs/customer-sms.md). Only lines in
         service, oldest first. The voice VM sends each from 555 once the number is registered on
         the IMS, then marks it sent. Not public: voice VM only, through the reverse proxy, which
         adds the key.
@@ -3250,7 +3250,7 @@ components:
           pattern: "^234[0-9]{10}$"
         kind:
           type: string
-          enum: [welcome, call]
+          enum: [welcome, call, data_low, data_finished, plan_ending, plan_ended, top_up, purchase, renew_low, renew_ending, renew_short]
         text:
           type: string
           maxLength: 160

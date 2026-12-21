@@ -21,9 +21,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from app.bss_lines.domain.customer_sms import SmsKind, check_text
+from app.bss_lines.domain.customer_sms import SMS_LIMIT, SmsKind, check_text
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_money.domain.allowance import Bucket
+from app.bss_money.domain.money_sms import naira
 from app.bss_money.domain.plans import OnExhaustion
 
 WAT = timezone(timedelta(hours=1), "WAT")
@@ -39,6 +40,81 @@ class DataWarning:
     kind: SmsKind
     dedupe_key: str
     text: str
+
+
+@dataclass(frozen=True)
+class Renewal:
+    """A line opted into automatic renewal at the current sale price."""
+
+    name: str
+    price_kobo: int
+    version: int
+    balance_kobo: int
+
+
+def renewal_warnings(
+    line_id: int, state: LineState, buckets: Iterable[Bucket], now: datetime, renewal: Renewal
+) -> list[DataWarning]:
+    """Warn on the usable allowance. A later top-up can trigger a retry without a new sale."""
+    if now.tzinfo is None or now.utcoffset() != timedelta(0):
+        raise ValueError("now must be timezone-aware UTC")
+    held = list(buckets)
+    if not held or any(b.valid_from > now and b.remaining_bytes > 0 for b in held):
+        return []
+    usable = [b for b in held if b.is_valid_at(now) and b.remaining_bytes > 0]
+    cycle = max(b.bucket_id for b in held)
+    price = naira(renewal.price_kobo)
+    short = renewal.balance_kobo < renewal.price_kobo
+    due: list[DataWarning] = []
+
+    def add(kind: SmsKind, event: int, template: str) -> None:
+        name = " ".join(renewal.name.split())
+        text = template.format(name)
+        if (
+            not name
+            or not name.isascii()
+            or not name.isprintable()
+            or any(c in name for c in "^{}\\[~]|" + chr(96))
+            or len(text) > SMS_LIMIT
+        ):
+            text = template.format("your plan")
+        if len(text) > SMS_LIMIT:
+            text = text.replace(" Low airtime.", "")
+        key = f"{kind.value}:{line_id}:{renewal.version}:{event}"
+        due.append(DataWarning(kind, key, check_text(text)))
+
+    if state in (LineState.OUT_OF_DATA, LineState.EXPIRED) and not usable:
+        # A call hold can delay renewal even with enough airtime. Do not ask for a top-up then.
+        if short:
+            add(
+                SmsKind.RENEW_SHORT,
+                cycle,
+                f"Insufficient airtime to auto-renew {{}} for {price}. No charge. "
+                "We will retry after top-up. Text STOP to 555 to cancel.",
+            )
+        return due
+    if state != LineState.ACTIVE or not usable:
+        return []
+    ends = max(b.valid_to for b in usable)
+    remaining = sum(b.remaining_bytes for b in usable)
+    total = sum(b.data_bytes_total for b in usable)
+    tip = " Low airtime." if short else ""
+    stop = " Text STOP to 555 to cancel."
+    if remaining * 5 <= total:
+        add(
+            SmsKind.RENEW_LOW,
+            cycle,
+            f"20% or less data left. {{}} auto-renews for {price} from airtime "
+            f"when data runs out or expires.{tip}{stop}",
+        )
+    if ends - now <= ENDING_WINDOW:
+        add(
+            SmsKind.RENEW_ENDING,
+            int(ends.timestamp()),
+            f"{{}} ends {when(ends)} WAT. Auto-renewal takes {price} from airtime "
+            f"then or if data ends sooner.{tip}{stop}",
+        )
+    return due
 
 
 def amount(data_bytes: int) -> str:

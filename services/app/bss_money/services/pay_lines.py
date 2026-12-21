@@ -83,9 +83,11 @@ class NoSuchSms(Exception):
     pass
 
 
-def sms_due(scope: PayLineScope, limit: int) -> list[PendingSms]:
+def sms_due(
+    scope: PayLineScope, limit: int, *, now: datetime, auto_renew: bool
+) -> list[PendingSms]:
     with scope() as repositories:
-        return repositories.sms.pending(limit)
+        return repositories.sms.pending(limit, now=now, auto_renew=auto_renew)
 
 
 def mark_sms_sent(scope: PayLineScope, sms_id: int, now: datetime) -> datetime:

@@ -269,7 +269,12 @@ def list_customer_sms(
     request: Request, limit: Annotated[int, Query(ge=1, le=100)] = 50
 ) -> CustomerSmsListOut:
     """SMS to customers not sent yet (welcome, call summaries), oldest first, with their text."""
-    due = pay_lines.sms_due(request.app.state.pay_line_scope, limit)
+    due = pay_lines.sms_due(
+        request.app.state.pay_line_scope,
+        limit,
+        now=now_utc(request),
+        auto_renew=request.app.state.settings.rating_auto_renew,
+    )
     return CustomerSmsListOut(
         items=[
             CustomerSmsOut(
