@@ -8,14 +8,28 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from app.bss_lines.models.lines import Bundle, Customer, CustomerSms, Line, Number, Plan, Sim
+from app.bss_lines.models.lines import (
+    Bundle,
+    Customer,
+    CustomerSms,
+    Line,
+    LineAudit,
+    Number,
+    Plan,
+    Sim,
+)
+from app.bss_lines.services.ratel_link_client import RatelLinkError
 from app.bss_money.domain.entries import EntryKind, new_posting
+from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
 from app.bss_money.models.prepaid import CallReservation
 from app.bss_money.repositories.sql import SqlLedgerRepository
+from app.bss_money.services.purchase import renew_plan_if_covered
 from app.config import Settings
 from app.db import Base
 from app.main import create_app
+from tests.app.bss_lines.fakes import FakeRatelLinkClient, RecordedData
 
 PAY_KEY = "test-pay-key-not-a-real-key"
 AUTH = {"Authorization": f"Bearer {PAY_KEY}"}
@@ -231,12 +245,12 @@ def _phone_plan(client: TestClient, **changes: object) -> None:
             setattr(plan, key, value)
 
 
-def _order(client: TestClient, **changes: object):
+def _order(client: TestClient, *, key: str = "order-1", **changes: object):
     data = {"plan_id": 1, "channel": "sms", "expected_price_kobo": 20_000, **changes}
     return client.post(
         f"/v1/pay/lines/{MSISDN}/purchases",
         json=data,
-        headers={**AUTH, "Idempotency-Key": "order-1"},
+        headers={**AUTH, "Idempotency-Key": key},
     )
 
 
@@ -329,3 +343,177 @@ def test_phone_sales_protect_airtime_held_for_calls(client: TestClient, channel:
     with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
         s.get_one(CallReservation, 1).state = "settled"
     assert _order(client, channel=channel).json()["balance_kobo"] == 5_000
+
+
+def _other_plan(client: TestClient, *, speed: int = 10) -> None:
+    _phone_plan(client, price_kobo=5000)
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.add(
+            Plan(
+                name="Ratel Plus",
+                price_kobo=10000,
+                data_bytes=15 * GB,
+                validity_days=30,
+                speed_ul_mbps=5,
+                speed_dl_mbps=speed,
+                channels="desk,sms,ussd",
+                state="on_sale",
+                on_exhaustion="stop",
+            )
+        )
+
+
+def _snapshot(client: TestClient):
+    with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        return (
+            s.get_one(Line, 1).plan_id,
+            SqlLedgerRepository(s).balance(1),
+            [(a.actor, a.reason) for a in s.scalars(select(LineAudit).order_by(LineAudit.id))],
+            [
+                (b.source_id, b.data_bytes_total, b.valid_to)
+                for b in s.scalars(select(AllowanceBucket).order_by(AllowanceBucket.bucket_id))
+            ],
+            list(
+                s.scalars(select(AllowanceReceipt.offer_name).order_by(AllowanceReceipt.entry_id))
+            ),
+            list(s.scalars(select(CustomerSms.text).order_by(CustomerSms.sms_id))),
+        )
+
+
+@pytest.mark.parametrize("channel", ["sms", "ussd"])
+def test_switch_renew_and_old_replay_preserve_existing_data(client: TestClient, channel: str):
+    _other_plan(client)
+    assert _order(client, channel=channel, expected_price_kobo=5000, key="first").status_code == 200
+    original = _snapshot(client)
+    assert original[:3] == (1, 20000, [])
+    params = dict(plan_id=2, channel=channel, expected_price_kobo=10000)
+    assert _order(client, **params).status_code == 200
+    switched = _snapshot(client)
+    assert switched[:3] == (
+        2,
+        10000,
+        [(f"selfcare:{channel}", "plan changed from Ratel Day to Ratel Plus")],
+    )
+    assert switched[3][0] == original[3][0] and switched[3][1][:2] == (2, 15 * GB)
+    assert switched[4] == ["Ratel Day", "Ratel Plus"]
+    assert "New plan - Ratel Plus" in switched[5][-1] and len(switched[5][-1]) <= 160
+    assert _order(client, **params).json()["replayed"] is True
+    assert (
+        _order(client, channel=channel, expected_price_kobo=5000, key="first").json()["replayed"]
+        is True
+    )
+    assert _snapshot(client) == switched
+    assert _order(client, key="renew", **params).status_code == 200
+    renewed = _snapshot(client)
+    assert renewed[:3] == (2, 0, switched[2]) and len(renewed[4]) == 3
+    assert "New plan" not in renewed[5][-1]
+    assert _order(client, channel=channel, expected_price_kobo=5000, key="low").status_code == 409
+    assert _snapshot(client) == renewed
+
+
+@pytest.mark.parametrize("state", ["out_of_data", "expired"])
+def test_restore_uses_new_plan_and_no_intermediate_speed(client: TestClient, state: str):
+    _other_plan(client, speed=30)
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.get_one(Line, 1).state = state
+    observed = []
+    client.app.state.restore_line_now = lambda line_id, now: observed.append(_snapshot(client)[0])  # type: ignore[attr-defined]
+    assert _order(client, plan_id=2, expected_price_kobo=10000).status_code == 200
+    assert observed == [2]
+
+
+def test_changed_speed_requires_network_and_failed_request_rolls_back(client: TestClient):
+    _other_plan(client, speed=30)
+    params = dict(plan_id=2, expected_price_kobo=10000)
+    before = _snapshot(client)
+    assert _order(client, **params).status_code == 409
+    assert _snapshot(client) == before
+    link = FakeRatelLinkClient(fail_on_data=RatelLinkError("refused", status=409))
+    client.app.state.phone_speed_client = link  # type: ignore[attr-defined]
+    assert _order(client, **params).status_code == 409
+    assert _snapshot(client) == before
+    link.fail_on_data = None
+    assert _order(client, **params).status_code == 200
+    assert _order(client, **params).json()["replayed"] is True
+    assert len(link.calls) == 1
+    assert isinstance(link.calls[0], RecordedData)
+    assert (link.calls[0].mode, link.calls[0].speed_dl_mbps) == ("full", 30)
+    assert _snapshot(client)[:2] == (2, 15000)
+
+
+def test_lost_speed_reply_resyncs_original_profile_and_rolls_back(client: TestClient):
+    _other_plan(client, speed=30)
+
+    class LostReply:
+        def __init__(self) -> None:
+            self.speeds: list[float] = []
+
+        def data(self, imsi, **values):
+            self.speeds.append(values["speed_dl_mbps"])
+            if len(self.speeds) == 1:
+                raise RatelLinkError("reply lost")
+
+    link = LostReply()
+    client.app.state.phone_speed_client = link  # type: ignore[attr-defined]
+    before = _snapshot(client)
+    assert _order(client, plan_id=2, expected_price_kobo=10000).status_code == 409
+    assert _snapshot(client) == before
+    assert link.speeds == [30, 10]
+
+
+def test_bundle_stale_quote_channel_and_call_hold_cannot_switch(client: TestClient):
+    _other_plan(client)
+    assert _buy(client, 1, "bundle").status_code == 200  # type: ignore[attr-defined]
+    before = _snapshot(client)
+    assert before[:3] == (1, 15000, [])
+    assert _order(client, plan_id=2, expected_price_kobo=100).status_code == 409
+    with client.app.state.session_factory() as s, s.begin():  # type: ignore[attr-defined]
+        s.get_one(Plan, 2).channels = "desk,ussd"
+        s.add(
+            CallReservation(
+                call_id="live",
+                line_id=1,
+                rate_kobo_per_min=1000,
+                max_seconds=600,
+                reserved_kobo=10000,
+                state="open",
+                expires_at=datetime.now(UTC) + timedelta(minutes=15),
+            )
+        )
+    assert (
+        _order(client, plan_id=2, expected_price_kobo=10000).json()["error"]["code"] == "conflict"
+    )
+    assert (
+        _order(client, plan_id=2, expected_price_kobo=10000, channel="ussd").json()["error"]["code"]
+        == "insufficient_funds"
+    )
+    assert _snapshot(client) == before
+
+
+def test_next_renewal_uses_new_plan_and_waits_for_reserved_airtime(client: TestClient):
+    _other_plan(client)
+    assert _order(client, plan_id=2, expected_price_kobo=10000).status_code == 200
+    app = client.app.state  # type: ignore[attr-defined]
+    now = datetime.now(UTC)
+    with app.session_factory() as s, s.begin():
+        s.get_one(Line, 1).state = "out_of_data"
+        grant = s.get_one(AllowanceBucket, 1)
+        grant.data_bytes_used = grant.data_bytes_total
+        s.add(
+            CallReservation(
+                call_id="held",
+                line_id=1,
+                rate_kobo_per_min=1000,
+                max_seconds=600,
+                reserved_kobo=10000,
+                state="open",
+                expires_at=now + timedelta(minutes=15),
+            )
+        )
+    assert renew_plan_if_covered(app.purchase_scope, line_id=1, now=now, vat_rate_bps=750) is None
+    assert _snapshot(client)[:2] == (2, 15000)
+    with app.session_factory() as s, s.begin():
+        s.get_one(CallReservation, 1).state = "settled"
+    result = renew_plan_if_covered(app.purchase_scope, line_id=1, now=now, vat_rate_bps=750)
+    assert result is not None and result.name == "Ratel Plus" and result.balance_kobo == 5000
+    assert len(_snapshot(client)[2]) == 1

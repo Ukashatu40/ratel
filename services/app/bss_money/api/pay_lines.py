@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.bss_lines.api.deps import now_utc
+from app.bss_lines.services.plan_change import PlanNotOnSale
+from app.bss_lines.services.ratel_link_client import RatelLinkError
 from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.domain.prepaid import parse_free_numbers, parse_msisdns, parse_number_prefixes
 from app.bss_money.domain.purchase import OfferKind
@@ -194,7 +196,9 @@ def buy_data(
         raise _unknown() from None
     except purchase.LineCannotBuy:
         raise ApiError(409, "conflict", "This line cannot buy in its current state.") from None
-    except purchase.OfferNotAvailable:
+    except RatelLinkError:
+        raise ApiError(409, "conflict", "Could not apply the plan. No airtime was taken.") from None
+    except (purchase.OfferNotAvailable, PlanNotOnSale):
         raise ApiError(
             409, "conflict", "That offer is no longer available at this price on this channel."
         ) from None

@@ -27,6 +27,7 @@ from typing import Protocol
 
 from app.bss_lines.domain.state_machine import DataMode, LineState
 from app.bss_lines.models.lines import Line, Plan
+from app.bss_lines.services.ratel_link_client import RatelLinkError
 from common.logging import log_event
 
 log = logging.getLogger("ratel.bss.lines")
@@ -127,6 +128,20 @@ def change_plan(
             idempotency_key=idempotency_key,
         )
 
+    _record_change(lines, line, plan, actor)
+    lines.commit()
+    log_event(
+        log,
+        logging.INFO,
+        "line.plan.changed",
+        plan_id=plan.plan_id,
+        told_network=to_send is not None,
+    )
+    return True
+
+
+def _record_change(lines: PlanChangeLines, line: Line, plan: Plan, actor: str) -> None:
+    """Desk and phone sales share the same line update and history. The caller commits."""
     old_name = line.plan.name
     line.plan = plan
     lines.save(line)
@@ -137,12 +152,40 @@ def change_plan(
         actor=actor,
         reason=f"plan changed from {old_name} to {plan.name}",
     )
-    lines.commit()
-    log_event(
-        log,
-        logging.INFO,
-        "line.plan.changed",
-        plan_id=plan.plan_id,
-        told_network=to_send is not None,
+
+
+def stage_phone_change(lines: PlanChangeLines, line_id: int, plan_id: int, channel: str) -> bool:
+    """Stage the already checked sale under the purchase lock. Return whether to push speeds.
+
+    A depleted or expired line gets full speeds through the normal post-purchase restore.
+    Applying a slow profile in between would be wrong. Never activate or detach an active SIM.
+    """
+    line = lines.get(line_id)
+    plan = lines.get_plan(plan_id)
+    if line is None or plan is None or plan.state != "on_sale":
+        raise PlanNotOnSale
+    if line.plan_id == plan_id:
+        return False
+    send = line.state == LineState.ACTIVE and speeds_to_send(
+        line.state, line.plan
+    ) != speeds_to_send(line.state, plan)
+    _record_change(lines, line, plan, f"selfcare:{channel}")
+    return send
+
+
+def sync_active_speed(
+    lines: PlanChangeLines, client: SpeedClient | None, line_id: int, key: str
+) -> None:
+    """Read the current plan under the line lock, including when repairing a lost reply."""
+    line = lines.get(line_id)
+    if line is None or line.state != LineState.ACTIVE:
+        return
+    if client is None:
+        raise RatelLinkError("No data speed client configured", status=503)
+    client.data(
+        line.imsi,
+        mode=DataMode.FULL.value,
+        speed_ul_mbps=line.plan.speed_ul_mbps,
+        speed_dl_mbps=line.plan.speed_dl_mbps,
+        idempotency_key=key,
     )
-    return True

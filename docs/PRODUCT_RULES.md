@@ -110,6 +110,19 @@ says only that usage intervals align to UTC.
 - The kinds of ledger entry are not specified. Code marks them `TODO(PRD)`.
 - **Decided by the project lead (2026-12-20): a line can move to another plan.** Staff who may sell can move a line to any plan on sale (`POST /v1/lines/{line_id}/plan`); a retired plan cannot be moved to, and a terminated line cannot be moved. The move takes no money and adds no allowance: buying the new plan is a separate purchase, and RatelDesk does both in "Renew or change plan". What the line already bought stays valid until it ends. The new plan's speeds are sent to RatelLink first (full speeds for an active line, slow speeds for an out-of-data line on a plan that slows); if RatelLink refuses, the line stays on its old plan. The phone gets the new speed at its next attach. The move is written in the line's history with who made it. Before this, a line on a retired plan could not be renewed at all.
 
+### Plan purchases through SMS 555 and USSD
+
+A confirmed plan purchase sets the new base plan as part of the same transaction as the airtime
+debit, data, receipt and history entry. The customer's existing data retains its expiry. A renewal
+of the current plan adds data without a plan change. A bundle, failed purchase or replay leaves
+the base plan alone. The switch does not enable automatic renewal. Where renewal is already enabled,
+the next renewal uses the new plan.
+
+For an active line, only a different speed profile requires a RatelLink data update. A rejection
+rolls back the purchase. If a reply is lost, the app tries to reapply the committed profile under
+the line lock. Check `line.plan.speed_sync_failed` for cases needing reconciliation. A restored
+line takes its speeds from its new plan. Existing phones pick up new speeds at their next attach.
+
 ## Rating loop
 
 - Every 300 seconds it takes usage records not yet rated and deducts each from the line's buckets, soonest expiry first.

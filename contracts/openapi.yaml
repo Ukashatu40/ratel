@@ -2395,7 +2395,10 @@ paths:
       summary: Buy a plan or bundle from a line's airtime through SMS 555 or USSD.
       description: |
         The same purchase as RatelDesk's (`bss_buy_offer`): the wallet is debited, VAT is its own
-        entry, and the line gets an allowance bucket. A plan purchase requires the displayed
+        entry, and the line gets an allowance bucket. A confirmed purchase of a different plan
+        also changes the base plan for future renewals and records the channel in line history.
+        Existing allowances keep their expiries. Bundles and replays never change the base plan.
+        A required speed update that fails rejects the sale with 409. A plan requires the displayed
         price in kobo. The server verifies it against the catalogue. The offer must be on sale and list the
         `channel` it is bought from. `Idempotency-Key` is required: a repeat returns the first
         purchase (`replayed` true). A wallet that does not cover the price answers `409` with code
