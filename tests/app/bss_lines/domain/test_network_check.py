@@ -44,12 +44,14 @@ def test_out_of_data_on_a_plan_that_slows_expects_the_slow_speeds() -> None:
 
 
 @pytest.mark.parametrize("state", [LineState.OUT_OF_DATA, LineState.EXPIRED])
-def test_no_internet_is_expected_out_of_data_on_a_plan_that_stops_and_when_expired(
+def test_gated_lines_keep_both_apns_to_allow_attachment(
     state: LineState,
 ) -> None:
     # RatelLink keeps the last speeds it wrote when the internet is off: they are not compared.
-    assert differences(state, NUMBER, STOPS, _view(apns=("ims",), ul=1, dl=1)) == []
-    assert differences(state, NUMBER, STOPS, _view()) == [Difference.INTERNET_ON]
+    assert differences(state, NUMBER, STOPS, _view(apns=("ims",), ul=1, dl=1)) == [
+        Difference.INTERNET_OFF
+    ]
+    assert differences(state, NUMBER, STOPS, _view()) == []
 
 
 def test_an_expired_line_off_the_network_is_reported() -> None:
@@ -81,7 +83,7 @@ def test_the_data_apn_counts_under_its_new_name_and_its_old_one() -> None:
     for data_apn in ("ratelplus.net", "internet"):
         view = _view(apns=(data_apn, "ims"))
         assert differences(LineState.ACTIVE, NUMBER, STOPS, view) == []
-        assert differences(LineState.EXPIRED, NUMBER, STOPS, view) == [Difference.INTERNET_ON]
+        assert differences(LineState.EXPIRED, NUMBER, STOPS, view) == []
     assert differences(LineState.ACTIVE, NUMBER, STOPS, _view(apns=("ims",))) == [
         Difference.INTERNET_OFF
     ]

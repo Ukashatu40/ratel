@@ -11,6 +11,7 @@ from fastapi.dependencies.models import Dependant
 
 from app.bss_lines.api.data_gate import require_meter_key
 from app.bss_lines.api.deps import current_staff
+from app.bss_money.api.attachments import require_connection_key
 from app.bss_money.api.dependencies import require_pay_key
 from app.main import create_app
 from app.meter_api.api.dependencies import require_api_key
@@ -20,6 +21,7 @@ from tests.route_walk import effective_routes
 PROTECTION = {
     current_staff,
     require_pay_key,
+    require_connection_key,
     require_api_key,
     require_collector_key,
     require_meter_key,  # the RatelMeter key, for core-up's data gate list (ADR 0016)

@@ -16,7 +16,7 @@ import "./DashboardScreen.css";
 const STATES: { state: LineState; label: string; color: string }[] = [
   { state: "active", label: "Active", color: "#008751" },
   { state: "out_of_data", label: "Out of data", color: "#ffcc00" },
-  { state: "expired", label: "Expired", color: "#b88a00" },
+  { state: "expired", label: "Plan expired", color: "#b88a00" },
   { state: "suspended", label: "Suspended", color: "#e4002b" },
   { state: "awaiting_activation", label: "Awaiting activation", color: "#4f7bd0" },
   { state: "terminated", label: "Terminated", color: "#94a3b8" },
@@ -34,7 +34,7 @@ function topupContext(d: DashboardData): string {
 function Figures({ d, total }: { d: DashboardData; total: number }) {
   return (
     <div className="figures">
-      <KeyFigure label="Active lines" to="/lines?state=active" value={formatCount(d.counts.active)} context={`of ${formatCount(total)} lines`} />
+      <KeyFigure label="Active SIMs" to="/lines" value={formatCount(d.counts.active + d.counts.out_of_data + d.counts.expired)} context={`of ${formatCount(total)} lines`} />
       <KeyFigure label="Out of data" to="/lines?state=out_of_data" value={formatCount(d.counts.out_of_data)} context="Allowance used up before the plan ended" />
       <KeyFigure label="Waiting for KYC" to="/customers?kyc=pending" value={formatCount(d.kycPending)} context="Customers whose identity is not checked yet" />
       <KeyFigure label="Top-ups today" to="/finance/wallet" value={formatNaira(d.topupsTodayKobo)} context={`Since 00:00 WAT. ${topupContext(d)}`} />

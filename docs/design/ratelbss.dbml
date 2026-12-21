@@ -155,6 +155,26 @@ Table line [headercolor: #1D4ED8] {
   Note: 'Customer, SIM, number and plan. Only the state machine changes its state'
 }
 
+Table welcome_window [headercolor: #1D4ED8] {
+  line_id integer [pk]
+  plan_id integer [not null]
+  offer_name varchar(80) [not null]
+  data_bytes bigint [not null]
+  validity_days integer [not null]
+  entry_id bigint [unique]
+  paid_before_attach boolean [not null, default: 0]
+  armed_at timestamptz [not null]
+  started_at timestamptz
+  bucket_id bigint [unique]
+
+  checks {
+    `started_at IS NULL OR started_at >= armed_at` [name: 'ck_welcome_window_ordered_welcome']
+    `data_bytes > 0 AND validity_days > 0` [name: 'ck_welcome_window_positive_welcome']
+  }
+
+  Note: 'Starts the reserved data period once on a successful network attach'
+}
+
 Table line_audit [headercolor: #1D4ED8] {
   id integer [pk, increment]
   line_id integer [not null]
@@ -687,6 +707,8 @@ Ref fk_line_customer_id_customer: line.customer_id > customer.customer_id [delet
 Ref fk_line_iccid_sim: line.iccid > sim.iccid [delete: restrict]
 Ref fk_line_msisdn_number: line.msisdn > number.msisdn [delete: restrict]
 Ref fk_line_plan_id_plan: line.plan_id > plan.plan_id [delete: restrict]
+Ref fk_welcome_window_line_id_line: welcome_window.line_id - line.line_id [delete: no action]
+Ref fk_welcome_window_plan_id_plan: welcome_window.plan_id > plan.plan_id [delete: no action]
 Ref fk_line_audit_line_id_line: line_audit.line_id > line.line_id [delete: restrict]
 Ref fk_customer_sms_line_id_line: customer_sms.line_id > line.line_id [delete: restrict]
 Ref fk_wallet_line_id_line: wallet.line_id - line.line_id [delete: restrict]
@@ -715,6 +737,7 @@ TableGroup customers_and_lines [color: #1D4ED8] {
   plan
   bundle
   line
+  welcome_window
   line_audit
   customer_sms
   idempotent_create

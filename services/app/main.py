@@ -24,6 +24,7 @@ from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_lines.services import plan_change
 from app.bss_lines.services.bia_client import BiaClient
 from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkError
+from app.bss_money.api.attachments import router as attachment_router
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.desk import router as money_desk_router
@@ -181,6 +182,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.state.welcome_grant = welcome_grant
+
+    def confirm_connections(events: list[tuple[str, datetime]]) -> None:
+        with app.state.session_factory() as session, session.begin():
+            repo = SqlPurchaseRepository(session)
+            for imsi, at in events:
+                repo.confirm_attach(imsi, at)
+
+    app.state.confirm_connections = confirm_connections
 
     # A data speed write shares the line lock with prepaid checks. Keep its deadline short.
     link_key = settings.ratel_link_api_key
@@ -373,4 +382,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meter_api_router)
     app.include_router(data_gate_router)
     app.include_router(network_router)
+    app.include_router(attachment_router)
     return app

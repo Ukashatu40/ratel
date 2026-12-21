@@ -182,6 +182,7 @@ def test_lines_come_newest_first_with_the_customer_and_plan_names(care: TestClie
         "plan_name",
         "state",
         "expires_at",
+        "pending_welcome_bytes",
     }
 
 

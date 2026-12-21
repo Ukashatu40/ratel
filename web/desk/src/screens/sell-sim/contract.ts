@@ -15,7 +15,7 @@ export interface WirePlan {
   speed_ul_mbps: number; speed_dl_mbps: number; slow_ul_mbps: number; slow_dl_mbps: number;
   channels: string; on_exhaustion: "slow" | "stop"; state: "on_sale" | "retired";
 }
-export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null; router_device?: boolean }
+export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null; router_device?: boolean; pending_welcome_bytes?: number }
 export interface WireLineWallet { line_id: number; balance_kobo: number; ledger_sum_kobo: number }
 export interface WirePurchase { price_kobo: number; net_kobo: number; vat_kobo: number; balance_kobo: number; valid_to: number | null; replayed: boolean }
 

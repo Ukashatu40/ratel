@@ -2882,6 +2882,31 @@ paths:
         default:
           $ref: "#/components/responses/UnexpectedError"
   /v1/network/reports:
+    put:
+      tags: [RatelMeter]
+      operationId: network_confirm_connections
+      summary: Record successful LTE attaches using the dedicated connection collector key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionReport"
+      responses:
+        "200":
+          description: Number received including retries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionAcknowledgement"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
     post:
       tags: [RatelMeter]
       operationId: network_post_report
@@ -3843,6 +3868,33 @@ components:
           maxLength: 32
           pattern: "^[A-Za-z0-9 ._()-]+$"
           description: As the VM reports it, for example active, failed, running, exited.
+    ConnectionReport:
+      type: object
+      additionalProperties: false
+      required: [connections]
+      properties:
+        connections:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            required: [imsi, at_us]
+            additionalProperties: false
+            properties:
+              imsi:
+                type: string
+                pattern: "^62100[0-9]{10}$"
+              at_us:
+                type: integer
+                minimum: 1
+                maximum: 4102444800000000
+    ConnectionAcknowledgement:
+      type: object
+      additionalProperties: false
+      required: [received]
+      properties:
+        received:
+          type: integer
     NetworkReportIn:
       type: object
       required: [taken_at]
@@ -4901,6 +4953,10 @@ components:
         A line. `state_before_suspension` is set only while `suspended`, and records the state the
         line was in when it was suspended (PRODUCT_RULES.md, Line lifecycle).
       properties:
+        pending_welcome_bytes:
+          type: integer
+          minimum: 0
+          description: Welcome data waiting for first LTE attach. Zero otherwise.
         line_id:
           type: integer
           minimum: 1
@@ -5001,6 +5057,10 @@ components:
       required: [line_id, customer_id, customer_name, iccid, imsi, msisdn, plan_id, plan_name, state, expires_at]
       additionalProperties: false
       properties:
+        pending_welcome_bytes:
+          type: integer
+          minimum: 0
+          description: Welcome data waiting for first LTE attach. Zero otherwise.
         line_id:
           type: integer
           minimum: 1

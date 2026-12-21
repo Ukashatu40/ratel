@@ -48,8 +48,8 @@ def welcome_text(msisdn: str, *, welcome: bool = False) -> str:
     if welcome:
         return check_text(
             f"Welcome to Ratelplus! {national_number(msisdn)} includes {DATA_GB} GB "
-            f"for {VALIDITY_DAYS} days and N{AIRTIME_KOBO // 100} airtime. "
-            "Text MENU to 555 for balance, bundles and top-up."
+            f"for {VALIDITY_DAYS} days from first connection and N{AIRTIME_KOBO // 100} airtime. "
+            "Text MENU to 555 for options."
         )
     return check_text(
         f"Welcome to Ratelplus! Your number is {national_number(msisdn)}. "

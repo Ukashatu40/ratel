@@ -5,7 +5,7 @@ import { Breadcrumbs } from "../../components/Breadcrumbs";
 import { Menu, MenuItem, MenuLink } from "../../components/Menu";
 import { PageHeader } from "../../components/PageHeader";
 import { Tabs } from "../../components/Tabs";
-import { StateBadge } from "../../components/ui";
+import { DataStatus, SimStatus } from "../../components/LineStatus";
 import { ApiError } from "../../lib/api";
 import { formatMsisdn } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
@@ -73,7 +73,7 @@ export default function LineDetailScreen() {
       <PageHeader
         crumbs={<Breadcrumbs items={[{ label: "Lines", to: "/lines" }, { label: number }]} />}
         tabTitle="Line"
-        title={<><span className="num">{number}</span> <StateBadge state={line.state} /></>}
+        title={<><span className="num">{number}</span> <span className="ld-status"><span>SIM status <SimStatus state={line.state} /></span><span>Data plan <DataStatus state={line.state} pending={line.allowanceTotalBytes ? 0 : line.pendingWelcomeBytes} /></span></span></>}
         context={<span className="ld-context">
           {can("read_customers") ? <Link className="ld-customer" to={`/customers?customer=${line.customerId}`}>{line.customerName}</Link> : <span>{HIDDEN_CUSTOMER}</span>}
           <span>{line.planName}</span>

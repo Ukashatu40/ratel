@@ -69,6 +69,7 @@ class LineRowOut(BaseModel):
     plan_name: str
     state: str
     expires_at: int | None
+    pending_welcome_bytes: int = 0
 
 
 class LineCountsOut(BaseModel):

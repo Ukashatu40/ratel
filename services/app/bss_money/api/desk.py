@@ -212,6 +212,8 @@ def get_line_wallet(request: Request, line_id: LineId, _staff: FinanceReader) ->
 
 def _receipt(row: ReceiptRow, now: datetime) -> ReceiptOut:
     status = "Charged" if row.kind == "purchase" else "Credited"
+    if row.kind == "welcome" and row.data_bytes and row.valid_from is None:
+        status = "Waiting for connection"
     if row.valid_to is not None and row.valid_from is not None:
         if now >= row.valid_to:
             status = "Data expired"

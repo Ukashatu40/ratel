@@ -117,7 +117,7 @@ export default function SellSimScreen() {
           </fieldset>
           <OrderSummary welcome={welcome} sim={sim} msisdn={msisdn} plan={plan}>
             <div className="sell-kv"><span>Device</span><b>{deskPhone ? "Desk phone with WiFi" : "Phone"}</b></div>
-            <p className="muted" style={{ marginTop: 12 }}>{welcome ? "Airtime stays on the line after the data expires." : "Creating the line reserves the SIM and number. No wallet charge yet."}</p>
+            <p className="muted" style={{ marginTop: 12 }}>{welcome ? "The seven days start when the SIM first connects to Ratelplus. Airtime is available immediately." : "Creating the line reserves the SIM and number. No wallet charge yet."}</p>
             {create.isError && <div className="alert alert--danger" role="alert">Creation unconfirmed. Check Lines before retrying the same sale. {create.error.message}</div>}
             <div className="sell-actions" style={{ marginTop: 16 }}>
               <button type="button" className="btn btn--outline" disabled={create.isPending} onClick={() => setSetup(false)}>Back</button>

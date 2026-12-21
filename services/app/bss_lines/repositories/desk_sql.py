@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.bss_lines.domain.nin_match import NimcIdentity
 from app.bss_lines.models.lines import (
@@ -349,6 +349,7 @@ def _line(row: Line) -> LineRecord:
         state_before_suspension=row.state_before_suspension,
         expires_at=None if row.expires_at is None else _utc(row.expires_at),
         router_device=bool(row.router_device),
+        pending_welcome_bytes=row.welcome.pending if row.welcome else 0,
     )
 
 
@@ -516,6 +517,7 @@ class SqlDeskReadRepository:
         total = counts.get(state, 0) if state else sum(counts.values())
         statement = (
             select(Line, Customer.name, Plan.name)
+            .options(selectinload(Line.welcome))
             .join(Customer, Customer.customer_id == Line.customer_id)
             .join(Plan, Plan.plan_id == Line.plan_id)
             .where(*search)
@@ -537,6 +539,7 @@ class SqlDeskReadRepository:
                     plan_id=line.plan_id,
                     plan_name=plan_name,
                     state=line.state,
+                    pending_welcome_bytes=line.welcome.pending if line.welcome else 0,
                     expires_at=None if line.expires_at is None else _utc(line.expires_at),
                 )
                 for line, customer_name, plan_name in rows

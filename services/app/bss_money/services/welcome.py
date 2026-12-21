@@ -3,16 +3,15 @@
 from datetime import datetime
 
 from app.bss_lines.domain.welcome import AIRTIME_KOBO, DATA_BYTES, VALIDITY_DAYS
-from app.bss_money.domain.allowance import bucket_for
 from app.bss_money.domain.entries import EntryKind, new_posting
 from app.bss_money.domain.plans import Plan
 from app.bss_money.domain.purchase import OfferKind
-from app.bss_money.repositories.ports import LedgerRepository, PurchaseRepository
+from app.bss_money.repositories.ports import LedgerRepository, WelcomeRepository
 from app.bss_money.services.ledger import post_entry
 
 
 def grant_welcome(
-    purchases: PurchaseRepository,
+    purchases: WelcomeRepository,
     ledger: LedgerRepository,
     line_id: int,
     plan_id: int,
@@ -33,7 +32,5 @@ def grant_welcome(
     result = post_entry(ledger, new_posting(line_id, AIRTIME_KOBO, "welcome", reference))
     if result.replayed:
         return False
-    purchases.add_bucket(
-        line_id, bucket_for(plan, 0, now), entry_id=result.entry_id, offer_name=plan.name
-    )
+    purchases.defer_welcome(line_id, plan, result.entry_id, now)
     return True

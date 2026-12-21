@@ -756,6 +756,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `bss_money.api.voucher_batches` | RatelDesk | `desk_list_voucher_batches`, `desk_request_voucher_batch`, `desk_advance_voucher_batch`, `desk_print_voucher_batch`, `desk_lock_voucher_batch`, `desk_lookup_voucher`, `desk_lock_voucher` |
 | `bss_money.api.vouchers`, `payments` | RatelPay, voice VM | `bss_redeem_voucher`, `bss_start_payment`, `bss_get_payment`, `bss_paystack_webhook` (Paystack) |
 | `bss_money.api.bundles`, `pay_lines` | Voice VM | `bss_list_bundles`, `bss_get_airtime_options`, `bss_get_line_balance_by_number`, `bss_set_phone_renewal`, `bss_buy_bundle_by_number`, `bss_list_customer_sms`, `bss_mark_customer_sms_sent`, `bss_authorize_call`, `bss_end_call`, `bss_charge_sms` |
+| `bss_money.api.attachments` | core-cp connection observer | `network_confirm_connections` |
 | `network_watch.api` | `netwatch`; RatelDesk | `network_post_report`, `bss_get_network` |
 
 ## Known gaps

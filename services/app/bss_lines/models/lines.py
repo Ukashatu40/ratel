@@ -133,6 +133,32 @@ class Line(Base, TimestampMixin):
 
     customer: Mapped[Customer] = relationship(back_populates="lines")
     plan: Mapped[Plan] = relationship()
+    welcome: Mapped[WelcomeWindow | None] = relationship()
+
+
+class WelcomeWindow(Base):
+    """One entitlement per line. No expiring allowance exists until a confirmed attach."""
+
+    __tablename__ = "welcome_window"
+    __table_args__ = (
+        CheckConstraint("data_bytes > 0 AND validity_days > 0", name="positive_welcome"),
+        CheckConstraint("started_at IS NULL OR started_at >= armed_at", name="ordered_welcome"),
+    )
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.line_id"), primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.plan_id"), nullable=False)
+    offer_name: Mapped[str] = mapped_column(String(80))
+    data_bytes: Mapped[int] = mapped_column(BigInteger)
+    validity_days: Mapped[int] = mapped_column(Integer)
+    # NULL for a data-only replacement. Never create another airtime entry on attach.
+    entry_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    paid_before_attach: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    armed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bucket_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+
+    @property
+    def pending(self) -> int:
+        return self.data_bytes if self.started_at is None else 0
 
 
 class LineAudit(Base, TimestampMixin):

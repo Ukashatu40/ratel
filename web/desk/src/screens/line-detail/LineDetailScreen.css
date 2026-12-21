@@ -27,3 +27,8 @@
 .ld-renewal { justify-content: space-between; padding: 16px 20px; }
 .ld-renewal .muted { margin-top: 4px; font-size: 14px; }
 .ld-renewal-actions { justify-content: flex-end; margin-top: 20px; }
+
+.ld-status, .ld-status > span { display: inline-flex; align-items: center; gap: 8px; }
+.ld-status { flex-wrap: wrap; gap: 6px 18px; margin-inline-start: 8px; vertical-align: middle; }
+.ld-status > span { font-size: 14px; font-weight: 500; letter-spacing: normal; }
+@media (max-width: 640px) { .ld-status { display: flex; margin: 8px 0 0; } }

@@ -44,6 +44,7 @@ erDiagram
     line ||--o{ payment : "is topped up by"
     line |o--o{ voucher : redeems
     line ||--o{ line_audit : "is audited by"
+    line ||--o| welcome_window : "reserves welcome data until first connection"
     line ||--o{ customer_sms : "is told by"
     usage_record ||--o| usage_rating : "is rated once"
     line ||--o{ usage_rating : "is billed for"

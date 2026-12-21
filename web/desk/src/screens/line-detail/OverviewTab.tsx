@@ -24,6 +24,10 @@ const DIFFERENCE: Record<NetworkDifference, string> = {
 // The ring and its two lines of text, from RatelBSS's allowance buckets.
 function allowanceView(line: LineDetail): { fraction: number; label: string; sub: string; text: string; validity: string } {
   if (line.state === "awaiting_activation") return { fraction: 0, label: "–", sub: "not started", text: line.planName, validity: "Not started" };
+  if (line.pendingWelcomeBytes && (line.state === "active" || line.state === "expired") && !line.allowanceTotalBytes) return {
+    fraction: 0, label: "–", sub: "waiting", text: `${formatBytesAuto(line.pendingWelcomeBytes)} welcome data`,
+    validity: "7 days from the first successful network connection",
+  };
   const total = line.allowanceTotalBytes;
   if (total > 0) {
     const fraction = line.allowanceUsedBytes / total;
@@ -43,9 +47,9 @@ function allowanceView(line: LineDetail): { fraction: number; label: string; sub
 // The data APN is "ratelplus.net" (ADR 0017); RatelLink may still report the old name "internet" during the rename.
 const DATA_APNS = ["ratelplus.net", "internet"];
 const internetText = (n: NetworkCheck): string =>
-  n.status !== "active" ? "None" : !n.apns.some((a) => DATA_APNS.includes(a)) ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `On, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "On";
+  n.status !== "active" ? "None" : !n.apns.some((a) => DATA_APNS.includes(a)) ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `Provisioned, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "Provisioned";
 
-function NetworkRows({ lineKey }: { lineKey: string }) {
+function NetworkRows({ lineKey, state }: { lineKey: string; state: LineDetail["state"] }) {
   // Its own query: RatelLink not answering leaves the rest of the page working. Under ["line", key], so a care action refreshes it.
   const { data, isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ["line", lineKey, "network"],
@@ -80,7 +84,8 @@ function NetworkRows({ lineKey }: { lineKey: string }) {
   const [sTone, sText] = STATUS[data.status];
   return (
     <>
-      <div className="ld-kv"><span>Internet</span><span>{internetText(data)}</span></div>
+      <div className="ld-kv"><span>Data APN</span><span>{internetText(data)}</span></div>
+      {state === "expired" && <div className="ld-kv"><span>Internet policy</span><span>Restricted until a data plan starts</span></div>}
       <div className="ld-kv"><span>Static IP address</span><span>{data.ueIp ?? "Not assigned"}</span></div>
       <div className="ld-kv"><span>Provisioning</span><Badge tone={sTone}>{sText}</Badge></div>
       <div className="ld-kv"><span>Network check</span><Badge tone={data.matches ? "green" : "red"}>{data.matches ? "Matches RatelLink" : "Does not match"}</Badge></div>
@@ -152,12 +157,11 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
       {line.state === "out_of_data" && (
         <div className="ld-info">The data allowance is used up, so the internet is slowed or off. Calls still work. Buying a bundle or a new plan returns the line to active.</div>
       )}
-      {line.state === "expired" && (
-        <div className="ld-info">
-          The plan has ended. The line stays on the network without internet: calls and texts still work, paid from airtime, and 555 loads a
-          recharge card. Buying a plan brings the internet back. If the network check below says RatelLink gives it no service, it expired
-          before this rule was deployed and stays off the network until it is renewed.
-        </div>
+      {!!line.pendingWelcomeBytes && (line.state === "active" || line.state === "expired") && (
+        <div className="ld-info">{formatBytesAuto(line.pendingWelcomeBytes)} of welcome data is reserved. Its seven days start when the SIM next connects to Ratelplus. SIM status shows provisioning, not live coverage.</div>
+      )}
+      {line.state === "expired" && !line.pendingWelcomeBytes && (
+        <div className="ld-info">The plan has ended. The SIM stays active for calls, SMS and 555. A new data plan restores internet access. SIM status does not confirm live coverage.</div>
       )}
       <div className="ld-grid">
         <section className="card ld-ring">
@@ -184,7 +188,7 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
           <h2>Line profile</h2>
           <DeviceRow line={line} lineKey={lineKey} />
           <div className="ld-kv"><span>Speed profile (plan)</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
-          <NetworkRows lineKey={lineKey} />
+          <NetworkRows lineKey={lineKey} state={line.state} />
         </section>
       </div>
     </>
