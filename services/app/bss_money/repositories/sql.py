@@ -753,7 +753,10 @@ class SqlPurchaseRepository:
 
     def get_offer(self, kind: OfferKind, offer_id: int) -> Plan | BundleOffer | None:
         if kind is OfferKind.PLAN:
-            plan = self._session.get(PlanRow, offer_id)
+            # Keep the sale terms stable until the line change and debit commit.
+            plan = self._session.get(
+                PlanRow, offer_id, with_for_update={"read": True}, populate_existing=True
+            )
             if plan is None or plan.state != "on_sale":
                 return None
             return _plan_offer(plan)

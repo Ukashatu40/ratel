@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -20,8 +21,9 @@ from app.bss_lines.api.staff import router as staff_router
 from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_lines.repositories.sql import SqlLinesRepository
+from app.bss_lines.services import plan_change
 from app.bss_lines.services.bia_client import BiaClient
-from app.bss_lines.services.ratel_link_client import RatelLinkClient
+from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkError
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.desk import router as money_desk_router
@@ -67,7 +69,7 @@ from app.network_watch.domain.reports import parse_sites
 from app.network_watch.repositories.sql import SqlNetworkRepository
 from common.errors import install_error_handlers
 from common.http import install_request_context
-from common.logging import configure_logging
+from common.logging import configure_logging, log_event
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -180,15 +182,65 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.welcome_grant = welcome_grant
 
+    # A data speed write shares the line lock with prepaid checks. Keep its deadline short.
+    link_key = settings.ratel_link_api_key
+    app.state.phone_speed_client = (
+        RatelLinkClient(settings.ratel_link_base_url, link_key.get_secret_value(), timeout=0.5)
+        if link_key is not None
+        else None
+    )
+
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
-        # One transaction per purchase: the debit, its VAT entry and the bucket go together or not.
-        with app.state.session_factory() as session, session.begin():
-            yield PurchaseRepositories(
-                purchases=SqlPurchaseRepository(session),
-                ledger=SqlLedgerRepository(session),
-                sms=SqlCustomerSmsRepository(session),
+        attempted: tuple[int, str] | None = None
+        client = app.state.phone_speed_client
+        try:
+            with app.state.session_factory() as session, session.begin():
+                lines = SqlLinesRepository(session, request_commits=True)
+
+                def switch_plan(line_id: int, plan_id: int, channel: str, bucket_id: int) -> None:
+                    nonlocal attempted
+                    send = plan_change.stage_phone_change(lines, line_id, plan_id, channel)
+                    # Validate all writes locally before making the only external change.
+                    session.flush()
+                    if send:
+                        key = f"phone-plan-{line_id}-{bucket_id}"
+                        if client is not None:
+                            attempted = (line_id, key)
+                        plan_change.sync_active_speed(lines, client, line_id, key)
+
+                yield PurchaseRepositories(
+                    purchases=SqlPurchaseRepository(session),
+                    ledger=SqlLedgerRepository(session),
+                    sms=SqlCustomerSmsRepository(session),
+                    switch_plan=switch_plan,
+                )
+        except Exception as exc:
+            # A lost RatelLink reply or failed DB commit can leave the network ahead.
+            # Re-lock after rollback and send the actual committed profile, never a stale one.
+            refused = isinstance(exc, RatelLinkError) and exc.status in (
+                400,
+                401,
+                403,
+                404,
+                409,
+                422,
             )
+            if attempted is not None and not refused:
+                repair_line, repair_key = attempted
+                try:
+                    with app.state.session_factory() as repair, repair.begin():
+                        plan_change.sync_active_speed(
+                            SqlLinesRepository(repair), client, repair_line, repair_key + "-sync"
+                        )
+                except Exception:
+                    log_event(
+                        logging.getLogger("ratel.bss.lines"),
+                        logging.ERROR,
+                        "line.plan.speed_sync_failed",
+                        line_id=repair_line,
+                    )
+            raise
 
     app.state.purchase_scope = purchase_scope
 

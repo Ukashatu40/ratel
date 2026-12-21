@@ -66,6 +66,7 @@ def purchase_sms(
     bucket_id: int,
     offer_name: str,
     is_plan: bool,
+    plan_changed: bool = False,
     data_bytes: int,
     valid_to: datetime,
     balance_kobo: int,
@@ -75,6 +76,8 @@ def purchase_sms(
         f"Balance {naira(max(balance_kobo, 0))}. Text MENU to 555."
     )
     name = " ".join(offer_name.split())
+    if plan_changed and name:
+        name = f"New plan - {name}"
     if (
         not name
         or not name.isascii()
@@ -82,4 +85,6 @@ def purchase_sms(
         or len(name) + len(rest) > SMS_LIMIT
     ):
         name = "Your plan" if is_plan else "Your bundle"
+        if plan_changed:
+            name = "Your new plan"
     return MoneySms(SmsKind.PURCHASE, f"purchase:{bucket_id}", check_text(name + rest))

@@ -418,6 +418,8 @@ class PurchaseRepositories:
     purchases: PurchaseRepository
     ledger: LedgerRepository
     sms: CustomerSmsRepository  # the purchase SMS, queued with the bucket (domain/money_sms.py)
+    # Only the phone endpoint changes a base plan as part of the purchase.
+    switch_plan: Callable[[int, int, str, int], None] | None = None
 
 
 PurchaseScope = Callable[[], AbstractContextManager[PurchaseRepositories]]

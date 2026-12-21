@@ -31,8 +31,9 @@ CARD <card number> <PIN>   older cards use a 20-digit number and a 14-digit PIN
 
 The catalogue comes from RatelDesk through ratel-app. The phone service requests
 `/v1/pay/bundles?include_plans=true&channel=sms` or the equivalent for `ussd`. Only paid offers
-published on the requested channel appear. A plan purchase adds a data allowance to the line
-and leaves its base plan unchanged. Airtime reserved for a call stays reserved.
+published on the requested channel appear. A confirmed plan purchase sets the line's base plan for future renewals and adds the new data.
+Existing data keeps its original expiry. Buying a bundle leaves the base plan alone. A repeat
+confirmation cannot switch the line back. Airtime reserved for calls stays reserved.
 
 Plan numbers are stable catalogue IDs. The newest quote replaces any pending quote for the
 same number. Confirmation only works from that number. A restart clears pending SMS quotes

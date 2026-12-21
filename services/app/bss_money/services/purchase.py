@@ -6,9 +6,9 @@ One transaction does all of it, so a purchase is whole or not at all:
   the VAT (docs/PRODUCT_RULES.md), both under one reference;
 - one allowance bucket is created, valid from now for the offer's validity.
 
-It does **not** touch the line's state or RatelLink. A line that was out of data or expired is
-brought back by the rating job, which sees the new allowance on its next run (and retries if
-RatelLink was down), so a RatelLink outage never undoes a payment.
+A confirmed phone plan purchase also changes the base plan and records the move. The network
+receives a speed change only when necessary. Existing allowances keep their original expiries.
+A depleted line is restored using the new plan after commit by the normal rating path.
 
 Idempotent: the same `reference` again changes nothing and returns the first result (`replayed`).
 Nothing here logs a name, a phone number or a balance.
@@ -105,7 +105,12 @@ def buy_offer(
             raise OfferNotAvailable("not sold on this channel")
         if expected_price_kobo is not None and expected_price_kobo != offer.price_kobo:
             raise OfferNotAvailable("price changed since confirmation")
-        return _buy_locked(
+        switching = (
+            channel in ("sms", "ussd")
+            and isinstance(offer, Plan)
+            and offer.plan_id != line.plan.plan_id
+        )
+        result = _buy_locked(
             repositories,
             line_id,
             kind,
@@ -114,7 +119,15 @@ def buy_offer(
             now,
             vat_rate_bps,
             respect_call_holds=channel is not None,
+            switching=switching,
         )
+        if switching and channel is not None and not result.replayed:
+            if repositories.switch_plan is None or result.bucket_id is None:
+                raise LineCannotBuy("phone plan switching is unavailable")
+            repositories.switch_plan(line_id, offer_id, channel, result.bucket_id)
+    if not result.replayed:
+        _log_purchase(line_id, kind, offer_id, result)
+    return result
 
 
 def renew_plan_if_covered(
@@ -144,12 +157,16 @@ def renew_plan_if_covered(
         if plan is None or plan.price_kobo <= 0:
             return None
         balance = repositories.ledger.balance(line_id) or 0
-        if balance < plan.price_kobo:
+        # Renewals must leave enough for calls that have not settled yet.
+        if balance - repositories.purchases.held_kobo(line_id, now) < plan.price_kobo:
             return None
         reference = f"auto-renew-{line_id}-{int(now.timestamp())}"
-        return _buy_locked(
+        result = _buy_locked(
             repositories, line_id, OfferKind.PLAN, plan, reference, now, vat_rate_bps
         )
+    if not result.replayed:
+        _log_purchase(line_id, OfferKind.PLAN, line.plan.plan_id, result)
+    return result
 
 
 def _offer(repositories: PurchaseRepositories, kind: OfferKind, offer_id: int) -> Plan | Bundle:
@@ -176,6 +193,7 @@ def _buy_locked(
     vat_rate_bps: int,
     *,
     respect_call_holds: bool = False,
+    switching: bool = False,
 ) -> PurchaseResult:
     price = offer.price_kobo
     net, vat = split_vat(price, vat_rate_bps)
@@ -219,6 +237,7 @@ def _buy_locked(
         bucket_id=bucket_id,
         offer_name=offer.name,
         is_plan=isinstance(offer, Plan),
+        plan_changed=switching,
         data_bytes=bucket.data_bytes_total,
         valid_to=bucket.valid_to,
         balance_kobo=balance - price,
@@ -226,18 +245,21 @@ def _buy_locked(
     repositories.sms.add(
         line_id=line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
     )
+    return PurchaseResult(price, net, vat, balance - price, bucket_id, bucket.valid_to, offer.name)
+
+
+def _log_purchase(line_id: int, kind: OfferKind, offer_id: int, result: PurchaseResult) -> None:
     log_event(
         log,
         logging.INFO,
         "purchase.completed",
         line_id=line_id,
         kind=kind.value,
-        offer_id=getattr(offer, "plan_id", None) or getattr(offer, "bundle_id", None),
-        price_kobo=price,
-        vat_kobo=vat,
-        bucket_id=bucket_id,
+        offer_id=offer_id,
+        price_kobo=result.price_kobo,
+        vat_kobo=result.vat_kobo,
+        bucket_id=result.bucket_id,
     )
-    return PurchaseResult(price, net, vat, balance - price, bucket_id, bucket.valid_to, offer.name)
 
 
 def _require_utc(now: datetime) -> None:
