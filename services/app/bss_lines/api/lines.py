@@ -253,6 +253,81 @@ def set_router_mode(
     return _the_line(session, line_id)
 
 
+class RenewalOut(BaseModel):
+    plan_id: int
+    name: str
+    price_kobo: int
+    enabled: bool
+    version: int
+    can_enable: bool
+
+
+class RenewalChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    plan_id: int = Field(ge=1, strict=True)
+    price_kobo: int = Field(ge=0, strict=True)
+    version: int = Field(ge=0, strict=True)
+
+
+def renewal_status(
+    lines: SqlLinesRepository,
+    line_id: int,
+    *,
+    change: RenewalChange | None = None,
+    actor: str | None = None,
+    msisdn: str | None = None,
+) -> RenewalOut:
+    line = lines.get(line_id)
+    if line is None or (msisdn and (line.msisdn != msisdn or line.state == LineState.TERMINATED)):
+        raise _not_found()
+    plan = line.plan
+    available = (
+        line.state in (LineState.ACTIVE, LineState.OUT_OF_DATA, LineState.EXPIRED)
+        and plan.state == "on_sale"
+        and plan.price_kobo > 0
+    )
+    if change is not None:
+        if (
+            not actor
+            or line.state == LineState.TERMINATED
+            or change.version != line.renewal_version
+            or change.plan_id != line.plan_id
+            or (change.enabled and (not available or change.price_kobo != plan.price_kobo))
+        ):
+            raise ApiError(409, "conflict", "Line or plan changed. Check renewal status again.")
+        plan_change.record_renewal(lines, line, plan, actor, change.enabled)
+        lines.commit()
+    return RenewalOut(
+        plan_id=line.plan_id,
+        name=plan.name,
+        price_kobo=plan.price_kobo,
+        enabled=line.renewal_price_kobo == plan.price_kobo and plan.state == "on_sale",
+        version=line.renewal_version,
+        can_enable=available,
+    )
+
+
+@router.get("/lines/{line_id}/renewal")
+def get_renewal(
+    line_id: LineId,
+    staff: Annotated[StaffRecord, Depends(require(Permission.READ_LINES))],
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+) -> RenewalOut:
+    return renewal_status(lines, line_id)
+
+
+@router.post("/lines/{line_id}/renewal")
+def set_renewal(
+    line_id: LineId,
+    body: RenewalChange,
+    staff: Annotated[StaffRecord, Depends(require(Permission.SELL_OFFER))],
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> RenewalOut:
+    return renewal_status(lines, line_id, change=body, actor=f"staff:{staff.staff_id}")
+
+
 @router.post("/lines/{line_id}/plan", response_model=LineOut)
 def change_plan(
     line_id: LineId,

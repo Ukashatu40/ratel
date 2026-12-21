@@ -1222,6 +1222,64 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/renewal:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_desk_renewal
+      security: [{StaffSession: []}]
+      summary: Get automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_desk_renewal
+      security: [{StaffSession: []}]
+      summary: Set automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenewalChange"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/plan:
     post:
       tags: [RatelBSS]
@@ -2373,6 +2431,9 @@ paths:
         `data_valid_to` is the latest end among them, or null.
       parameters:
         - $ref: "#/components/parameters/PayMsisdn"
+        - name: include_renewal
+          in: query
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: The balance.
@@ -2387,6 +2448,36 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
         default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_phone_renewal
+      summary: Set automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/PayMsisdn"
+        - $ref: "#/components/parameters/RequiredIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhoneRenewalChange"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
           $ref: "#/components/responses/UnexpectedError"
   /v1/pay/lines/{msisdn}/purchases:
     post:
@@ -3091,6 +3182,36 @@ components:
           type: integer
         card_max_kobo:
           type: integer
+    Renewal:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version, name, can_enable]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+        name: {type: string}
+        can_enable: {type: boolean}
+    RenewalChange:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+    PhoneRenewalChange:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version, channel]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+        channel: {type: string, enum: [sms, ussd]}
     LineBalance:
       type: object
       required: [balance_kobo, data_bytes_left, data_valid_to]
@@ -3098,6 +3219,8 @@ components:
       properties:
         balance_kobo:
           type: integer
+        renewal:
+          $ref: "#/components/schemas/Renewal"
         data_bytes_left:
           type: integer
           minimum: 0
@@ -3235,6 +3358,7 @@ components:
       properties:
         plan_id: {type: integer, minimum: 1}
         expected_price_kobo: {type: integer, minimum: 1}
+        auto_renew: {type: boolean, default: false}
         channel: {type: string, enum: [sms, ussd]}
     BuyBundleByNumber:
       type: object

@@ -115,8 +115,16 @@ says only that usage intervals align to UTC.
 A confirmed plan purchase sets the new base plan as part of the same transaction as the airtime
 debit, data, receipt and history entry. The customer's existing data retains its expiry. A renewal
 of the current plan adds data without a plan change. A bundle, failed purchase or replay leaves
-the base plan alone. The switch does not enable automatic renewal. Where renewal is already enabled,
-the next renewal uses the new plan.
+the base plan alone. A new plan purchase is one-time unless the customer explicitly chooses
+automatic renewal. A one-time purchase or Desk plan change clears earlier consent. Renewals
+require both the rating switch and consent for the current price, including after a top-up.
+Existing lines start with no consent. Turning renewal off keeps all current allowances.
+
+Text STATUS or STOP to 555. RENEW ON quotes the current plan and requires ON plus the code.
+For PLAN purchases, YES plus the code buys once and AUTO plus the code opts in. Dial *123#
+and choose 5 to manage renewal or 3 to buy. Desk agents can change the setting from the line
+overview with customer approval. Line history records who changed it. With consent and
+enough available airtime, renewal can occur as soon as usable data runs out or expires.
 
 For an active line, only a different speed profile requires a RatelLink data update. A rejection
 rolls back the purchase. If a reply is lost, the app tries to reapply the committed profile under

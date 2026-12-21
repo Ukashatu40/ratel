@@ -22,3 +22,9 @@ export const changePlan = (key: string, planId: string, idempotencyKey: string):
 
 export const getReceipts = (key: string, filters: real.ReceiptFilters, before: number | null): Promise<real.ReceiptPage> =>
   isMock() ? Promise.resolve({ records: [], next_before: null }) : real.getReceipts(key, filters, before);
+
+
+export const getRenewal = (key: string): Promise<real.Renewal> =>
+  isMock() ? mock.mockRenewal(key) : real.getRenewal(key);
+export const setRenewal = (key: string, quote: real.Renewal, id: string): Promise<real.Renewal> =>
+  isMock() ? mock.mockRenewal(key, quote) : real.setRenewal(key, quote, id);

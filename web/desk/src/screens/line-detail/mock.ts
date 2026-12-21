@@ -113,6 +113,22 @@ export async function mockChangePlan(key: string, planId: string): Promise<void>
   const l = need(key);
   const plan = mockPlans.find((p) => p.planId === planId);
   if (!plan) throw new ApiError(404, "not_found", "No such plan.");
+  renewalChoices.delete(key);
   l.planId = plan.planId;
   l.planName = plan.name;
+}
+
+
+const renewalChoices = new Map<string, import("./realApi").Renewal>();
+export async function mockRenewal(key: string, quote?: import("./realApi").Renewal) {
+  const line = need(key);
+  const plan = mockPlans.find(p => p.planId === line.planId);
+  const current = renewalChoices.get(key) ?? {
+    plan_id: Number(line.planId), name: line.planName, price_kobo: plan?.priceKobo ?? 0,
+    enabled: false, version: 0, can_enable: !!plan,
+  };
+  if (!quote) return current;
+  const updated = { ...current, version: current.version + 1, enabled: !quote.enabled };
+  renewalChoices.set(key, updated);
+  return updated;
 }

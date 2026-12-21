@@ -510,6 +510,7 @@ class SqlRatingRepository:
             imsi=line.imsi,
             state=LineState(line.state),
             plan=_plan_offer(line.plan),
+            renewal_price_kobo=line.renewal_price_kobo,
         )
 
     def unrated_records(self, line: RatedLine, limit: int) -> list[UsageRecord]:
@@ -749,6 +750,7 @@ class SqlPurchaseRepository:
             imsi=line.imsi,
             state=LineState(line.state),
             plan=_plan_offer(line.plan),
+            renewal_price_kobo=line.renewal_price_kobo,
         )
 
     def get_offer(self, kind: OfferKind, offer_id: int) -> Plan | BundleOffer | None:

@@ -120,6 +120,9 @@ class Line(Base, TimestampMixin):
     imsi: Mapped[str] = mapped_column(String(15))
     msisdn: Mapped[str] = mapped_column(ForeignKey("number.msisdn", ondelete="RESTRICT"))
     plan_id: Mapped[int] = mapped_column(ForeignKey("plan.plan_id", ondelete="RESTRICT"))
+    # NULL means one-time. Consent never carries over to a different plan or price.
+    renewal_price_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    renewal_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     # a LineState value from domain.py
     state: Mapped[str] = mapped_column(String(30))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

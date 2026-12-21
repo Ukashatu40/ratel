@@ -97,6 +97,11 @@ def test_noc_and_auditors_change_nothing(factory: sessionmaker[Session], role: R
         client.post("/v1/customers", json={}, headers=key),
         client.post("/v1/lines", json={}, headers=key),
         client.post("/v1/lines/1/suspend", json={"reason": "test"}, headers=key),
+        client.post(
+            "/v1/lines/1/renewal",
+            json={"plan_id": 1, "price_kobo": 70000, "version": 0, "enabled": True},
+            headers=key,
+        ),
         client.post("/v1/lines/1/terminate", json={"reason": "test"}, headers=key),
         client.post("/v1/voucher-batches", json={}, headers=key),
         client.post("/v1/stock/sims/import", json={}, headers=key),

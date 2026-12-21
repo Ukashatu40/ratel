@@ -18,6 +18,7 @@ import { CallsTab } from "./CallsTab";
 import { ContinueSale } from "./ContinueSale";
 import { HistoryTab } from "./HistoryTab";
 import { OverviewTab } from "./OverviewTab";
+import { RenewalControl } from "./RenewalControl";
 import { ReceiptsTab } from "./ReceiptsTab";
 import { UsageTab } from "./UsageTab";
 import "./LineDetailScreen.css";
@@ -98,6 +99,9 @@ export default function LineDetailScreen() {
 
       {line.state === "awaiting_activation" && can("activate_line") && <ContinueSale line={line} />}
 
+      {tab === "overview" && line.state !== "terminated" && line.state !== "awaiting_activation" && (
+        <RenewalControl key={lineId} lineId={lineId} canEdit={can("sell_offer")} />
+      )}
       {tab === "overview" && <OverviewTab line={line} lineKey={lineId} />}
       {tab === "usage" && <UsageTab lineKey={lineId} />}
       {tab === "calls" && <CallsTab lineKey={lineId} msisdn={line.msisdn} />}

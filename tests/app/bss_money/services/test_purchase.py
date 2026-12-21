@@ -58,9 +58,9 @@ class Shop:
                 SqlCustomerSmsRepository(session),
             )
 
-    def seed(self, state: str = "active") -> SeededLine:
+    def seed(self, state: str = "active", *, auto_renew: bool = False) -> SeededLine:
         with Session(self.engine) as session, session.begin():
-            return seed_line(session, state=state)
+            return seed_line(session, state=state, auto_renew=auto_renew)
 
     def fund(self, line: SeededLine, kobo: int, reference: str = "fund-1") -> None:
         with Session(self.engine) as session, session.begin():
@@ -313,6 +313,22 @@ def _renew(shop: Shop, line: SeededLine):  # type: ignore[no-untyped-def]
     return renew_plan_if_covered(shop.scope, line_id=line.line_id, now=T0, vat_rate_bps=VAT)
 
 
+def test_new_price_needs_new_consent(shop: Shop, engine: Engine) -> None:
+    line = shop.seed(state="expired", auto_renew=True)
+    shop.fund(line, 200_000)
+    with Session(engine) as session, session.begin():
+        session.get_one(PlanRow, line.plan_id).price_kobo = 130_000
+    assert _renew(shop, line) is None
+    assert shop.balance(line) == 200_000
+
+
+def test_no_automatic_debit_without_consent(shop: Shop) -> None:
+    line = shop.seed(state="expired")
+    shop.fund(line, 120_000)
+    assert _renew(shop, line) is None
+    assert shop.balance(line) == 120_000
+
+
 def _spent(engine: Engine, line: SeededLine) -> None:
     with Session(engine) as session, session.begin():
         add_bucket(session, line, 500, used=500)
@@ -322,7 +338,7 @@ def _spent(engine: Engine, line: SeededLine) -> None:
 def test_a_covered_plan_is_bought_again_for_a_line_that_ran_out(
     shop: Shop, engine: Engine, state: str
 ) -> None:
-    line = shop.seed(state=state)
+    line = shop.seed(auto_renew=True, state=state)
     _spent(engine, line)
     shop.fund(line, 120_000)
 
@@ -338,7 +354,7 @@ def test_a_covered_plan_is_bought_again_for_a_line_that_ran_out(
 def test_renewal_happens_once_because_the_new_bucket_has_allowance(
     shop: Shop, engine: Engine
 ) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 500_000)
 
@@ -349,7 +365,7 @@ def test_renewal_happens_once_because_the_new_bucket_has_allowance(
 
 
 def test_no_renewal_when_the_wallet_falls_short(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 99_999)
     assert _renew(shop, line) is None
@@ -358,14 +374,14 @@ def test_no_renewal_when_the_wallet_falls_short(shop: Shop, engine: Engine) -> N
 
 @pytest.mark.parametrize("state", ["active", "awaiting_activation", "suspended", "terminated"])
 def test_only_a_line_that_ran_out_is_renewed(shop: Shop, engine: Engine, state: str) -> None:
-    line = shop.seed(state=state)
+    line = shop.seed(auto_renew=True, state=state)
     _spent(engine, line)
     shop.fund(line, 500_000)
     assert _renew(shop, line) is None
 
 
 def test_no_renewal_while_allowance_is_left_or_on_its_way(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     with Session(engine) as session, session.begin():
         add_bucket(session, line, 500, used=500)
         add_bucket(
@@ -376,7 +392,7 @@ def test_no_renewal_while_allowance_is_left_or_on_its_way(shop: Shop, engine: En
 
 
 def test_no_renewal_of_a_retired_plan(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 500_000)
     with Session(engine) as session, session.begin():
@@ -385,7 +401,7 @@ def test_no_renewal_of_a_retired_plan(shop: Shop, engine: Engine) -> None:
 
 
 def test_no_renewal_for_a_line_with_no_wallet_or_no_line(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     assert _renew(shop, line) is None
     assert renew_plan_if_covered(shop.scope, line_id=999, now=T0, vat_rate_bps=VAT) is None

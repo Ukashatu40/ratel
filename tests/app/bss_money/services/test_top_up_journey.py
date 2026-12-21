@@ -86,7 +86,7 @@ class Journey:
         self, state: str = "out_of_data", face: int = 120_000
     ) -> tuple[SeededLine, str, str]:
         with Session(self.engine) as session, session.begin():
-            line = seed_line(session, state=state)
+            line = seed_line(session, state=state, auto_renew=True)
             add_bucket(session, line, 500, used=500)
             [card] = issue(session, face=face)
         return line, card.card_number, card.pin

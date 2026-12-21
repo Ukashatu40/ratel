@@ -15,6 +15,8 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.bss_lines.api.deps import now_utc
+from app.bss_lines.api.lines import RenewalChange, RenewalOut, get_lines_repo, renewal_status
+from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_lines.services.plan_change import PlanNotOnSale
 from app.bss_lines.services.ratel_link_client import RatelLinkError
 from app.bss_money.api.dependencies import require_pay_key
@@ -48,6 +50,11 @@ class BalanceOut(BaseModel):
     balance_kobo: int
     data_bytes_left: int
     data_valid_to: int | None
+    renewal: RenewalOut | None = None
+
+
+class PhoneRenewal(RenewalChange):
+    channel: Literal["sms", "ussd"]
 
 
 class BuyBundleIn(BaseModel):
@@ -62,6 +69,7 @@ class BuyPlanIn(BaseModel):
 
     plan_id: int = Field(ge=1, strict=True)
     expected_price_kobo: int = Field(ge=1, strict=True)
+    auto_renew: bool = Field(default=False, strict=True)
     channel: Literal["sms", "ussd"]
 
 
@@ -153,18 +161,49 @@ def get_airtime(request: Request) -> AirtimeOut:
     )
 
 
-@router.get("/lines/{msisdn}/balance", response_model=BalanceOut)
-def get_balance(request: Request, msisdn: Msisdn) -> BalanceOut:
+@router.get("/lines/{msisdn}/balance", response_model=BalanceOut, response_model_exclude_unset=True)
+def get_balance(
+    request: Request,
+    msisdn: Msisdn,
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+    include_renewal: bool = False,
+) -> BalanceOut:
     """The line's airtime and the data it has left now."""
     scope: PayLineScope = request.app.state.pay_line_scope
     try:
         result = pay_lines.balance(scope, msisdn, now_utc(request))
+        renewal = None
+        if include_renewal:
+            line_id = pay_lines.line_id(scope, msisdn)
+            renewal = renewal_status(lines, line_id, msisdn=msisdn)
     except pay_lines.UnknownNumber:
         raise _unknown() from None
-    return BalanceOut(
+    response = BalanceOut(
         balance_kobo=result.balance_kobo,
         data_bytes_left=result.data_bytes_left,
         data_valid_to=None if result.data_valid_to is None else to_epoch(result.data_valid_to),
+    )
+
+    if renewal is not None:
+        response.renewal = renewal
+    return response
+
+
+# Keep renewal inside the voice-only proxy allowlist. No debit or purchase on this path.
+@router.post("/lines/{msisdn}/balance")
+def set_phone_renewal(
+    request: Request,
+    msisdn: Msisdn,
+    body: PhoneRenewal,
+    key: RequiredKey,
+    lines: Annotated[SqlLinesRepository, Depends(get_lines_repo)],
+) -> RenewalOut:
+    try:
+        line_id = pay_lines.line_id(request.app.state.pay_line_scope, msisdn)
+    except pay_lines.UnknownNumber:
+        raise _unknown() from None
+    return renewal_status(
+        lines, line_id, change=body, actor=f"selfcare:{body.channel}", msisdn=msisdn
     )
 
 
@@ -188,6 +227,7 @@ def buy_data(
             offer_id=offer_id,
             channel=body.channel,
             expected_price_kobo=expected,
+            auto_renew=isinstance(body, BuyPlanIn) and body.auto_renew,
             reference=f"{body.channel}:{key}",
             now=now_utc(request),
             vat_rate_bps=settings.vat_rate_bps,

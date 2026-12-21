@@ -492,7 +492,7 @@ def test_bundle_stale_quote_channel_and_call_hold_cannot_switch(client: TestClie
 
 def test_next_renewal_uses_new_plan_and_waits_for_reserved_airtime(client: TestClient):
     _other_plan(client)
-    assert _order(client, plan_id=2, expected_price_kobo=10000).status_code == 200
+    assert _order(client, plan_id=2, expected_price_kobo=10000, auto_renew=True).status_code == 200
     app = client.app.state  # type: ignore[attr-defined]
     now = datetime.now(UTC)
     with app.session_factory() as s, s.begin():
@@ -516,4 +516,46 @@ def test_next_renewal_uses_new_plan_and_waits_for_reserved_airtime(client: TestC
         s.get_one(CallReservation, 1).state = "settled"
     result = renew_plan_if_covered(app.purchase_scope, line_id=1, now=now, vat_rate_bps=750)
     assert result is not None and result.name == "Ratel Plus" and result.balance_kobo == 5000
-    assert len(_snapshot(client)[2]) == 1
+    assert len(_snapshot(client)[2]) == 2
+
+
+def test_stop_is_audited_rejects_stale_opt_in_and_prevents_later_debit(client: TestClient):
+    _phone_plan(client)
+    url = f"/v1/pay/lines/{MSISDN}/balance"
+    headers = {**AUTH, "Idempotency-Key": "preference"}
+
+    def choice(enabled: bool):
+        data = client.get(url + "?include_renewal=true", headers=AUTH).json()["renewal"]
+        return {k: data[k] for k in ("version", "plan_id", "price_kobo")} | {
+            "channel": "sms",
+            "enabled": enabled,
+        }
+
+    old = choice(True)
+    assert client.post(url, json=old).status_code == 401
+    assert client.post(url, headers=headers, json={**old, "enabled": "false"}).status_code == 422
+    assert client.post(url, headers=headers, json=old).json()["enabled"] is True
+    off = choice(False)
+    assert client.post(url, headers=headers, json=off).json()["enabled"] is False
+    assert client.post(url, headers=headers, json=old).status_code == 409
+    app = client.app.state  # type: ignore[attr-defined]
+    with app.session_factory() as s, s.begin():
+        s.get_one(Line, 1).state = "expired"
+    assert (
+        renew_plan_if_covered(
+            app.purchase_scope, line_id=1, now=datetime.now(UTC), vat_rate_bps=750
+        )
+        is None
+    )
+    assert _snapshot(client)[:2] == (1, 25000)
+    assert len(_snapshot(client)[2]) == 2
+
+
+def test_one_time_sale_clears_consent_and_replay_cannot_restore_it(client: TestClient):
+    _other_plan(client)
+    args = dict(plan_id=2, expected_price_kobo=10000)
+    assert _order(client, **args, auto_renew=True).status_code == 200
+    assert _order(client, **args, key="second").status_code == 200
+    assert _order(client, **args, auto_renew=True).json()["replayed"]
+    with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        assert s.get_one(Line, 1).renewal_price_kobo is None

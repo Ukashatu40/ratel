@@ -235,3 +235,22 @@ def test_speeds_are_sent_only_for_states_that_have_their_own() -> None:
         assert speeds_to_send(state, plan) is None
     plan.on_exhaustion = "stop"
     assert speeds_to_send("out_of_data", plan) is None
+
+
+def test_care_consent_is_audited_and_not_carried_to_a_new_plan(
+    client_with_seeded_line: TestClient,
+) -> None:
+    c = client_with_seeded_line
+    line_id = c.seeded_line_id  # type: ignore[attr-defined]
+    assert _activate(c, line_id).status_code == 200
+    url = f"/v1/lines/{line_id}/renewal"
+    status = c.get(url).json()
+    assert status["enabled"] is False
+    body = {k: status[k] for k in ("version", "plan_id", "price_kobo")} | {"enabled": True}
+    assert c.post(url, json=body).json()["enabled"]
+    assert _move(c, line_id, _plan(c, "Plus")).status_code == 200
+    assert c.post(url, json=body).status_code == 409
+    assert not c.get(url).json()["enabled"]
+    reasons = _reasons(c, line_id)
+    assert any("Auto-renewal ON" in r for r in reasons)
+    assert any("Auto-renewal OFF" in r for r in reasons)

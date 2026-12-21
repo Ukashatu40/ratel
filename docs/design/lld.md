@@ -748,14 +748,14 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |
 | `bss_lines.api.kyc`, `nin_check`, `reports` | RatelDesk | `bss_decide_kyc`, `bss_get_customer_history`, `bss_check_nin`, `bss_ncc_kyc_report` |
-| `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_change_line_plan`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |
+| `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_change_line_plan`, `bss_get_desk_renewal`, `bss_set_desk_renewal`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |
 | `bss_lines.api.stock` | RatelDesk | `desk_sim_stock_summary`, `desk_list_sim_batches`, `desk_import_sims`, `desk_number_inventory`, `desk_import_numbers` |
 | `bss_money.api.desk` | RatelDesk | `bss_get_line_usage`, `bss_get_line_calls`, `bss_get_line_wallet`, `bss_get_line_receipts`, `bss_get_line_allowance`, `bss_list_ledger`, `bss_wallet_summary`, `bss_dashboard` |
 | `bss_money.api.purchases` | RatelDesk | `bss_buy_offer` |
 | `bss_money.api.catalogue` | RatelDesk | `desk_get_catalogue`, `desk_create_offer`, `desk_retire_offer`, `desk_update_catalogue_settings`, `desk_list_catalogue_audit` |
 | `bss_money.api.voucher_batches` | RatelDesk | `desk_list_voucher_batches`, `desk_request_voucher_batch`, `desk_advance_voucher_batch`, `desk_print_voucher_batch`, `desk_lock_voucher_batch`, `desk_lookup_voucher`, `desk_lock_voucher` |
 | `bss_money.api.vouchers`, `payments` | RatelPay, voice VM | `bss_redeem_voucher`, `bss_start_payment`, `bss_get_payment`, `bss_paystack_webhook` (Paystack) |
-| `bss_money.api.bundles`, `pay_lines` | Voice VM | `bss_list_bundles`, `bss_get_airtime_options`, `bss_get_line_balance_by_number`, `bss_buy_bundle_by_number`, `bss_list_customer_sms`, `bss_mark_customer_sms_sent`, `bss_authorize_call`, `bss_end_call`, `bss_charge_sms` |
+| `bss_money.api.bundles`, `pay_lines` | Voice VM | `bss_list_bundles`, `bss_get_airtime_options`, `bss_get_line_balance_by_number`, `bss_set_phone_renewal`, `bss_buy_bundle_by_number`, `bss_list_customer_sms`, `bss_mark_customer_sms_sent`, `bss_authorize_call`, `bss_end_call`, `bss_charge_sms` |
 | `network_watch.api` | `netwatch`; RatelDesk | `network_post_report`, `bss_get_network` |
 
 ## Known gaps

@@ -137,6 +137,8 @@ Table line [headercolor: #1D4ED8] {
   imsi varchar(15) [not null]
   msisdn varchar(15) [not null]
   plan_id integer [not null]
+  renewal_price_kobo bigint
+  renewal_version integer [not null, default: 0]
   state varchar(30) [not null]
   expires_at timestamptz
   state_before_suspension varchar(30)
