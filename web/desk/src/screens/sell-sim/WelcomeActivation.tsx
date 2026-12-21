@@ -32,7 +32,7 @@ export function WelcomeActivation({ line, customerName, failed, onAnother }: Pro
         <div className="sell-kv"><span>Number</span><b>{formatMsisdn(line.msisdn)}</b></div>
         <div className="sell-kv"><span>Welcome data</span><b>{WELCOME_DATA_LABEL}</b></div>
         <div className="sell-kv"><span>Included airtime</span><b>₦500</b></div>
-        {active ? <p role="status" className="alert alert--ok" style={{ marginTop: 14 }}>Insert the SIM. Check mobile data and a call before handover.</p>
+        {active ? <p role="status" className="alert alert--ok" style={{ marginTop: 14 }}>Insert the SIM. The seven days start on first network connection. Check mobile data and a call before handover.</p>
           : (failed || retry.isError) && <p role="alert" className="alert alert--warn">
             Activation unconfirmed. This SIM is reserved. Retry activation on this line.
             {retry.isError && ` ${retry.error.message}`}

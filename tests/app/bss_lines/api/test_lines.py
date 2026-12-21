@@ -137,6 +137,7 @@ def test_activate_answers_with_the_line_as_the_contract_describes_it(
         "state",
         "state_before_suspension",
         "expires_at",
+        "pending_welcome_bytes",
         "router_device",
     }
     assert response.json()["state"] == "active"

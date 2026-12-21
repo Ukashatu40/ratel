@@ -65,6 +65,7 @@ export function buildLineDetail(line: WireLine, customerName: string, plan: Wire
     })),
     speedUlMbps: plan?.speed_ul_mbps ?? 0, speedDlMbps: plan?.speed_dl_mbps ?? 0,
     routerDevice: line.router_device ?? false,
+    ...(line.pending_welcome_bytes ? { pendingWelcomeBytes: line.pending_welcome_bytes } : {}),
     dailyUsage: Array.from({ length: 7 }, (_, i) => {
       const date = watDate(now - (6 - i) * DAY);
       return { date, bytes: perDay.get(date) ?? 0 };

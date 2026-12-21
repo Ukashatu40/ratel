@@ -14,7 +14,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast as type_cast
 
 from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, update
@@ -23,9 +23,9 @@ from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.bss_lines.domain.customer_sms import SmsKind
-from app.bss_lines.domain.state_machine import LineState
+from app.bss_lines.domain.state_machine import LineState, validate_transition
 from app.bss_lines.models.lines import Bundle as BundleRow
-from app.bss_lines.models.lines import CustomerSms, Line
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, WelcomeWindow
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
@@ -531,10 +531,23 @@ class SqlRatingRepository:
             .order_by(UsageRecordModel.period_start, UsageRecordModel.id)
             .limit(limit)
         )
+        grant = self._session.get(WelcomeWindow, line.line_id)
+        # Meter intervals may straddle the LTE attach. Do not lose the first interval
+        # to a delayed report, or change the price/validity of unrelated paid buckets.
+        if grant is not None and grant.started_at is None and line.state == LineState.ACTIVE:
+            if not self._session.scalar(
+                select(AllowanceBucket.bucket_id)
+                .where(AllowanceBucket.line_id == line.line_id)
+                .limit(1)
+            ):
+                return []
+        first = _utc(grant.started_at) if grant and grant.started_at else None
         return [
             UsageRecord(
                 record_id=str(row.id),
-                period_start=_utc(row.period_start),
+                period_start=first
+                if first and _utc(row.period_start) < first < _utc(row.period_end)
+                else _utc(row.period_start),
                 bytes_up=row.bytes_up,
                 bytes_down=row.bytes_down,
             )
@@ -655,6 +668,13 @@ class SqlCustomerSmsRepository:
             for sms, line in rows:
                 after = sms.sms_id
                 text = sms.text
+                # Do not tell a returning customer that the replaced allowance just ended.
+                if (
+                    sms.kind in ordinary
+                    and line.welcome is not None
+                    and _utc(sms.created_at) < _utc(line.welcome.armed_at)
+                ):
+                    continue
                 if sms.kind in reminders or (
                     sms.kind in ordinary and line.renewal_price_kobo is not None
                 ):
@@ -860,7 +880,80 @@ class SqlPurchaseRepository:
         ).one_or_none()
         return None if row is None else (OfferKind(row[0]), row[1])
 
+    def defer_welcome(self, line_id: int, plan: Plan, entry_id: int, now: datetime) -> None:
+        self._session.add(
+            WelcomeWindow(
+                line_id=line_id,
+                plan_id=plan.plan_id,
+                entry_id=entry_id,
+                armed_at=now,
+                offer_name=plan.name,
+                data_bytes=plan.data_bytes,
+                validity_days=plan.validity_days,
+            )
+        )
+        self._session.flush()
+
+    def confirm_attach(self, imsi: str, at: datetime) -> None:
+        # Lock in the same order as purchases and rating. Never trust a line number, price
+        # or duration from the observer. Replays and events from a previous owner are inert.
+        line = self._session.scalar(
+            select(Line)
+            .join(WelcomeWindow, WelcomeWindow.line_id == Line.line_id)
+            .where(
+                Line.imsi == imsi,
+                Line.state.in_(_IN_SERVICE),
+                WelcomeWindow.armed_at <= at,
+                WelcomeWindow.started_at.is_(None),
+            )
+            .with_for_update(of=Line)
+            .execution_options(populate_existing=True)
+        )
+        if line is None:
+            return
+        grant = self._session.get(
+            WelcomeWindow, line.line_id, with_for_update=True, populate_existing=True
+        )
+        if grant is None or grant.started_at is not None or at < _utc(grant.armed_at):
+            return
+        row = AllowanceBucket(
+            line_id=line.line_id,
+            source_kind="plan",
+            source_id=grant.plan_id,
+            data_bytes_total=grant.data_bytes,
+            data_bytes_used=0,
+            valid_from=at,
+            valid_to=at + timedelta(days=grant.validity_days),
+        )
+        self._session.add(row)
+        self._session.flush()
+        if grant.entry_id is not None:
+            self._session.add(
+                AllowanceReceipt(
+                    entry_id=grant.entry_id, bucket_id=row.bucket_id, offer_name=grant.offer_name
+                )
+            )
+        grant.bucket_id = row.bucket_id
+        grant.started_at = at
+        # Expired SIMs are already provisioned (ADR 0016). Only release the data gate.
+        if line.state == LineState.EXPIRED.value:
+            validate_transition(LineState.EXPIRED, LineState.ACTIVE)
+            self._session.add(
+                LineAudit(
+                    line_id=line.line_id,
+                    from_state=line.state,
+                    to_state=LineState.ACTIVE.value,
+                    actor="system:welcome",
+                    reason="Welcome data started on network connection",
+                )
+            )
+            line.state = LineState.ACTIVE.value
+        self._session.flush()
+
     def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
+        waiting = self._session.get(WelcomeWindow, line_id)
+        if waiting is not None and waiting.started_at is None:
+            waiting.paid_before_attach = True
         row = AllowanceBucket(
             line_id=line_id,
             source_kind=bucket.source_kind.value,
@@ -1045,9 +1138,13 @@ class SqlMoneyReadRepository:
                 h.running,
                 tax.amount_kobo.label("tax"),
                 channel.label("channel"),
-                r.offer_name,
-                b.source_kind,
-                b.data_bytes_total,
+                func.coalesce(r.offer_name, WelcomeWindow.offer_name).label("offer_name"),
+                case((WelcomeWindow.line_id.is_not(None), "plan"), else_=b.source_kind).label(
+                    "source_kind"
+                ),
+                func.coalesce(b.data_bytes_total, WelcomeWindow.data_bytes).label(
+                    "data_bytes_total"
+                ),
                 b.data_bytes_used,
                 b.valid_from,
                 b.valid_to,
@@ -1061,6 +1158,10 @@ class SqlMoneyReadRepository:
                     tax.kind == "vat",
                     tax.reference == h.reference,
                 ),
+            )
+            .outerjoin(
+                WelcomeWindow,
+                and_(WelcomeWindow.entry_id == h.entry_id, WelcomeWindow.line_id == line_id),
             )
             .outerjoin(r, r.entry_id == h.entry_id)
             .outerjoin(b, and_(b.bucket_id == r.bucket_id, b.line_id == line_id))

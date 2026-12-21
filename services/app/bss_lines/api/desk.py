@@ -125,6 +125,7 @@ class LineOut(BaseModel):
     state_before_suspension: str | None
     expires_at: int | None
     router_device: bool
+    pending_welcome_bytes: int = 0
 
 
 def _customer_out(c: CustomerRecord) -> CustomerOut:
@@ -151,6 +152,7 @@ def line_out(line: LineRecord) -> LineOut:
         state_before_suspension=line.state_before_suspension,
         expires_at=None if line.expires_at is None else to_epoch(line.expires_at),
         router_device=line.router_device,
+        pending_welcome_bytes=line.pending_welcome_bytes,
     )
 
 

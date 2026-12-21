@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bss_lines.api.lines import get_client
-from app.bss_lines.models.lines import Customer, CustomerSms, Line, LineAudit, Plan
+from app.bss_lines.models.lines import Customer, CustomerSms, Line, LineAudit, Plan, WelcomeWindow
 from app.bss_lines.services.ratel_link_client import RatelLinkError
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry, Wallet
@@ -66,6 +67,42 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
     assert len(network.calls) == 1
     (grant,) = desk.get("/v1/lines/1/receipts?kind=welcome").json()["records"]
     assert grant["amount_kobo"] == 50_000 and grant["balance_before_kobo"] == 0
+    assert grant["data_bytes"] == 3_000_000_000 and grant["valid_from"] is grant["valid_to"] is None
+    assert grant["status"] == "Waiting for connection"
+    assert desk.get("/v1/lines/1").json()["pending_welcome_bytes"] == 3_000_000_000
+    assert desk.get("/v1/lines").json()["lines"][0]["pending_welcome_bytes"] == 3_000_000_000
+    with factory() as s:
+        assert not s.scalars(select(AllowanceBucket)).all()
+        assert s.get_one(Wallet, 1).balance_kobo == 50_000
+    later = NOW + timedelta(days=21, seconds=15)
+    desk.app.state.clock = lambda: later + timedelta(seconds=10)
+    key = "synthetic-only-test" * 3
+    desk.app.state.settings.welcome_attach_key = SecretStr(key)
+
+    def event(at: datetime, imsi: str = "621000000000001"):
+        return {"imsi": imsi, "at_us": int(at.timestamp() * 1_000_000)}
+
+    def send(items, token=key):
+        return desk.put(
+            "/v1/network/reports",
+            json={"connections": items},
+            headers={"Authorization": "Bearer " + token},
+        )
+
+    assert desk.options("/v1/network/reports").headers["allow"] == "POST, PUT, OPTIONS"
+    assert send([event(later)], "wrong").status_code == 401
+    assert send([event(later + timedelta(hours=1))]).status_code == 422
+    assert (
+        send([event(NOW - timedelta(seconds=1)), event(later, "621000000000002")]).status_code
+        == 200
+    )
+    with factory() as s:
+        assert s.get_one(WelcomeWindow, 1).started_at is None
+    assert send([event(later + timedelta(seconds=3)), event(later)]).status_code == 200
+    assert send([event(later + timedelta(seconds=4))]).status_code == 200
+    desk = signed_in(desk.app, "agent@example.test")
+    assert desk.get("/v1/lines/1").json()["pending_welcome_bytes"] == 0
+    (grant,) = desk.get("/v1/lines/1/receipts?kind=welcome").json()["records"]
     assert (
         grant["data_bytes"] == 3_000_000_000 and grant["valid_to"] - grant["valid_from"] == 604800
     )
@@ -73,8 +110,8 @@ def test_grant_once_with_no_wallet_or_sale(factory, network, desk):
     with factory() as s:
         b = s.scalars(select(AllowanceBucket)).one()
         assert b.data_bytes_total == 3_000_000_000 and b.data_bytes_used == 0
-        assert b.valid_from.replace(tzinfo=UTC) == NOW
-        assert b.valid_to.replace(tzinfo=UTC) == NOW + timedelta(days=7)
+        assert b.valid_from.replace(tzinfo=UTC) == later
+        assert b.valid_to.replace(tzinfo=UTC) == later + timedelta(days=7)
         assert s.get_one(Wallet, 1).balance_kobo == 50_000
         entry = s.scalars(select(LedgerEntry)).one()
         assert (entry.kind, entry.amount_kobo, entry.reference) == ("welcome", 50_000, "welcome:1")
@@ -179,3 +216,35 @@ def test_amount_cannot_come_from_desk_or_anonymous_call(factory, desk):
     assert start(signed_in(desk.app, add_staff(factory, "auditor"))).status_code == 403
     with factory() as s:
         assert s.scalar(select(LedgerEntry)) is None
+
+
+def test_only_first_real_connection_releases_data_and_replaces_no_airtime(factory, desk):
+    from app.bss_lines.repositories.data_gate_sql import stopped_imsis
+    from app.bss_money.repositories.sql import SqlPurchaseRepository
+
+    with factory() as s, s.begin():
+        line = s.get_one(Line, 1)
+        line.state = "expired"
+        s.add(
+            WelcomeWindow(
+                line_id=1,
+                plan_id=1,
+                offer_name="Original weekly",
+                data_bytes=2_000_000_000,
+                validity_days=7,
+                armed_at=NOW,
+            )
+        )
+        s.flush()
+        assert stopped_imsis(s) == [line.imsi]
+        repo = SqlPurchaseRepository(s)
+        repo.confirm_attach(line.imsi, NOW - timedelta(days=1))
+        assert line.state == "expired"
+        repo.confirm_attach(line.imsi, NOW + timedelta(days=5))
+        repo.confirm_attach(line.imsi, NOW + timedelta(days=11))
+        assert line.state == "active"
+        assert stopped_imsis(s) == []
+        assert not s.scalars(select(LedgerEntry)).all()
+        b = s.scalars(select(AllowanceBucket)).one()
+        assert b.data_bytes_total == 2_000_000_000 and b.data_bytes_used == 0
+        assert b.valid_to.replace(tzinfo=UTC) == NOW + timedelta(days=12)

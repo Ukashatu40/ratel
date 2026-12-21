@@ -194,6 +194,7 @@ class LineRecord:
     state_before_suspension: str | None
     expires_at: datetime | None
     router_device: bool = False
+    pending_welcome_bytes: int = 0
 
 
 class LineSalesRepository(Protocol):
@@ -250,6 +251,7 @@ class LineRow:
     plan_name: str
     state: str
     expires_at: datetime | None
+    pending_welcome_bytes: int = 0
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bss_lines.domain.data_gate import GATED_STATES, data_stopped
-from app.bss_lines.models.lines import Line, Plan
+from app.bss_lines.models.lines import Line, Plan, WelcomeWindow
 
 
 def stopped_imsis(session: Session) -> list[str]:
@@ -16,6 +16,15 @@ def stopped_imsis(session: Session) -> list[str]:
         .join(Plan, Plan.plan_id == Line.plan_id)
         .where(Line.state.in_(GATED_STATES))
     ).all()
-    return sorted(
-        {imsi for imsi, state, on_exhaustion in rows if data_stopped(state, on_exhaustion)}
+    stopped = {imsi for imsi, state, on_exhaustion in rows if data_stopped(state, on_exhaustion)}
+    # Waiting is a data-only hold. Neither HSS nor IMS provisioning changes.
+    pending = session.scalars(
+        select(Line.imsi)
+        .join(WelcomeWindow)
+        .where(
+            WelcomeWindow.started_at.is_(None),
+            Line.state == "active",
+            WelcomeWindow.paid_before_attach.is_(False),
+        )
     )
+    return sorted(stopped.union(pending))

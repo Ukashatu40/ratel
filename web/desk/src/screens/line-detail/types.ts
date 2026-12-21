@@ -10,6 +10,7 @@ export interface LineDetail {
   iccid: string;
   msisdn: string;
   state: LineState;
+  pendingWelcomeBytes?: number;
   customerId: string;
   customerName: string;
   planName: string;

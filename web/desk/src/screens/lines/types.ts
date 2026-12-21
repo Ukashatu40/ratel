@@ -28,6 +28,7 @@ export interface LineRow {
   customerName: string;
   planName: string;
   state: LineState;
+  pendingWelcomeBytes?: number;
   planEndsEpoch: number | null; // Unix seconds, UTC. null until the line is activated
 }
 

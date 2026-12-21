@@ -106,7 +106,7 @@ describe("Line detail page (mock mode)", () => {
     expect(screen.queryByRole("menuitem", { name: /^suspend line$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: /^reinstate line$/i }));
     await user.click(screen.getByRole("button", { name: /^reinstate line$/i }));
-    expect(await screen.findByText("Active", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findAllByText("Active", {}, { timeout: 5000 })).toHaveLength(2);
     await user.click(await more());
     expect(screen.getByRole("menuitem", { name: /^suspend line$/i })).toBeEnabled();
   });
@@ -336,7 +336,7 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     expect(await screen.findByText("Matches RatelLink")).toBeInTheDocument();
     expect(screen.getByText("10.45.0.2")).toBeInTheDocument();
     expect(screen.getByText("In service")).toBeInTheDocument();
-    expect(screen.getByText("On, 10 up / 20 down Mbps")).toBeInTheDocument();
+    expect(screen.getByText("Provisioned, 10 up / 20 down Mbps")).toBeInTheDocument();
   });
 
   it("shows a small plan in MB, not as 0.0 GB", () => {
@@ -356,14 +356,14 @@ describe("Overview: the allowance from RatelBSS and the network check from Ratel
     renderOverview(expired, async () => ({ ...inService, apns: ["ims"] }));
     expect(screen.getByText("No data allowance")).toBeInTheDocument();
     expect(screen.getByText(/^Ended /)).toBeInTheDocument();
-    expect(screen.getByText(/stays on the network without internet: calls and texts still work/)).toBeInTheDocument();
+    expect(screen.getByText(/SIM stays active for calls, SMS and 555/)).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /no allowance/ }).querySelectorAll("circle")).toHaveLength(1); // no dot for an empty ring
     expect(await screen.findByText("Off")).toBeInTheDocument();
   });
 
   it("counts the data APN under its old name too while the rename runs", async () => {
     renderOverview(base, async () => ({ ...inService, apns: ["internet", "ims"] }));
-    expect(await screen.findByText("On, 10 up / 20 down Mbps")).toBeInTheDocument();
+    expect(await screen.findByText("Provisioned, 10 up / 20 down Mbps")).toBeInTheDocument();
   });
 
   it("keeps \"Not started\" for a line that is not activated yet", () => {

@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     # eNB sites by name, so the page says "Bayero" and not an address: Name=address,address;Name=...
     # Real addresses live only in the settings file on bss-app, never in this repository.
     network_sites: str = ""
+    welcome_attach_key: SecretStr | None = None
 
     @field_validator("call_charging_from", mode="before")
     @classmethod

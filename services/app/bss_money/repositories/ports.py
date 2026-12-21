@@ -416,6 +416,10 @@ class PurchaseRepository(Protocol):
         ...
 
 
+class WelcomeRepository(PurchaseRepository, Protocol):
+    def defer_welcome(self, line_id: int, plan: Plan, entry_id: int, now: datetime) -> None: ...
+
+
 @dataclass(frozen=True)
 class PurchaseRepositories:
     """Everything one purchase touches, all on the same transaction."""
