@@ -5,6 +5,7 @@ import { BarChart, RingChart } from "../../components/charts/charts";
 import { newIdempotencyKey } from "../../lib/api";
 import { formatBytesAuto, formatWAT, weekdayShort } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
+import { InterconnectControl } from "./InterconnectControl";
 import { getNetwork, setRouterMode } from "./api";
 import type { LineDetail, NetworkCheck, NetworkDifference } from "./types";
 
@@ -163,6 +164,7 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
       {line.state === "expired" && !line.pendingWelcomeBytes && (
         <div className="ld-info">The plan has ended. The SIM stays active for calls, SMS and 555. A new data plan restores internet access. SIM status does not confirm live coverage.</div>
       )}
+      <InterconnectControl key={lineKey} lineKey={lineKey} line={line} />
       <div className="ld-grid">
         <section className="card ld-ring">
           <div className="muted ld-left">Data allowance</div>

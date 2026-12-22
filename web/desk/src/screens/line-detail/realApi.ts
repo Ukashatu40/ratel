@@ -121,3 +121,15 @@ export const setRenewal = (key: string, quote: Renewal, id: string) =>
   apiPost<Renewal>(`/v1/lines/${wireId(key)}/renewal`, {
     plan_id: quote.plan_id, price_kobo: quote.price_kobo, version: quote.version, enabled: !quote.enabled,
   }, id);
+
+export interface Interconnect {
+  enabled: boolean;
+  can_enable: boolean;
+  version: number;
+}
+
+export const getInterconnect = (key: string) => apiGet<Interconnect>(`/v1/lines/${wireId(key)}/interconnect`);
+export const setInterconnect = (key: string, choice: Interconnect, id: string) =>
+  apiPost<Interconnect>(`/v1/lines/${wireId(key)}/interconnect`, {
+    enabled: !choice.enabled, version: choice.version,
+  }, id);

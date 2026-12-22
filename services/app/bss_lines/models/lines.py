@@ -136,6 +136,16 @@ class Line(Base, TimestampMixin):
     welcome: Mapped[WelcomeWindow | None] = relationship()
 
 
+class InterconnectAccess(Base):
+    """Per-line voice entitlement. NULL line_id is reserved for imported, network-only SIMs."""
+
+    __tablename__ = "interconnect_access"
+    msisdn: Mapped[str] = mapped_column(String(15), primary_key=True)
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("line.line_id"), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class WelcomeWindow(Base):
     """One entitlement per line. No expiring allowance exists until a confirmed attach."""
 

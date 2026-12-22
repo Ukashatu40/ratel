@@ -188,8 +188,12 @@ def test_the_payment_paths_are_limited_and_carry_the_proxy_key_and_the_webhook_i
     assert "deny  all;" in body and "allow <paystack-address-1>;" in body
     assert "limit_req zone=ratel_webhook" in body
     assert "include /etc/nginx/ratel-pay-key.conf;" in body
-    # redeem, two payment, webhook, and the voice VM's self-care block
-    assert text.count("include /etc/nginx/ratel-pay-key.conf;") == 5
+    # Redeem, two payment paths, webhook, self-care and the separate voice-only gate.
+    assert text.count("include /etc/nginx/ratel-pay-key.conf;") == 6
+    gate = text.split("location = /v1/pay/calls/interconnect {", 1)[1].split("\n    }", 1)[0]
+    assert re.findall(r"allow ([^;]+);", gate) == ["<address-of-voice-vm>"]
+    assert "deny  all;" in gate and "limit_except POST { deny all; }" in gate
+    assert "include /etc/nginx/ratel-pay-key.conf;" in gate and "zone=ratel_pay" not in gate
     care = re.search(r'location ~ "\^/v1/pay/\(airtime[^"]*" \{(.*?)\n    \}', text, re.S)
     assert care is not None
     allows = re.findall(r"allow ([^;]+);", care.group(1))

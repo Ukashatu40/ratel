@@ -12,7 +12,7 @@ Out (one of our lines calls an MTN number, say):
 2. the S-CSCF sees a Nigerian number outside our IMS block and sends the call to its dispatcher
    set 1, the trunk gateway's IMS side (`172.22.0.1:5070`);
 3. the trunk gateway (`trunk` container) checks the caller is one of our numbers and is allowed
-   off-net (`OFFNET_ALLOWED_CALLERS`), turns both numbers into `+234...` with `user=phone`, puts the
+   off-net (the RatelDesk per-line setting), turns both numbers into `+234...` with `user=phone`, puts the
    caller in `P-Asserted-Identity`, removes the IMS-only headers, and asks the trunk rtpengine to
    offer the carrier G.711 A-law only;
 4. the call leaves the voice VM's public address for the carrier.
@@ -57,7 +57,7 @@ our address. Only the first carrier is configured here.
 | `../stack/trunk/trunk_init.sh` | fills the placeholders from `.env`, checks the config with `kamailio -c`, starts it |
 | `../stack/rtpengine-trunk/Dockerfile` | the trunk rtpengine image (`ratel_rtpengine_trunk`) |
 | `../stack/ratel-ims.yaml` | the two services, both on the host's network |
-| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `OFFNET_ALLOWED_CALLERS`, the audio port range |
+| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `TRUNK_POLICY_URL`, the audio port range |
 | `../stack/scscf/dispatcher.list` | dispatcher set 1: the trunk gateway |
 | `apply-scscf-offnet.py` | puts the S-CSCF rule (phase B) into `~/docker_open5gs/scscf/kamailio_scscf.cfg`; safe to run again |
 | `trunk-firewall.sh` | the firewall table `inet ratel_trunk`, loaded at boot by `ratel-trunk-nft.service` |
@@ -83,7 +83,7 @@ done off-peak.
 3. Add to `~/docker_open5gs/.env` (real values; `.env` never leaves the VM): `TRUNK_IMS_IP=172.22.0.1`,
    `TRUNK_CARRIER_SIP_A=` (where calls out go) and `TRUNK_CARRIER_SIP_B=` (where the carrier's
    calls in come from; for ICN not the same address),
-   `OFFNET_ALLOWED_CALLERS=` (the test numbers, `234206473XXXX` separated by commas),
+   `TRUNK_POLICY_URL=https://<desk-host>/v1/pay/calls/interconnect`,
    `TRUNK_RTP_PORT_MIN=40000`, `TRUNK_RTP_PORT_MAX=40999`.
 4. Firewall: `sudo sh ~/ratel-ussd/network/voice/interconnect/trunk-firewall.sh` (shows the rules and
    checks them), then the same with `--apply`. Before anything listens on port 5060.
@@ -114,13 +114,22 @@ done off-peak.
    once. Check with `docker exec scscf kamcmd ulscscf.showimpu tel:<msisdn>`.
 4. Test from an allowed test phone: dial a mobile number as `0803...` and as `+234803...`.
 
-### Opening it to every line
+### Managing outgoing access
 
-Only after call charging is live on bss-app (`CALL_CHARGING_FROM`) and the off-net rates are set.
-From then on bss-app refuses off-net calls from SIMs with no line in RatelBSS; list the test SIMs
-that must still call out in `OFFNET_UNBILLED_CALLERS` on bss-app first. Then:
-`OFFNET_ALLOWED_CALLERS=all` in `.env`, then `docker compose -f ratel-ims.yaml up -d --no-deps trunk`.
-That restarts the trunk gateway only (calls in progress through it are dropped; nothing else is).
+An admin opens **Lines → line → Overview → Outgoing interconnect** and confirms On or Off.
+New lines start off. The next outgoing off-net call uses the recorded setting. Existing calls,
+incoming calls, on-net service and SMS do not consult this setting. Changes are audited.
+An expired data bundle is fine. A suspended line cannot use a grant. A new assignment of a
+number requires a new grant. While voice charging is off, the operator still bears carrier costs.
+
+Install the database migration, billing API and exact voice-only nginx location first. Import
+the previous finite caller list once over a private pipe into `interconnect_access`, binding
+each number to its existing line. Reserve a null line ID only for verified network-only SIMs.
+Check the exact set and a negative case from the voice host before switching the gateway at idle.
+Keep the old config privately for rollback and reconcile any later Desk changes before reuse.
+The old `OFFNET_ALLOWED_CALLERS` option in ADR 0018 is superseded. No wildcard is supported.
+A failed policy check returns 503 for new outbound off-net calls. Monitor the voice-to-Desk
+HTTPS path. The separate prepaid check and `CALL_CHARGING_FROM` remain independent.
 
 ## Rollback
 

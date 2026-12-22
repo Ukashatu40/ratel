@@ -28,3 +28,8 @@ export const getRenewal = (key: string): Promise<real.Renewal> =>
   isMock() ? mock.mockRenewal(key) : real.getRenewal(key);
 export const setRenewal = (key: string, quote: real.Renewal, id: string): Promise<real.Renewal> =>
   isMock() ? mock.mockRenewal(key, quote) : real.setRenewal(key, quote, id);
+
+export const getInterconnect = (key: string) =>
+  isMock() ? mock.mockInterconnect(key) : real.getInterconnect(key);
+export const setInterconnect = (key: string, choice: real.Interconnect, id: string) =>
+  isMock() ? mock.mockInterconnect(key, choice) : real.setInterconnect(key, choice, id);

@@ -1235,6 +1235,64 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/interconnect:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_interconnect
+      security: [{StaffSession: []}]
+      summary: Read outgoing interconnect permission, including eligibility.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: Current interconnect choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Interconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_line_interconnect
+      security: [{StaffSession: []}]
+      summary: Admin only. Set outgoing voice access for subsequent calls to other networks.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InterconnectChange"
+      responses:
+        "200":
+          description: Current interconnect choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Interconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/renewal:
     get:
       tags: [RatelBSS]
@@ -2662,6 +2720,35 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/calls/interconnect:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_check_interconnect
+      summary: Voice trunk only. Check a new outgoing call without rating or reserving airtime.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [caller]
+              additionalProperties: false
+              properties:
+                caller: {type: string, pattern: '^234206473[0-9]{4}$'}
+      responses:
+        "200":
+          description: Only an explicit allow permits a call.
+          content:
+            text/plain:
+              schema: {type: string, enum: [allow, deny]}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
   /v1/pay/calls/authorize:
     post:
       tags: [RatelBSS]
@@ -3281,6 +3368,21 @@ components:
           type: integer
         card_max_kobo:
           type: integer
+    Interconnect:
+      type: object
+      required: [enabled, can_enable, version]
+      additionalProperties: false
+      properties:
+        enabled: {type: boolean, description: Saved permission for this line.}
+        can_enable: {type: boolean, description: Only in-service lines within the voice range.}
+        version: {type: integer, minimum: 0}
+    InterconnectChange:
+      type: object
+      required: [enabled, version]
+      additionalProperties: false
+      properties:
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
     Renewal:
       type: object
       additionalProperties: false
@@ -4064,6 +4166,7 @@ components:
               - create_line
               - manage_catalogue
               - manage_stock
+              - manage_interconnect
               - manage_vouchers
               - read_catalogue
               - read_customers

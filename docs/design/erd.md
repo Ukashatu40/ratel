@@ -116,6 +116,13 @@ erDiagram
         varchar state "one of six"
         varchar state_before_suspension
     }
+    line |o--o| interconnect_access : "can make off-net calls"
+    interconnect_access {
+        varchar msisdn PK
+        int line_id FK
+        boolean enabled
+        int version
+    }
     line_audit {
         int id PK
         int line_id FK

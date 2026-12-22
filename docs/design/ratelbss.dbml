@@ -175,6 +175,15 @@ Table welcome_window [headercolor: #1D4ED8] {
   Note: 'Starts the reserved data period once on a successful network attach'
 }
 
+Table interconnect_access [headercolor: #1D4ED8] {
+  msisdn varchar(15) [pk]
+  line_id integer [unique]
+  enabled boolean [not null]
+  version integer [not null]
+
+  Note: 'Outgoing voice permission bound to a line and number'
+}
+
 Table line_audit [headercolor: #1D4ED8] {
   id integer [pk, increment]
   line_id integer [not null]
@@ -709,6 +718,7 @@ Ref fk_line_msisdn_number: line.msisdn > number.msisdn [delete: restrict]
 Ref fk_line_plan_id_plan: line.plan_id > plan.plan_id [delete: restrict]
 Ref fk_welcome_window_line_id_line: welcome_window.line_id - line.line_id [delete: no action]
 Ref fk_welcome_window_plan_id_plan: welcome_window.plan_id > plan.plan_id [delete: no action]
+Ref fk_interconnect_access_line_id_line: interconnect_access.line_id - line.line_id [delete: no action]
 Ref fk_line_audit_line_id_line: line_audit.line_id > line.line_id [delete: restrict]
 Ref fk_customer_sms_line_id_line: customer_sms.line_id > line.line_id [delete: restrict]
 Ref fk_wallet_line_id_line: wallet.line_id - line.line_id [delete: restrict]
@@ -738,6 +748,7 @@ TableGroup customers_and_lines [color: #1D4ED8] {
   bundle
   line
   welcome_window
+  interconnect_access
   line_audit
   customer_sms
   idempotent_create
