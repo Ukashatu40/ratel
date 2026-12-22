@@ -59,6 +59,7 @@ class Permission(StrEnum):
     ACTIVATE_LINE = "activate_line"
     SUSPEND_LINE = "suspend_line"
     TERMINATE_LINE = "terminate_line"
+    MANAGE_INTERCONNECT = "manage_interconnect"
     MANAGE_CATALOGUE = (
         "manage_catalogue"  # plans, bundles, airtime and call rates (docs/catalogue.md)
     )
@@ -90,6 +91,7 @@ PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.AGENT: _AGENT,
     Role.ADMIN: _AGENT
     | {
+        Permission.MANAGE_INTERCONNECT,
         Permission.VERIFY_KYC,
         Permission.TERMINATE_LINE,
         Permission.MANAGE_CATALOGUE,

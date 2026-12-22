@@ -166,6 +166,19 @@ server {
         proxy_read_timeout 30s;
     }
 
+    # Outgoing interconnect. Keep this read separate from the prepaid and SMS request budget.
+    location = /v1/pay/calls/interconnect {
+        allow <address-of-voice-vm>;
+        deny  all;
+        limit_except POST { deny all; }
+        client_max_body_size 1k;
+        include /etc/nginx/ratel-pay-key.conf;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 1s;
+    }
+
     # The SMS short number 555 and USSD (the ussd container on the voice VM): self-care by the
     # number the network asserted (docs/catalogue.md). Not public: the voice VM only, since a caller
     # here could read any line's balance. The included file adds the payments key, as for RatelPay.

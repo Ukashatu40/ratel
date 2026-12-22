@@ -38,6 +38,7 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "bundle": "Data bundles on sale or retired",
             "line": "Customer, SIM, number and plan. Only the state machine changes its state",
             "welcome_window": "Starts the reserved data period once on a successful network attach",
+            "interconnect_access": "Outgoing voice permission bound to a line and number",
             "line_audit": "Append only. Every state change: who, why, from, to",
             "customer_sms": "PERSONAL DATA. Outbox of texts the voice VM sends from 555",
             "idempotent_create": "Which Idempotency-Key created which customer or line",

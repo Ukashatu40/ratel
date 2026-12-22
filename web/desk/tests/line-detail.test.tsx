@@ -424,3 +424,23 @@ it("shows renewal to network operations without editing controls", async () => {
   expect(await screen.findByText("Auto-renewal off", {}, { timeout: 5000 })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /turn on auto-renewal/i })).not.toBeInTheDocument();
 });
+
+it("confirms each direction, supports cancel and shows the saved interconnect state", async () => {
+  const user = userEvent.setup();
+  renderLineDetail();
+  const on = await findButton(/^turn on interconnect$/i);
+  await user.click(on);
+  expect(screen.getByRole("dialog")).toHaveTextContent("carrier costs");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(on);
+  await user.click(screen.getByRole("button", { name: /confirm turn on/i }));
+  await user.click(await findButton(/^turn off interconnect$/i));
+  await user.click(screen.getByRole("button", { name: /confirm turn off/i }));
+  expect(await findButton(/^turn on interconnect$/i)).toBeEnabled();
+});
+
+it("shows customer care a read-only outgoing interconnect status", async () => {
+  renderLineDetail(ACTIVE, "Customer Care");
+  expect(await screen.findByRole("region", { name: "Outgoing interconnect" })).toHaveTextContent("Off");
+  expect(screen.queryByRole("button", { name: /interconnect/i })).not.toBeInTheDocument();
+});

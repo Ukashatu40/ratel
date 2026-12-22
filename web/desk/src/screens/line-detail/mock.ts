@@ -132,3 +132,16 @@ export async function mockRenewal(key: string, quote?: import("./realApi").Renew
   renewalChoices.set(key, updated);
   return updated;
 }
+
+const interconnect = new Map<string, import("./realApi").Interconnect>();
+export async function mockInterconnect(key: string, choice?: import("./realApi").Interconnect) {
+  const line = need(key);
+  const current = interconnect.get(key) ?? {
+    can_enable: ["active", "out_of_data", "expired"].includes(line.state), enabled: false, version: 0,
+  };
+  if (!choice) return current;
+  if (current.version !== choice.version) throw new Error("Refresh line");
+  const next = { ...current, version: current.version + 1, enabled: !choice.enabled };
+  interconnect.set(key, next);
+  return next;
+}

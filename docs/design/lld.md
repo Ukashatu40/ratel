@@ -746,6 +746,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `meter_api.api` | Meter agents (API key) | `meter_ingest_usage`, `meter_get_usage`, `meter_ingest_calls`, `meter_get_calls` |
 | `bss_lines.api.data_gate` | Gate agent (API key) | `meter_get_data_blocks` |
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
+| `bss_lines.api.interconnect` | RatelDesk and the voice gateway | `bss_get_line_interconnect`, `bss_set_line_interconnect`, `bss_check_interconnect` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |
 | `bss_lines.api.kyc`, `nin_check`, `reports` | RatelDesk | `bss_decide_kyc`, `bss_get_customer_history`, `bss_check_nin`, `bss_ncc_kyc_report` |
 | `bss_lines.api.lines` | RatelDesk | `bss_activate_line`, `bss_set_line_router_mode`, `bss_change_line_plan`, `bss_get_desk_renewal`, `bss_set_desk_renewal`, `bss_suspend_line`, `bss_reinstate_line`, `bss_terminate_line`, `bss_get_line_network` |

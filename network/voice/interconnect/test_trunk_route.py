@@ -18,6 +18,7 @@ G.711 only), what reaches the IMS (tel:<msisdn>, AMR only), who is refused and h
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -25,8 +26,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -230,6 +233,15 @@ def wait_for(ua: UA, pred, timeout: float = 4) -> dict | None:
     return None
 
 
+class Policy(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        assert self.path == "/v1/pay/calls/interconnect"
+        who = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"allow" if who == {"caller": ALLOWED} else b"deny")
+
+
 def main() -> int:
     kamailio, rtpengine = shutil.which("kamailio"), shutil.which("rtpengine")
     if not kamailio or not rtpengine:
@@ -258,6 +270,8 @@ def main() -> int:
         stdout=subprocess.DEVNULL,
         stderr=open(tmp / "rtpengine.log", "w"),
     )
+    policy = HTTPServer(("127.0.0.1", 0), Policy)
+    threading.Thread(target=policy.serve_forever, daemon=True).start()
     env = dict(
         os.environ,
         DOCKER_HOST_IP=PUB,
@@ -266,7 +280,7 @@ def main() -> int:
         ICSCF_IP=ICSCF,
         TRUNK_CARRIER_SIP_A=CARRIER,
         TRUNK_CARRIER_SIP_B=CARRIER_B,
-        OFFNET_ALLOWED_CALLERS=ALLOWED,
+        TRUNK_POLICY_URL=f"http://127.0.0.1:{policy.server_port}/v1/pay/calls/interconnect",
         RTPENGINE_TRUNK_NG=NG,
         TRUNK_CFG_SRC=str(CFG),
         TRUNK_CFG_DIR=str(tmp),
@@ -569,6 +583,8 @@ def main() -> int:
                 h1(req, "p-asserted-identity"),
             )
     finally:
+        policy.shutdown()
+        policy.server_close()
         kam.terminate()
         rtp.terminate()
         kam.wait(5)

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, cast
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -14,6 +14,8 @@ from app.bss_lines.api.data_gate import GateChanges
 from app.bss_lines.api.data_gate import router as data_gate_router
 from app.bss_lines.api.desk import router as desk_router
 from app.bss_lines.api.desk_reads import router as desk_reads_router
+from app.bss_lines.api.interconnect import desk as interconnect_desk
+from app.bss_lines.api.interconnect import gateway as interconnect_gateway
 from app.bss_lines.api.kyc import router as kyc_router
 from app.bss_lines.api.lines import router as bss_lines_router
 from app.bss_lines.api.nin_check import router as nin_check_router
@@ -28,6 +30,7 @@ from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkE
 from app.bss_money.api.attachments import router as attachment_router
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
+from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.api.desk import router as money_desk_router
 from app.bss_money.api.pay_lines import router as pay_lines_router
 from app.bss_money.api.payments import router as payments_router
@@ -380,6 +383,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(bss_lines_router)
     app.include_router(desk_router)
     app.include_router(desk_reads_router)
+    app.include_router(interconnect_desk)
+    app.include_router(interconnect_gateway, dependencies=[Depends(require_pay_key)])
     app.include_router(stock_router)
     app.include_router(kyc_router)
     app.include_router(nin_check_router)

@@ -130,6 +130,7 @@ From `PERMISSIONS` in `services/app/bss_lines/domain/staff.py`, checked by a tes
 | ---------- | ----- | ----- | --- | ------- |
 | `read_customers` | yes | yes | | yes |
 | `read_lines` | yes | yes | yes | yes |
+| `manage_interconnect` | | yes | | |
 | `read_catalogue` | yes | yes | yes | yes |
 | `read_stock` | yes | yes | | yes |
 | `read_finance` | yes | yes | | yes |

@@ -32,3 +32,8 @@
 .ld-status { flex-wrap: wrap; gap: 6px 18px; margin-inline-start: 8px; vertical-align: middle; }
 .ld-status > span { font-size: 14px; font-weight: 500; letter-spacing: normal; }
 @media (max-width: 640px) { .ld-status { display: flex; margin: 8px 0 0; } }
+
+.ld-interconnect { margin-bottom: 18px; }
+.ld-access-heading { display: flex; align-items: center; gap: 10px; }
+.ld-interconnect > div:first-child { flex: 1 1 320px; }
+.ld-interconnect [role="alert"] { margin-top: 8px; color: #ab1e35; }
