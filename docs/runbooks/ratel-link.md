@@ -112,7 +112,8 @@ IMSIs. The unit file starts it with `--no-access-log`, and RatelLink's own reque
 ## API keys
 
 All commands run on core-cp as the service user, from the service directory, with the service's
-environment loaded (the same file the unit uses). `PYTHONPATH=services` is assumed.
+environment loaded (the same file the unit uses). `PYTHONPATH=services` is assumed. The `admin_cli`
+helper that does this, and every argument, are in [commands.md](commands.md).
 
 | Task | Command |
 | ---- | ------- |
