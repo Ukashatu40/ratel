@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -23,6 +23,7 @@ from app.bss_lines.models.lines import (
     Plan,
     Sim,
 )
+from app.bss_lines.models.staff import DeskAudit
 from app.db import Base
 from tests.app.bss_lines.desk_helpers import add_staff, make_app, signed_in, utc
 
@@ -192,3 +193,16 @@ def test_the_download_is_logged_without_its_content(
     assert "ncc_kyc.exported" in caplog.text
     for secret in ("00000000000", "nimc Ada", "Nassarawa", "02060000001"):
         assert secret not in caplog.text
+
+
+def test_each_download_is_in_the_audit_log_and_a_refused_one_is_not(
+    clients: tuple[TestClient, TestClient], factory: sessionmaker[Session]
+) -> None:
+    clients[0].get("/v1/reports/ncc-kyc?month=2026-12")
+    rows = len(sheet(clients[1].get("/v1/reports/ncc-kyc?month=2026-12").content)) - 1
+    with factory() as session:
+        found = session.scalars(select(DeskAudit).where(DeskAudit.area == "report")).all()
+    assert [(r.action, r.detail) for r in found] == [
+        ("ncc_kyc_downloaded", f"2026-12, {rows} rows")
+    ]
+    assert found[0].actor.startswith("staff:")

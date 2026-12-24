@@ -83,6 +83,7 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "staff_user": "RatelDesk accounts and roles. Passwords only as scrypt hashes",
             "staff_session": "Signed-in sessions. Only the hash of the cookie value",
+            "desk_audit": "Account changes, stock imports and report downloads. Append-only",
         },
     ),
     "network": (

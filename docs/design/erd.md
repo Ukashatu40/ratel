@@ -294,6 +294,7 @@ tool have a `batch` name with no `voucher_batch` row.
 ```mermaid
 erDiagram
     staff_user ||--o{ staff_session : "signed in"
+    staff_user |o--o{ desk_audit : "account changed"
     usage_record {
         bigint id PK
         varchar imsi "unique with period_start"
@@ -320,6 +321,20 @@ erDiagram
         bool active
         int failed_logins
         timestamptz locked_until
+        varchar setup_code_hash UK "SHA-256, one use"
+        timestamptz setup_code_expires_at
+        timestamptz last_sign_in_at
+    }
+    desk_audit {
+        int id PK
+        varchar area "staff, stock or report"
+        varchar action
+        varchar actor
+        int staff_id FK "the account changed, staff only"
+        varchar reason
+        varchar detail
+        varchar request_key UK "Idempotency-Key"
+        varchar request_hash
     }
     staff_session {
         int session_id PK
@@ -355,6 +370,7 @@ charges: `usage_record.imsi = line.imsi`, and a number in its national form `= l
 | A usage record is rated once, a call is charged once | the record's id is the primary key of `usage_rating` and `call_charge` |
 | One money movement per business event | unique (`line_id`, `kind`, `reference`) on `ledger_entry` |
 | The ledger is never changed | triggers on `ledger_entry` |
+| The history of staff accounts, imports and reports is never changed | trigger on `desk_audit` |
 | A payment is credited exactly when it succeeded | check `credited_iff_succeeded` on `payment` |
 | A used card says who used it and when | check `used_has_user` on `voucher` |
 | A bucket never gives more than it holds | check `used_within_total` on `allowance_bucket` |

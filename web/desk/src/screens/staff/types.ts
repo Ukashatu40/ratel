@@ -1,22 +1,25 @@
-import type { AuthUser } from "../../lib/authContext";
-
-// The screens use the friendly role names ("Customer Care" / "Super Admin").
-// The API stores "agent" / "admin" — see ROLE_LABEL in src/lib/auth.tsx for the mapping.
-export type Role = AuthUser["role"];
-export const ROLES: Role[] = ["Customer Care", "Super Admin"];
+import type { RoleCode } from "../../lib/roles";
 
 export interface StaffMember {
-  id: string;
+  id: number;
   name: string;
-  email: string;                // the sign-in name, fixed after the account is created
-  role: Role;
-  vpnAccess: boolean;           // false = can only use RatelDesk from the office network
+  email: string; // the sign-in name, fixed once the account exists
+  role: RoleCode;
   active: boolean;
-  lastSignInAt: number | null;  // Unix seconds, UTC
+  setupPending: boolean; // has not chosen a password yet
+  lockedUntil: number | null; // Unix seconds, UTC, like every time here
+  lastSignInAt: number | null;
 }
-export interface StaffInput { name: string; email: string; role: Role; vpnAccess: boolean }
-export interface StaffUpdate { role: Role; vpnAccess: boolean; active: boolean; reason: string } // a role or status change needs a reason
+export interface NewStaff { name: string; email: string; role: RoleCode }
+export interface AccessChange { role?: RoleCode; active?: boolean; reason: string } // only what changes
+// `code` is shown once and never kept. It is null when the server had already answered this same request.
+export interface SetupCode { member: StaffMember; code: string | null; expiresAt: number | null }
 
-export interface AuditEntry { id: string; at: number; actor: string; action: string; target: string; reason: string }
-export interface AuditPage { items: AuditEntry[]; total: number }
-export interface AuditQuery { q: string; page: number; pageSize: number }
+export const AREAS = ["staff", "customer", "line", "catalogue", "voucher", "stock", "report"] as const;
+export type Area = (typeof AREAS)[number];
+export const ACTOR_KINDS = ["staff", "system", "customer"] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
+export interface AuditFilter { area?: Area; actorKind?: ActorKind; staffId?: number; from?: number; to?: number }
+export interface AuditEntry { id: string; at: number; area: Area; action: string; actor: string; target: string; href: string | null; reason: string; detail: string | null }
+export interface AuditPage { items: AuditEntry[]; nextCursor: string | null }

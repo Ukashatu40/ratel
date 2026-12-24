@@ -127,7 +127,10 @@ class VoucherEvent(Base, TimestampMixin):
     """Every voucher step taken in RatelDesk: who, what, why. Never a PIN or a full card number."""
 
     __tablename__ = "voucher_event"
-    __table_args__ = (Index("ix_voucher_event_batch_id", "batch_id"),)
+    __table_args__ = (
+        Index("ix_voucher_event_batch_id", "batch_id"),
+        Index("ix_voucher_event_created_at", "created_at"),
+    )
 
     event_id: Mapped[int] = mapped_column(BIGINT_PK, primary_key=True, autoincrement=True)
     batch_id: Mapped[int | None] = mapped_column(

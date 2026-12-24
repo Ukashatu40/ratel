@@ -42,6 +42,8 @@ READS = [
     ("/v1/ledger", "read_finance"),
     ("/v1/wallet/summary", "read_finance"),
     ("/v1/dashboard", "read_finance"),
+    ("/v1/staff", "read_staff"),
+    ("/v1/audit", "read_staff"),
 ]
 
 
@@ -107,6 +109,9 @@ def test_noc_and_auditors_change_nothing(factory: sessionmaker[Session], role: R
         client.post("/v1/stock/sims/import", json={}, headers=key),
         client.post("/v1/stock/numbers/import", json={}, headers=key),
         client.put("/v1/catalogue/settings", json={}, headers=key),
+        client.post("/v1/staff", json={}, headers=key),
+        client.post("/v1/staff/1/access", json={}, headers=key),
+        client.post("/v1/staff/1/password-reset", json={}, headers=key),
     ]
     assert [r.status_code for r in attempts] == [403] * len(attempts)
 

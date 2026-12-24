@@ -8,7 +8,8 @@ RatelDesk also refuses a number outside Ratelplus's own ranges (RATEL_NUMBER_PRE
 line sold with it would have its calls sent off-net as someone else's (ADR 0018).
 
 SIM stock holds ICCID, IMSI and batch only: a SIM's keys go to RatelLink, never here, and a field
-for one is refused as an unknown field. Logs carry who and how many, never an identifier.
+for one is refused as an unknown field. Logs and the audit log carry who and how many, never an
+identifier.
 """
 
 from __future__ import annotations
@@ -31,7 +32,13 @@ from app.bss_lines.domain.stock import (
     own_prefixes,
 )
 from app.bss_lines.repositories.desk_ports import StaffRecord
-from app.bss_lines.repositories.stock_sql import SqlStockLoader, SqlStockReads, StockConflict
+from app.bss_lines.repositories.desk_sql import record_desk_event
+from app.bss_lines.repositories.stock_sql import (
+    Loaded,
+    SqlStockLoader,
+    SqlStockReads,
+    StockConflict,
+)
 from app.config import Settings
 from common.errors import ApiError
 from common.logging import log_event
@@ -113,6 +120,18 @@ class StockAddedOut(BaseModel):
     skipped: int
 
 
+def _record(session: Session, action: str, staff: StaffRecord, done: Loaded) -> None:
+    """The audit log holds changes, so a list that added nothing is not in it."""
+    if done.added:
+        record_desk_event(
+            session,
+            area="stock",
+            action=action,
+            actor=f"staff:{staff.staff_id}",
+            detail=done.detail,
+        )
+
+
 @router.get("/stock/sims/summary", response_model=SimStockSummaryOut)
 def sim_stock_summary(_staff: Reader, session: Db) -> SimStockSummaryOut:
     counts = SqlStockReads(session).sim_counts()
@@ -185,6 +204,7 @@ def import_sims(
         ) from None
     except ValueError as exc:
         raise ApiError(422, "invalid_stock", f"{exc}. Nothing was added.") from None
+    _record(session, "sims_added", staff, done)
     log_event(
         log,
         logging.INFO,
@@ -211,6 +231,7 @@ def import_numbers(
     except ValueError as exc:
         raise ApiError(422, "invalid_stock", f"{exc}. Nothing was added.") from None
     done = SqlStockLoader(session).add_numbers(body.numbers)
+    _record(session, "numbers_added", staff, done)
     log_event(
         log,
         logging.INFO,

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, apiGet, apiPost, setUnauthorizedHandler } from "./api";
 import { AuthContext, type AuthUser, type AuthValue } from "./authContext";
+import { ROLE_LABEL } from "./roles";
 
 // What POST /v1/auth/login and GET /v1/auth/me answer (StaffMe in the contract).
 interface StaffMe { staff_id: number; email: string; name: string; role: string; permissions: string[] }
 
-// The API's roles (ADR 0014) under the names the screens show. What the person may do is the list the API sent, never
-// guessed from the name; a role this build does not know is shown as "Staff".
-const ROLE_LABEL: Record<string, AuthUser["role"]> = { agent: "Customer Care", admin: "Super Admin", noc: "Network Operations", auditor: "Auditor" };
-const toUser = (me: StaffMe): AuthUser => ({ name: me.name, email: me.email, role: ROLE_LABEL[me.role] ?? "Staff", permissions: me.permissions ?? [] });
+// What the person may do is the list the API sent, never guessed from the role's name; a role this build does not know is
+// shown as "Staff".
+const toUser = (me: StaffMe): AuthUser => ({ name: me.name, email: me.email, role: (ROLE_LABEL as Record<string, AuthUser["role"]>)[me.role] ?? "Staff", permissions: me.permissions ?? [] });
 
 // With VITE_USE_MOCK=true there is no backend to ask, so sign-in is a stand-in that remembers the user for the tab.
 const isMock = () => import.meta.env.VITE_USE_MOCK === "true";

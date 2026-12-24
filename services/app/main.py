@@ -21,6 +21,7 @@ from app.bss_lines.api.lines import router as bss_lines_router
 from app.bss_lines.api.nin_check import router as nin_check_router
 from app.bss_lines.api.reports import router as reports_router
 from app.bss_lines.api.staff import router as staff_router
+from app.bss_lines.api.staff_accounts import router as staff_accounts_router
 from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_lines.repositories.sql import SqlLinesRepository
@@ -28,6 +29,7 @@ from app.bss_lines.services import plan_change
 from app.bss_lines.services.bia_client import BiaClient
 from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkError
 from app.bss_money.api.attachments import router as attachment_router
+from app.bss_money.api.audit_log import router as audit_log_router
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.dependencies import require_pay_key
@@ -48,6 +50,7 @@ from app.bss_money.repositories.ports import (
     VoucherAdminRepositories,
 )
 from app.bss_money.repositories.sql import (
+    SqlAuditLogRepository,
     SqlBundleCatalog,
     SqlCatalogueRepository,
     SqlCustomerSmsRepository,
@@ -174,6 +177,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
     app.state.desk_read_scope = desk_read_scope
+
+    @contextmanager
+    def audit_log_scope() -> Iterator[SqlAuditLogRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlAuditLogRepository(session)
+
+    app.state.audit_log_scope = audit_log_scope
 
     # BSS: lines asks BSS: money whether a line has paid for data, and may not import it, so the
     # answer is wired here. Given a session, it returns the checker (services/activation.py).
@@ -379,6 +389,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # payment webhook are the only public paths) are enforced at the reverse proxy and
     # documented in deploy/bss-app/README.md.
     app.include_router(staff_router)
+    app.include_router(staff_accounts_router)
+    app.include_router(audit_log_router)
     # Before the desk router: /v1/lines/lookup must be tried before /v1/lines/{line_id}.
     app.include_router(bss_lines_router)
     app.include_router(desk_router)

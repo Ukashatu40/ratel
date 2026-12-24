@@ -17,7 +17,19 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import cast as type_cast
 
-from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    String,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -25,9 +37,11 @@ from sqlalchemy.orm import Session, aliased
 from app.bss_lines.domain.customer_sms import SmsKind
 from app.bss_lines.domain.state_machine import LineState, validate_transition
 from app.bss_lines.models.lines import Bundle as BundleRow
-from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, WelcomeWindow
+from app.bss_lines.models.lines import CustomerAudit, CustomerSms, Line, LineAudit, WelcomeWindow
 from app.bss_lines.models.lines import Plan as PlanRow
+from app.bss_lines.models.staff import DeskAudit, StaffUser
 from app.bss_money.domain.allowance import Bucket
+from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
 from app.bss_money.domain.entries import EntryKind, Posting
@@ -59,6 +73,9 @@ from app.bss_money.models.vouchers import (
 )
 from app.bss_money.repositories.ports import (
     AllowanceRow,
+    AuditFilter,
+    AuditLogRow,
+    AuditPlace,
     AuditRow,
     BalanceOutOfRange,
     BatchView,
@@ -1779,3 +1796,102 @@ class SqlPrepaidRepository:
             )
         )
         self._session.flush()
+
+
+_AuditModel = (
+    type[DeskAudit]
+    | type[CustomerAudit]
+    | type[LineAudit]
+    | type[CatalogueAudit]
+    | type[VoucherEvent]
+)
+_AUDIT_MODELS: dict[AuditArea, _AuditModel] = {
+    AuditArea.STAFF: DeskAudit,
+    AuditArea.STOCK: DeskAudit,
+    AuditArea.REPORT: DeskAudit,
+    AuditArea.CUSTOMER: CustomerAudit,
+    AuditArea.LINE: LineAudit,
+    AuditArea.CATALOGUE: CatalogueAudit,
+    AuditArea.VOUCHER: VoucherEvent,
+}
+
+
+class SqlAuditLogRepository:
+    """The audit log (ADR 0020): the histories of every module, read by time. Writes nothing."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def staff(self) -> list[tuple[int, str, str]]:
+        rows = self._session.execute(select(StaffUser.staff_id, StaffUser.email, StaffUser.name))
+        return [(staff_id, email, name) for staff_id, email, name in rows]
+
+    def rows(
+        self, area: AuditArea, wanted: AuditFilter, before: AuditPlace | None, limit: int
+    ) -> list[AuditLogRow]:
+        model = _AUDIT_MODELS[area]
+        row_id = model.event_id if model is VoucherEvent else model.id  # type: ignore[union-attr]
+        at = model.created_at
+        where: list[ColumnElement[bool]] = []
+        if model is DeskAudit:
+            where.append(DeskAudit.area == area.value)
+        if wanted.actors is not None:
+            where.append(model.actor.in_(wanted.actors))
+        if wanted.actor_kind is not None:
+            where.append(_made_by(model, wanted.actor_kind))
+        if wanted.start is not None:
+            where.append(at >= wanted.start)
+        if wanted.end is not None:
+            where.append(at < wanted.end)
+        if before is not None:
+            if before.below_id is None:
+                where.append(at < before.at)
+            elif before.below_id == 0:
+                where.append(at <= before.at)
+            else:
+                where.append(or_(at < before.at, and_(at == before.at, row_id < before.below_id)))
+        found = self._session.scalars(
+            select(model).where(*where).order_by(at.desc(), row_id.desc()).limit(limit)
+        )
+        return [_audit_log_row(area, row) for row in found]  # type: ignore[arg-type]
+
+
+def _made_by(model: _AuditModel, kind: ActorKind) -> ColumnElement[bool]:
+    """The same rule as domain/audit_log.py actor_kind, in SQL."""
+    customer = model.actor.startswith(CUSTOMER_PREFIX)
+    staff = and_(~customer, or_(model.actor.startswith(STAFF_PREFIX), model.actor.contains("@")))
+    if kind is ActorKind.CUSTOMER:
+        return customer
+    return staff if kind is ActorKind.STAFF else and_(~customer, ~staff)
+
+
+def _audit_log_row(
+    area: AuditArea,
+    row: DeskAudit | CustomerAudit | LineAudit | CatalogueAudit | VoucherEvent,
+) -> AuditLogRow:
+    row_id = row.event_id if isinstance(row, VoucherEvent) else row.id
+    action, detail = "", ""
+    target: tuple[str, int | None] = (area.value, None)
+    if isinstance(row, DeskAudit):
+        action, detail = row.action, row.detail
+        target = (area.value, row.staff_id)
+    elif isinstance(row, CustomerAudit):
+        action, target = row.action, ("customer", row.customer_id)
+    elif isinstance(row, LineAudit):
+        # A plan change, a renewal and interconnect are recorded with the state unchanged.
+        moved = row.from_state != row.to_state
+        action = "state_changed" if moved else "line_changed"
+        detail = f"{row.from_state} to {row.to_state}" if moved else ""
+        target = ("line", row.line_id)
+    elif isinstance(row, CatalogueAudit):
+        action, detail = row.action, row.detail
+        target = (row.offer_kind or "settings", row.offer_id)
+    else:
+        action, detail = row.action, row.detail
+        target = (
+            ("voucher", row.voucher_id)
+            if row.voucher_id is not None
+            else ("voucher_batch", row.batch_id)
+        )
+    at = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
+    return AuditLogRow(row_id, area, at, action, row.actor, *target, row.reason, detail)

@@ -33,8 +33,7 @@ describe("screens the API cannot serve yet", () => {
     const items = menu();
     expect(items).toContain("Stock & Vouchers"); // for its Vouchers tab
     expect(items).not.toContain("Reports");
-    expect(items).not.toContain("Staff & Audit");
-    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger"]));
+    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger", "Staff & Audit"]));
   });
 
   it("each say what to use instead", () => {

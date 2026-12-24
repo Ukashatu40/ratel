@@ -28,8 +28,8 @@ PROTECTION = {
 }
 # Public on purpose: liveness; readiness (a monitor has no key; it answers only ready or not, and
 # the proxy does not forward it); sign-in (it is how a session starts); sign-out (ends one, and is
-# harmless without one).
-ALLOWLIST = {"/healthz", "/readyz", "/v1/auth/login", "/v1/auth/logout"}
+# harmless without one); choosing a password (the one-time setup code is the credential, ADR 0020).
+ALLOWLIST = {"/healthz", "/readyz", "/v1/auth/login", "/v1/auth/logout", "/v1/auth/password"}
 
 
 def _protected(dependant: Dependant) -> bool:

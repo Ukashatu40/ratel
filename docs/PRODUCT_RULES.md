@@ -192,11 +192,18 @@ buttons their role allows; the API checks every call again.
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
 A session lasts 8 hours at most and ends after 30 minutes without use. Five wrong passwords in a
 row lock the account for 15 minutes. A password is at least 12 characters. There is no sign-up: an
-admin makes accounts with `staff_cli` on bss-app. An `agent` sells and looks after lines (register a
+admin makes accounts (see the next decision). An `agent` sells and looks after lines (register a
 customer, sell a SIM, buy a plan or bundle for a line from its wallet, activate, suspend, reinstate). Only an `admin` registers a customer as already
 `verified`, verifies or rejects a customer afterwards (a pending customer, or a rejected one with new documents; a verified customer is not taken back, until compliance says what happens to their lines), or terminates a line. Every registration and decision is in the customer's history with who and why. TODO(PRD): the permission split, the lockout and the session
 lengths are the project lead's choices for the first release, to be confirmed with the product
 owner and compliance before the pilot.
+
+**Decided 2026-12-24 (project lead), [ADR 0020](adr/0020-staff-accounts-managed-in-rateldesk.md):**
+admins add, change, disable and reset staff accounts in RatelDesk. Each change asks for the admin's
+own password. The person gets a one-time setup code, valid for 24 hours, and chooses their own
+password. Nobody changes their own account there, and accounts are never deleted. Admins and auditors
+see the accounts and the audit log. The log also records SIM and number imports and each NCC report
+download. `staff_cli` on bss-app stays for the first admin and for recovery.
 
 ## SIMs
 

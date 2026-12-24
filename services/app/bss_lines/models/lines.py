@@ -175,6 +175,7 @@ class LineAudit(Base, TimestampMixin):
     """Every state change goes here: who did it, why, from and to."""
 
     __tablename__ = "line_audit"
+    __table_args__ = (Index("ix_line_audit_created_at", "created_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     line_id: Mapped[int] = mapped_column(ForeignKey("line.line_id", ondelete="RESTRICT"))
@@ -236,7 +237,10 @@ class CustomerAudit(Base, TimestampMixin):
     """
 
     __tablename__ = "customer_audit"
-    __table_args__ = (Index("ix_customer_audit_customer_id", "customer_id"),)
+    __table_args__ = (
+        Index("ix_customer_audit_customer_id", "customer_id"),
+        Index("ix_customer_audit_created_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     customer_id: Mapped[int] = mapped_column(

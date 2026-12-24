@@ -14,6 +14,7 @@ from typing import Protocol
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
+from app.bss_money.domain.audit_log import ActorKind, AuditArea
 from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.data_warnings import Renewal
 from app.bss_money.domain.entries import Posting
@@ -607,6 +608,59 @@ class DeskReads:
 
 DeskReadScope = Callable[[], AbstractContextManager[DeskReads]]
 """Opens one read-only transaction and yields the views."""
+
+
+# The audit log (ADR 0020): one list over the histories every module keeps.
+
+
+@dataclass(frozen=True)
+class AuditPlace:
+    """Where a page of one history starts: before `at`, and at `at` itself only these rows.
+
+    `below_id` None means none of them, 0 means all of them, otherwise those with a smaller id.
+    """
+
+    at: datetime
+    below_id: int | None
+
+
+@dataclass(frozen=True)
+class AuditFilter:
+    actor_kind: ActorKind | None = None
+    # A staff member as the histories name them: `staff:<id>` in some, the email in others.
+    actors: tuple[str, ...] | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+
+
+@dataclass(frozen=True)
+class AuditLogRow:
+    row_id: int
+    area: AuditArea
+    at: datetime
+    action: str
+    actor: str
+    target_type: str
+    target_id: int | None
+    reason: str
+    detail: str
+
+
+class AuditLogRepository(Protocol):
+    """Read-only."""
+
+    def staff(self) -> list[tuple[int, str, str]]:
+        """Every staff account's id, email and name."""
+        ...
+
+    def rows(
+        self, area: AuditArea, wanted: AuditFilter, before: AuditPlace | None, limit: int
+    ) -> list[AuditLogRow]:
+        """One history, newest first (the larger id first within the same moment)."""
+        ...
+
+
+AuditLogScope = Callable[[], AbstractContextManager[AuditLogRepository]]
 
 
 # The catalogue and call charging (docs/catalogue.md).

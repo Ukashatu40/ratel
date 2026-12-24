@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.bss_lines.models.lines import Number, Sim
+from app.bss_lines.models.staff import DeskAudit
 from app.db import Base
 from tests.app.bss_lines.desk_helpers import add_staff, make_app, signed_in
 
@@ -228,3 +229,17 @@ def test_logs_say_who_and_how_many_never_which(
     assert "stock.numbers_added" in logged and "stock.sims_added" in logged
     for value in [*OURS[:2], *(v for s in SIMS for v in (s["iccid"], s["imsi"]))]:
         assert value not in logged
+
+
+def test_an_import_that_adds_something_is_in_the_audit_log_as_counts(
+    admin: TestClient, factory: sessionmaker[Session]
+) -> None:
+    for _ in range(2):  # the second time adds nothing, so it is not a change
+        admin.post("/v1/stock/numbers/import", json={"numbers": OURS[:2]})
+        admin.post("/v1/stock/sims/import", json={"sims": SIMS})
+    with factory() as session:
+        rows = session.scalars(select(DeskAudit).where(DeskAudit.area == "stock")).all()
+    assert [(r.action, r.actor, r.detail) for r in rows] == [
+        ("numbers_added", "staff:1", "2 added, 0 already in stock"),
+        ("sims_added", "staff:1", f"{len(SIMS)} added, 0 already in stock"),
+    ]
