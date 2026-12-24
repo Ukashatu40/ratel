@@ -1,6 +1,6 @@
 # ADR 0020: staff accounts are managed in RatelDesk, with one-time setup codes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Deciders:** the project lead
 - **Related:** [ADR 0014](0014-rateldesk-roles-and-a-read-only-network-page.md) (roles), [PRODUCT_RULES.md](../PRODUCT_RULES.md) (staff access), `contracts/openapi.yaml` (`/v1/staff`, `/v1/auth/password`, `/v1/audit`)
@@ -24,8 +24,9 @@ another admin. With these operations it could, unless they ask for more than a s
 - **The admin's own password** is asked for on every account change.
 - **No locking everyone out.** Nobody changes their own account here, and one active admin always
   remains. Accounts are disabled, never deleted.
-- **One audit log, read-only,** over the existing histories plus a new append-only one for staff
-  accounts. It shows record types and ids, not customers' names or numbers.
+- **One audit log, read-only,** over the existing histories plus a new one, `desk_audit`, for staff
+  accounts, SIM and number imports and NCC report downloads. The database refuses to change or
+  remove its rows. The log shows record types and ids, not customers' names or numbers.
 - **`staff_cli` stays** for the first admin and for recovery, and writes to the same staff history.
 
 ## Alternatives considered
@@ -39,10 +40,14 @@ another admin. With these operations it could, unless they ask for more than a s
 
 ## Consequences
 
-- Needs a migration: a staff history, the setup code's hash and expiry, and the last sign-in time.
+- Migration `e4b7c2d95a10` adds the history, the setup code's hash and expiry, and the last sign-in
+  time. It also indexes three older histories by time.
+- `/v1/auth/password` is open like sign-in, so the proxy needs its own rate limit for it
+  (`deploy/bss-app/nginx/add-staff-password-path.py`).
 - The person holding a setup code can take the account. Admins must hand it over privately.
 - An admin can still reset another person's password and use the code. It is visible (their old
   password stops working, and the log names the admin) but not prevented.
 - Older histories name staff in two ways (`staff:<id>` and an email). The API matches both.
-- SIM and number imports and NCC report downloads keep no history today, so they are missing from
-  the log until they do.
+- Imports and downloads from before this release are only in the service log.
+- A change made with `staff_cli` or `stock_cli` is in the log under that name: the command cannot
+  tell which person ran it.

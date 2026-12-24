@@ -746,7 +746,8 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `meter_api.api` | Meter agents (API key) | `meter_ingest_usage`, `meter_get_usage`, `meter_ingest_calls`, `meter_get_calls` |
 | `bss_lines.api.data_gate` | Gate agent (API key) | `meter_get_data_blocks` |
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
-| Planned, not built ([ADR 0020](../adr/0020-staff-accounts-managed-in-rateldesk.md), proposed) | RatelDesk | `bss_staff_set_password`, `bss_list_staff`, `bss_create_staff`, `bss_set_staff_access`, `bss_reset_staff_password`, `bss_list_audit` |
+| `bss_lines.api.staff_accounts` ([ADR 0020](../adr/0020-staff-accounts-managed-in-rateldesk.md)) | RatelDesk | `bss_staff_set_password`, `bss_list_staff`, `bss_create_staff`, `bss_set_staff_access`, `bss_reset_staff_password` |
+| `bss_money.api.audit_log` (merges the histories of both modules) | RatelDesk | `bss_list_audit` |
 | `bss_lines.api.interconnect` | RatelDesk and the voice gateway | `bss_get_line_interconnect`, `bss_set_line_interconnect`, `bss_check_interconnect` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |
 | `bss_lines.api.kyc`, `nin_check`, `reports` | RatelDesk | `bss_decide_kyc`, `bss_get_customer_history`, `bss_check_nin`, `bss_ncc_kyc_report` |

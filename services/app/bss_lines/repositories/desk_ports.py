@@ -33,6 +33,18 @@ class StaffRecord:
     active: bool
     failed_logins: int
     locked_until: datetime | None
+    created_at: datetime
+    last_sign_in_at: datetime | None = None
+    setup_pending: bool = False
+    setup_code_expires_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StaffEvent:
+    """The first history row of an account change, found again by its Idempotency-Key."""
+
+    staff_id: int
+    request_hash: str
 
 
 @dataclass(frozen=True)
@@ -52,7 +64,15 @@ class StaffRepository(Protocol):
         """The account with this (already normalised) email. `lock` holds it for the transaction."""
         ...
 
-    def by_id(self, staff_id: int) -> StaffRecord | None: ...
+    def by_id(self, staff_id: int, *, lock: bool = False) -> StaffRecord | None: ...
+
+    def by_setup_code(self, code_hash: str) -> StaffRecord | None:
+        """The account holding this setup code, locked for the transaction."""
+        ...
+
+    def lock_active_admins(self) -> list[StaffRecord]:
+        """Every active admin, locked in one fixed order, so account changes take turns."""
+        ...
 
     def all_staff(self) -> list[StaffRecord]: ...
 
@@ -62,7 +82,29 @@ class StaffRepository(Protocol):
 
     def clear_failures(self, staff_id: int) -> None: ...
 
-    def set_password_hash(self, staff_id: int, password_hash: str) -> None: ...
+    def record_sign_in(self, staff_id: int, now: datetime) -> None: ...
+
+    def set_password_hash(self, staff_id: int, password_hash: str) -> None:
+        """Also clears a lockout and any setup code."""
+        ...
+
+    def set_setup_code(self, staff_id: int, code_hash: str, expires_at: datetime) -> None: ...
+
+    def add_event(
+        self,
+        staff_id: int,
+        *,
+        action: str,
+        actor: str,
+        reason: str = "",
+        detail: str = "",
+        request_key: str | None = None,
+        request_hash: str | None = None,
+    ) -> None:
+        """Append to the history of this account."""
+        ...
+
+    def event_by_key(self, request_key: str) -> StaffEvent | None: ...
 
     def set_active(self, staff_id: int, active: bool) -> None: ...
 

@@ -146,9 +146,12 @@ From `PERMISSIONS` in `services/app/bss_lines/domain/staff.py`, checked by a tes
 | `manage_stock` | | yes | | |
 | `view_network` | | yes | yes | |
 | `view_device_location` | | yes | yes | |
+| `read_staff` | | yes | | yes |
+| `manage_staff` | | yes | | |
 
-`suspend_line` also covers reinstating. Staff accounts are made on the server with `staff_cli`, never in
-RatelDesk.
+`suspend_line` also covers reinstating. Every `manage_staff` change also asks for the admin's own password.
+The first admin is made on the server with `staff_cli`
+([ADR 0020](../adr/0020-staff-accounts-managed-in-rateldesk.md)).
 
 ## Main use cases in full
 

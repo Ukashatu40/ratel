@@ -695,14 +695,14 @@ paths:
       summary: Who changed what, across RatelDesk, newest first. Read-only.
       description: |
         Needs `read_staff` (admin and auditor). One list over the histories RatelBSS already keeps
-        (customers, lines, catalogue, vouchers) and the staff account changes above. Nothing here
-        edits or removes an entry.
+        (customers, lines, catalogue, vouchers), the staff account changes above, stock imports and
+        report downloads. Nothing here edits or removes an entry.
         A target is a type and an id, never a customer's name, phone number or card number: the
         page links to the record, which checks its own permission. `reason` is what staff typed and
         may hold personal data, so it is not searchable here.
         There is no total, because counting every history on each page is slow.
-        TODO(contract): SIM and number imports and NCC report downloads keep no history entry
-        today, so they are not in this list.
+        SIM and number imports and NCC report downloads are in it from the release that added this
+        operation: counts and the month only, never an identifier or what a report holds.
       parameters:
         - name: area
           in: query
@@ -964,7 +964,8 @@ paths:
         ADDRESS (from NIMC), REGISTRATION STATUS (Completed once a line was activated, else
         Pending), REGISTRATION MODE (Agent: every registration is made in RatelDesk), VERIFIED AT,
         COMPLETED AT (the first activation). Times are WAT. Every cell is text, so leading zeros
-        stay. Personal data: each download is logged with who and which month, never the content.
+        stay. Personal data: each download is in the audit log (`bss_list_audit`) with who and which
+        month, never the content.
       parameters:
         - name: month
           in: query
@@ -4540,7 +4541,8 @@ components:
           writeOnly: true
           description: |
             The signed-in admin's own password, so a stolen or unattended session cannot hand out
-            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
     StaffAccessRequest:
       type: object
       required: [reason, current_password]
@@ -4562,7 +4564,8 @@ components:
           writeOnly: true
           description: |
             The signed-in admin's own password, so a stolen or unattended session cannot hand out
-            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
       anyOf:
         - required: [role]
         - required: [active]
@@ -4583,7 +4586,8 @@ components:
           writeOnly: true
           description: |
             The signed-in admin's own password, so a stolen or unattended session cannot hand out
-            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
     StaffSetPasswordRequest:
       type: object
       required: [email, setup_code, password]
@@ -4605,7 +4609,7 @@ components:
           writeOnly: true
     AuditArea:
       type: string
-      enum: [staff, customer, line, catalogue, voucher]
+      enum: [staff, customer, line, catalogue, voucher, stock, report]
     AuditActorKind:
       type: string
       enum: [staff, system, customer]
@@ -4628,9 +4632,11 @@ components:
           maxLength: 30
           description: |
             What happened, as that history records it, for example `kyc_verified`. A line's entry is
-            `state_changed`, with the two states in `detail`. Staff entries are `account_created`,
-            `role_changed`, `account_disabled`, `account_enabled`, `password_reset` and
-            `password_set`.
+            `state_changed`, with the two states in `detail`, or `line_changed` when its state stayed
+            the same (a plan change, renewal or interconnect; `reason` says which). Staff entries are
+            `account_created`, `role_changed`, `account_disabled`, `account_enabled`,
+            `password_reset` and `password_set`. Stock entries are `sims_added` and
+            `numbers_added`; a report's is `ncc_kyc_downloaded`.
         actor:
           $ref: "#/components/schemas/AuditActor"
         target:
@@ -4666,11 +4672,11 @@ components:
       properties:
         type:
           type: string
-          enum: [staff, customer, line, plan, bundle, settings, voucher_batch, voucher]
+          enum: [staff, customer, line, plan, bundle, settings, voucher_batch, voucher, stock, report]
         id:
           type: [integer, "null"]
           minimum: 1
-          description: Null for settings, which are one record.
+          description: Null for settings, which are one record, and for stock and report.
     AuditPage:
       type: object
       required: [items, next_cursor]

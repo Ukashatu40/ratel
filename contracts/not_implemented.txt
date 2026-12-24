@@ -6,10 +6,3 @@
 #   - scripts/ci/run_schemathesis.sh runs Schemathesis only against operations NOT listed here.
 # Remove a line in the same PR that implements the operation.
 # The line interconnect controls and trunk check are implemented with their contract.
-# Staff & Audit (ADR 0020, proposed).
-bss_staff_set_password
-bss_list_staff
-bss_create_staff
-bss_set_staff_access
-bss_reset_staff_password
-bss_list_audit

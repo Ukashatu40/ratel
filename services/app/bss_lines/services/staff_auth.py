@@ -27,6 +27,7 @@ from app.bss_lines.domain.staff import (
     SESSION_MAX_AGE,
     SESSION_TOUCH_EVERY,
     Role,
+    StaffAction,
     check_password_policy,
     hash_session_token,
     new_session_token,
@@ -37,6 +38,9 @@ from common.logging import log_event
 from common.passwords import decoy_hash, hash_password, verify_password
 
 log = logging.getLogger("ratel.bss.lines.staff")
+
+# Who the history names for a change made with staff_cli on bss-app: it cannot tell which person.
+CLI_ACTOR = "staff_cli"
 
 
 @dataclass(frozen=True)
@@ -62,18 +66,19 @@ def sign_in(staff: StaffRepository, email: str, password: str, now: datetime) ->
     correct = verify_password(password, record.password_hash)  # always spend the time
     if locked or not record.active or not correct:
         if record.active and not locked and not correct:
-            _count_failure(staff, record, now)
+            count_failure(staff, record, now)
         return None
 
     if record.failed_logins or record.locked_until is not None:
         staff.clear_failures(record.staff_id)
     token = new_session_token()
     staff.add_session(record.staff_id, hash_session_token(token), now + SESSION_MAX_AGE, now)
+    staff.record_sign_in(record.staff_id, now)
     log_event(log, logging.INFO, "staff.signed_in", staff_id=record.staff_id)
     return SignedIn(token, record, int(SESSION_MAX_AGE.total_seconds()))
 
 
-def _count_failure(staff: StaffRepository, record: StaffRecord, now: datetime) -> None:
+def count_failure(staff: StaffRepository, record: StaffRecord, now: datetime) -> None:
     failures = record.failed_logins + 1
     if failures >= MAX_FAILED_LOGINS:
         staff.record_failure(record.staff_id, 0, now + LOCKOUT)
@@ -112,17 +117,24 @@ def sign_out(staff: StaffRepository, token: str) -> None:
 def create_staff(
     staff: StaffRepository, *, email: str, name: str, role: str, password: str
 ) -> StaffRecord:
-    """A new account. ValueError says what is wrong (never the password); the CLI shows it."""
+    """A new account, for staff_cli. ValueError says what is wrong (never the password).
+
+    RatelDesk's own way, with a setup code, is services/staff_accounts.py.
+    """
     normalised = normalise_email(email)
     if not name.strip() or len(name) > 120:
         raise ValueError("the name must be 1 to 120 characters")
     check_password_policy(password)
-    return staff.add_staff(
+    made = staff.add_staff(
         email=normalised,
         name=name.strip(),
         role=Role(role).value,
         password_hash=hash_password(password),
     )
+    staff.add_event(
+        made.staff_id, action=StaffAction.ACCOUNT_CREATED, actor=CLI_ACTOR, detail=made.role
+    )
+    return made
 
 
 def reset_password(staff: StaffRepository, email: str, password: str) -> bool:
@@ -133,6 +145,7 @@ def reset_password(staff: StaffRepository, email: str, password: str) -> bool:
         return False
     staff.set_password_hash(record.staff_id, hash_password(password))
     staff.delete_sessions_of(record.staff_id)
+    staff.add_event(record.staff_id, action=StaffAction.PASSWORD_RESET, actor=CLI_ACTOR)
     log_event(log, logging.WARNING, "staff.password_reset", staff_id=record.staff_id)
     return True
 
@@ -145,6 +158,9 @@ def set_active(staff: StaffRepository, email: str, active: bool) -> bool:
     staff.set_active(record.staff_id, active)
     if not active:
         staff.delete_sessions_of(record.staff_id)
+    if active != record.active:
+        action = StaffAction.ACCOUNT_ENABLED if active else StaffAction.ACCOUNT_DISABLED
+        staff.add_event(record.staff_id, action=action, actor=CLI_ACTOR)
     log_event(log, logging.WARNING, "staff.active_changed", staff_id=record.staff_id, active=active)
     return True
 
@@ -161,6 +177,13 @@ def set_role(staff: StaffRepository, email: str, role: str) -> bool:
         return False
     staff.set_role(record.staff_id, new_role)
     staff.delete_sessions_of(record.staff_id)
+    if new_role != record.role:
+        staff.add_event(
+            record.staff_id,
+            action=StaffAction.ROLE_CHANGED,
+            actor=CLI_ACTOR,
+            detail=f"{record.role} to {new_role}",
+        )
     log_event(
         log,
         logging.WARNING,

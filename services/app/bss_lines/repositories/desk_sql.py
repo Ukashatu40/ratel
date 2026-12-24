@@ -22,7 +22,7 @@ from app.bss_lines.models.lines import (
     Sim,
 )
 from app.bss_lines.models.replay import IdempotentCreate
-from app.bss_lines.models.staff import StaffSession, StaffUser
+from app.bss_lines.models.staff import DeskAudit, StaffSession, StaffUser
 from app.bss_lines.repositories.desk_ports import (
     AttentionRow,
     CustomerHistoryRow,
@@ -36,6 +36,7 @@ from app.bss_lines.repositories.desk_ports import (
     PlanRecord,
     SessionRecord,
     SimRecord,
+    StaffEvent,
     StaffRecord,
 )
 
@@ -55,6 +56,12 @@ def _staff(row: StaffUser) -> StaffRecord:
         active=row.active,
         failed_logins=row.failed_logins,
         locked_until=None if row.locked_until is None else _utc(row.locked_until),
+        created_at=_utc(row.created_at),
+        last_sign_in_at=None if row.last_sign_in_at is None else _utc(row.last_sign_in_at),
+        setup_pending=row.setup_code_hash is not None,
+        setup_code_expires_at=(
+            None if row.setup_code_expires_at is None else _utc(row.setup_code_expires_at)
+        ),
     )
 
 
@@ -88,9 +95,30 @@ class SqlStaffRepository:
         row = self._session.execute(statement).scalar_one_or_none()
         return None if row is None else _staff(row)
 
-    def by_id(self, staff_id: int) -> StaffRecord | None:
-        row = self._session.get(StaffUser, staff_id)
+    def by_id(self, staff_id: int, *, lock: bool = False) -> StaffRecord | None:
+        row = self._session.get(
+            StaffUser, staff_id, with_for_update=lock or None, populate_existing=True
+        )
         return None if row is None else _staff(row)
+
+    def by_setup_code(self, code_hash: str) -> StaffRecord | None:
+        row = self._session.scalar(
+            select(StaffUser)
+            .where(StaffUser.setup_code_hash == code_hash)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else _staff(row)
+
+    def lock_active_admins(self) -> list[StaffRecord]:
+        rows = self._session.scalars(
+            select(StaffUser)
+            .where(StaffUser.role == "admin", StaffUser.active)
+            .order_by(StaffUser.staff_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_staff(row) for row in rows]
 
     def all_staff(self) -> list[StaffRecord]:
         rows = self._session.scalars(select(StaffUser).order_by(StaffUser.staff_id))
@@ -106,12 +134,61 @@ class SqlStaffRepository:
     def clear_failures(self, staff_id: int) -> None:
         self.record_failure(staff_id, 0, None)
 
+    def record_sign_in(self, staff_id: int, now: datetime) -> None:
+        self._session.execute(
+            update(StaffUser).where(StaffUser.staff_id == staff_id).values(last_sign_in_at=now)
+        )
+
     def set_password_hash(self, staff_id: int, password_hash: str) -> None:
         self._session.execute(
             update(StaffUser)
             .where(StaffUser.staff_id == staff_id)
-            .values(password_hash=password_hash, failed_logins=0, locked_until=None)
+            .values(
+                password_hash=password_hash,
+                failed_logins=0,
+                locked_until=None,
+                setup_code_hash=None,
+                setup_code_expires_at=None,
+            )
         )
+
+    def set_setup_code(self, staff_id: int, code_hash: str, expires_at: datetime) -> None:
+        self._session.execute(
+            update(StaffUser)
+            .where(StaffUser.staff_id == staff_id)
+            .values(setup_code_hash=code_hash, setup_code_expires_at=expires_at)
+        )
+
+    def add_event(
+        self,
+        staff_id: int,
+        *,
+        action: str,
+        actor: str,
+        reason: str = "",
+        detail: str = "",
+        request_key: str | None = None,
+        request_hash: str | None = None,
+    ) -> None:
+        self._session.add(
+            DeskAudit(
+                area="staff",
+                action=action,
+                actor=actor,
+                staff_id=staff_id,
+                reason=reason,
+                detail=detail,
+                request_key=request_key,
+                request_hash=request_hash,
+            )
+        )
+        self._session.flush()
+
+    def event_by_key(self, request_key: str) -> StaffEvent | None:
+        row = self._session.scalar(select(DeskAudit).where(DeskAudit.request_key == request_key))
+        if row is None or row.staff_id is None or row.request_hash is None:
+            return None
+        return StaffEvent(row.staff_id, row.request_hash)
 
     def set_active(self, staff_id: int, active: bool) -> None:
         self._session.execute(
@@ -166,6 +243,14 @@ class SqlStaffRepository:
     def delete_expired_sessions(self, now: datetime) -> int:
         result = self._session.execute(delete(StaffSession).where(StaffSession.expires_at < now))
         return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+
+def record_desk_event(session: Session, *, area: str, action: str, actor: str, detail: str) -> None:
+    """Record a stock import or a report download, in the caller's transaction. Counts only."""
+    session.add(
+        DeskAudit(area=area, action=action, actor=actor, staff_id=None, reason="", detail=detail)
+    )
+    session.flush()
 
 
 def _customer(row: Customer) -> CustomerRecord:

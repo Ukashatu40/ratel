@@ -213,6 +213,7 @@ def test_the_customer_history_reads_on_postgres(desk: Desk) -> None:
 
 
 def test_the_customer_audit_migration_rolls_back_only_while_empty(desk: Desk) -> None:
+    desk.forget_staff_history()
     desk.lines()
     customer_id = desk.db.scalar("SELECT customer_id FROM customer")
     desk.db.run(
@@ -230,6 +231,7 @@ def test_the_customer_audit_migration_rolls_back_only_while_empty(desk: Desk) ->
 
 
 def test_readiness_follows_the_migrations_on_postgres(desk: Desk) -> None:
+    desk.forget_staff_history()
     from fastapi.testclient import TestClient
 
     client = TestClient(desk.app)
@@ -242,6 +244,7 @@ def test_readiness_follows_the_migrations_on_postgres(desk: Desk) -> None:
 
 
 def test_the_bundle_state_migration_refuses_to_roll_back_over_a_retired_bundle(desk: Desk) -> None:
+    desk.forget_staff_history()
     desk.db.run(
         "INSERT INTO bundle (name, price_kobo, validity_days, data_bytes, channels, state) "
         "VALUES ('Old', 1000, 1, 100, 'data', 'retired')"
@@ -272,6 +275,7 @@ def test_money_cannot_name_a_line_that_does_not_exist(desk: Desk) -> None:
 
 
 def test_the_foreign_key_migration_names_the_orphans_and_rolls_back_cleanly(desk: Desk) -> None:
+    desk.forget_staff_history()
     desk.db.alembic("downgrade", "824d292cb01b")  # the keys are gone
     desk.db.run("INSERT INTO wallet (line_id, balance_kobo) VALUES (9999, 0)")  # an orphan
     with pytest.raises(RuntimeError, match=r"1 row\(s\) in wallet\.line_id"):
