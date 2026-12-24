@@ -16,6 +16,6 @@ export const NAV: { to: string; label: string; icon: IconName; needs: Permission
   { to: "/inventory", label: "Stock & Vouchers", icon: "stock", needs: "read_stock", group: "Catalogue and stock" },
   { to: "/finance/wallet", label: "Airtime & ledger", icon: "wallet", needs: "read_finance", group: "Money" },
   { to: "/finance/reports", label: "Reports", icon: "reports", needs: "read_finance", group: "Money" },
-  { to: "/admin/audit", label: "Staff & Audit", icon: "staff", needs: "read_finance", group: "Administration" },
+  { to: "/admin/audit", label: "Staff & Audit", icon: "staff", needs: "read_staff", group: "Administration" },
   { to: "/network", label: "Network", icon: "network", needs: "view_network", group: "Administration" },
 ];

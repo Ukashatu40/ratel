@@ -1,22 +1,17 @@
-.stf{display:flex;flex-direction:column;gap:16px}
 .stf-col{display:flex;flex-direction:column;gap:16px}
-.stf-tabs{display:flex;gap:26px;border-bottom:1px solid var(--border)}
-.stf-tabs button{background:none;border:0;font:inherit;color:var(--muted);padding:12px 0;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
-.stf-tabs button.on{color:var(--navy);font-weight:700;border-bottom-color:var(--navy)}
-.stf-bar{display:flex}
 .stf-card{padding:0}
-.stf-card--open{margin-right:496px}
 .stf-name{display:flex;align-items:center;gap:8px}
 .stf-name .avatar{margin-right:2px}
-.stf-search{display:flex;align-items:center;gap:14px;padding:12px 18px;max-width:620px}
-.stf-search:focus-within{border-color:var(--navy-700);outline:2px solid var(--navy-700)}
-.stf-search input{flex:1;font:inherit;color:var(--text);border:0;outline:none;background:none}
-.stf-message{padding:16px 20px;display:flex;gap:12px;align-items:center}
-.stf-footer{display:flex;align-items:center;justify-content:space-between;padding:14px 20px}
-.stf-pages{display:flex;align-items:center;gap:10px}
-.stf-check{display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:14px}
-.stf-actions{display:flex;gap:10px}
+.stf-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.stf-filters .field{margin:0;flex:1 1 170px;max-width:240px}
+.data-table .stf-text{white-space:normal;overflow-wrap:anywhere;min-width:180px}
+.stf-text small{display:block}
+.stf-footer{display:flex;justify-content:center;padding:12px 16px}
+.stf-gap{margin-bottom:12px}
+.stf-actions{display:flex;gap:8px}
 .stf-actions .btn{flex:1}
-.stf-note{margin-top:10px;font-size:13px}
-@media (max-width:1300px){.stf-card--open{margin-right:0}}
-@media (max-width:1100px){.stf-card{overflow-x:auto}}
+.stf-reset{margin-top:24px;padding-top:16px;border-top:1px solid var(--line-strong)}
+.stf-reset p{margin:4px 0 12px}
+.stf-code{display:block;margin:12px 0 8px;padding:12px;border-radius:var(--r-control);background:var(--sunken);font-size:16px;letter-spacing:.04em;overflow-wrap:anywhere;user-select:all}
+.stf-copy{display:flex;align-items:center;gap:10px}
+.stf-steps{margin:12px 0;padding-left:20px;overflow-wrap:anywhere}

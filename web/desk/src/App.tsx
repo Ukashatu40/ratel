@@ -11,6 +11,7 @@ import LinesScreen from "./screens/lines/LinesScreen";
 import PlansScreen from "./screens/plans/PlansScreen";
 import ReportsScreen from "./screens/reports/ReportsScreen";
 import SellSimScreen from "./screens/sell-sim/SellSimScreen";
+import SetPasswordScreen from "./screens/SetPasswordScreen";
 import StaffScreen from "./screens/staff/StaffScreen";
 import StockScreen from "./screens/stock/StockScreen";
 import WalletScreen from "./screens/wallet/WalletScreen";
@@ -29,9 +30,10 @@ const scoped = (needs: Permission, title: string, screen: React.ReactElement) =>
   <RequirePermission needs={needs} title={title}>{screen}</RequirePermission>
 );
 
-// URL -> screen map. Everything except /login sits behind RequireAuth.
+// URL -> screen map. Everything except /login and /set-password sits behind RequireAuth.
 const router = createBrowserRouter([
   { path: "/login", element: <LoginRoute />, errorElement: <RouteError bare /> },
+  { path: "/set-password", element: <SetPasswordScreen />, errorElement: <RouteError bare /> },
   {
     element: <RequireAuth />,
     errorElement: <RouteError bare />,
@@ -50,7 +52,7 @@ const router = createBrowserRouter([
           { path: "finance/wallet", element: scoped("read_finance", "Wallet", <WalletScreen />) },
           { path: "finance/reports", element: scoped("read_finance", "Reports", offered("/finance/reports", "Reports", <ReportsScreen />)) },
           { path: "network", element: scoped("view_network", "Network", <NetworkScreen />) },
-          { path: "admin/audit", element: scoped("read_finance", "Staff & Audit", offered("/admin/audit", "Staff & Audit", <StaffScreen />)) },
+          { path: "admin/audit", element: scoped("read_staff", "Staff & Audit", <StaffScreen />) },
           { path: "*", element: <PlaceholderScreen title="Page not found" reason="No page has this address. It may have been typed wrongly, or the page may have moved."><p><Link className="btn btn--outline" to="/">Go to the first page</Link></p></PlaceholderScreen> },
         ] }],
       },

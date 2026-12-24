@@ -1,0 +1,37 @@
+{
+  "staff": [
+    {
+      "staff_id": 1,
+      "email": "ada@example.test",
+      "name": "Ada Admin",
+      "role": "admin",
+      "active": true,
+      "setup_pending": false,
+      "locked_until": null,
+      "last_sign_in_at": 1798000000,
+      "created_at": 1790000000
+    },
+    {
+      "staff_id": 2,
+      "email": "bola@example.test",
+      "name": "Bola Care",
+      "role": "agent",
+      "active": true,
+      "setup_pending": false,
+      "locked_until": 1798000900,
+      "last_sign_in_at": 1798000000,
+      "created_at": 1790000000
+    },
+    {
+      "staff_id": 3,
+      "email": "new@example.test",
+      "name": "New Person",
+      "role": "noc",
+      "active": true,
+      "setup_pending": true,
+      "locked_until": null,
+      "last_sign_in_at": null,
+      "created_at": 1790000000
+    }
+  ]
+}

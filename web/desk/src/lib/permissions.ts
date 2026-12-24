@@ -8,16 +8,17 @@ export type Permission =
   | "read_customers" | "read_lines" | "read_catalogue" | "read_stock" | "read_finance"
   | "view_network" | "view_device_location"
   | "create_customer" | "verify_kyc" | "create_line" | "sell_offer" | "activate_line" | "suspend_line" | "terminate_line"
-  | "manage_catalogue" | "manage_vouchers" | "manage_stock" | "manage_interconnect";
+  | "manage_catalogue" | "manage_vouchers" | "manage_stock" | "manage_interconnect"
+  | "read_staff" | "manage_staff";
 
 const READ_ALL: Permission[] = ["read_customers", "read_lines", "read_catalogue", "read_stock", "read_finance"];
 const AGENT: Permission[] = [...READ_ALL, "create_customer", "create_line", "sell_offer", "activate_line", "suspend_line"];
 
 export const ROLE_PERMISSIONS: Record<AuthUser["role"], Permission[]> = {
   "Customer Care": AGENT,
-  "Super Admin": [...AGENT, "verify_kyc", "terminate_line", "manage_catalogue", "manage_vouchers", "manage_stock", "manage_interconnect", "view_network", "view_device_location"],
+  "Super Admin": [...AGENT, "verify_kyc", "terminate_line", "manage_catalogue", "manage_vouchers", "manage_stock", "manage_interconnect", "view_network", "view_device_location", "read_staff", "manage_staff"],
   "Network Operations": ["read_lines", "read_catalogue", "view_network", "view_device_location"],
-  Auditor: READ_ALL,
+  Auditor: [...READ_ALL, "read_staff"],
   Staff: [], // a role this build does not know: nothing until RatelDesk is updated
 };
 

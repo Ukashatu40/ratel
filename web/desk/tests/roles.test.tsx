@@ -38,6 +38,13 @@ describe("the menu", () => {
     expect(menu).toEqual(expect.arrayContaining(["Dashboard", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger"]));
   });
 
+  it("shows Staff & Audit to admins and auditors only", () => {
+    for (const [role, shown] of [["Super Admin", true], ["Auditor", true], ["Customer Care", false], ["Network Operations", false]] as const) {
+      expect(menuFor(role).includes("Staff & Audit"), role).toBe(shown);
+      cleanup();
+    }
+  });
+
   it("follows the list the API sent, not the role's name", () => {
     expect(menuFor("Super Admin", ["read_lines"])).toEqual(["Lines"]);
   });
