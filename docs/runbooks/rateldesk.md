@@ -21,6 +21,13 @@ If your RatelDesk shows a screen or a button this runbook does not, tell your su
 
 ## 1. Signing in and out
 
+### Your first sign-in, or after a password reset
+
+1. An admin gives you a setup code. It works once, within 24 hours.
+2. On the sign-in page, click **Use your setup code**.
+3. Enter your email, the code and a password of at least 12 characters that only you know.
+4. Sign in as usual. If the code is refused, ask the admin for a new one.
+
 ### Sign in
 1. Open the RatelDesk URL in Chrome, Edge, or Firefox.
 2. Enter your Ratelplus staff email and password.

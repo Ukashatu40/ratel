@@ -33,6 +33,7 @@ Owner: Software team (project lead). TODO: confirm host details and how deployme
 | `nginx/ratel-app.conf.example` | A TLS reverse proxy template. RatelDesk (static files, office and VPN only) and the public paths: the RatelPay page (`/pay`, one static file from the release), the three calls the page makes, and Paystack's webhook |
 | `nginx/add-pay-page-and-desk.py` | Brings a live nginx config made from an older template up to date: adds the RatelPay page and RatelDesk blocks and changes nothing else |
 | `nginx/make-desk-public.py` | Serves RatelDesk publicly under its own name (decision 61): first a plain-HTTP server for the certificate check, then, once the certificate exists, the name, the certificate and no address list on the Desk, sign-in and the staff API. Every other path keeps its addresses ([runbook](../../docs/runbooks/desk-public-domain.md)) |
+| `nginx/add-staff-password-path.py` | Gives `/v1/auth/password` (a new staff member choosing a password, ADR 0020) the sign-in path's rate limit in the live file |
 | `nginx/ratel-pay-key.conf.example` | The one line that adds the redemption key (`PAY_API_KEY`) to that public path. Real file: root-owned, never committed |
 
 ## Layout on bss-app
@@ -142,7 +143,7 @@ needed), PostgreSQL 16 (the version CI tests against) and Redis 7. On another OS
    The proxy serves `/var/www/ratel-desk` (the link) to the office range and the VPN only. To go back to the previous
    release, point the link at its folder again. Old folders are never deleted by these steps. The Desk calls the API
    on the host it is served from, so it needs no setting. Open `https://<host>/` from inside the range and sign in with a
-   staff account (`staff_cli create`). From outside the range the answer is 403, which is right.
+   staff account (step 10 makes the first; an admin adds the rest under Staff & Audit). From outside the range the answer is 403, which is right.
 
 9. **The timers** (after the app answers `healthz` and the migrations are done). Copy the six files, check them, and
    enable the timers (not the services, which the timers start):

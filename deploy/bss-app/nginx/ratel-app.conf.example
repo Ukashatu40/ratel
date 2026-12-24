@@ -212,6 +212,20 @@ server {
         proxy_read_timeout 10s;
     }
 
+    # Choosing a password with a one-time setup code (ADR 0020): open like sign-in, so the same
+    # addresses and the same limit. Added to a live file by add-staff-password-path.py.
+    location = /v1/auth/password {
+        allow <office-and-vpn-range>;
+        deny  all;
+        limit_req zone=ratel_login burst=5 nodelay;
+        limit_req_status 429;
+        client_max_body_size 4k;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 10s;
+    }
+
     # The rest of the API: staff only.
     location /v1/ {
         allow <office-and-vpn-range>;
