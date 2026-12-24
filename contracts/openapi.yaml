@@ -509,6 +509,258 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/auth/password:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_staff_set_password
+      security: []
+      summary: Choose a password with a one-time setup code.
+      description: |
+        For a new account, or one whose password an admin reset. The person types their email, the
+        setup code their admin gave them and a password only they know. On success the code is used
+        up and they sign in as usual (`bss_staff_login`); this does not sign them in.
+        Every refusal about the account or the code (unknown email, wrong, used or expired code,
+        disabled account) is the same `401`. A password that breaks the policy (12 to 256
+        characters, not a few repeated ones) is `422` and does not use up the code. Open by
+        definition, like sign-in; the proxy limits its rate per address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffSetPasswordRequest"
+      responses:
+        "204":
+          description: The password is set.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_staff
+      security:
+        - StaffSession: []
+      summary: Every RatelDesk account, by name.
+      description: |
+        Needs `read_staff` (admin and auditor). Disabled accounts are included. Not paged: the team
+        is small. Never holds a password, a hash or a setup code.
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_create_staff
+      security:
+        - StaffSession: []
+      summary: Add a staff account. Admin action.
+      description: |
+        Needs `manage_staff`. The admin never chooses or sees the person's password: the answer
+        holds a one-time `setup_code`, valid for 24 hours, which the admin gives to that person
+        (`bss_staff_set_password`). The account cannot sign in until then.
+        The code is stored only as a hash, so repeating the call with the same key returns the
+        account with `setup_code` null; if the code was lost, use `bss_reset_staff_password`.
+        `409` when an account with that email exists. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffCreateRequest"
+      responses:
+        "201":
+          description: The account, and its setup code once.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffWithSetupCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff/{staff_id}/access:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_staff_access
+      security:
+        - StaffSession: []
+      summary: Change an account's role, or disable or enable it. Admin action.
+      description: |
+        Needs `manage_staff`. Send only what changes, so one admin's old page cannot undo what
+        another just did. A change of role, or disabling, ends that person's sessions at once.
+        Asking for what is already so changes nothing and writes nothing.
+        `409` for the admin's own account, and for a change that would leave no active admin.
+        Accounts are never deleted: the audit log names them. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/StaffId"
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffAccessRequest"
+      responses:
+        "200":
+          description: The account, with the change applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffMember"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff/{staff_id}/password-reset:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_reset_staff_password
+      security:
+        - StaffSession: []
+      summary: Replace an account's password with a new setup code. Admin action.
+      description: |
+        Needs `manage_staff`. The old password and any earlier setup code stop working, a lockout is
+        cleared and every session of that account ends. The answer holds a new `setup_code` under
+        the same rules as `bss_create_staff`: valid for 24 hours, null when the call is repeated.
+        `409` for the admin's own account and for a disabled one. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/StaffId"
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffPasswordResetRequest"
+      responses:
+        "200":
+          description: The account, and its new setup code once.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffWithSetupCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/audit:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_audit
+      security:
+        - StaffSession: []
+      summary: Who changed what, across RatelDesk, newest first. Read-only.
+      description: |
+        Needs `read_staff` (admin and auditor). One list over the histories RatelBSS already keeps
+        (customers, lines, catalogue, vouchers) and the staff account changes above. Nothing here
+        edits or removes an entry.
+        A target is a type and an id, never a customer's name, phone number or card number: the
+        page links to the record, which checks its own permission. `reason` is what staff typed and
+        may hold personal data, so it is not searchable here.
+        There is no total, because counting every history on each page is slow.
+        TODO(contract): SIM and number imports and NCC report downloads keep no history entry
+        today, so they are not in this list.
+      parameters:
+        - name: area
+          in: query
+          required: false
+          description: Only this kind of record. Absent means all.
+          schema:
+            $ref: "#/components/schemas/AuditArea"
+        - name: actor_kind
+          in: query
+          required: false
+          description: Only changes made by staff, by the system's own jobs, or by customers (self-care).
+          schema:
+            $ref: "#/components/schemas/AuditActorKind"
+        - name: staff_id
+          in: query
+          required: false
+          description: Only changes made by this staff member.
+          schema:
+            type: integer
+            minimum: 1
+        - name: from
+          in: query
+          required: false
+          description: Unix epoch seconds, UTC, included.
+          schema:
+            type: integer
+            minimum: 0
+        - name: to
+          in: query
+          required: false
+          description: Unix epoch seconds, UTC, not included.
+          schema:
+            type: integer
+            minimum: 0
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: One page of the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/customers:
     post:
       tags: [RatelBSS]
@@ -3153,6 +3405,24 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/Imsi"
+    StaffId:
+      name: staff_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    RequiredStaffIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Required here: a retry after a lost reply must not add an account or issue a code twice. 1 to
+        100 characters. The same key for a different account or change is `409`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
     CustomerId:
       name: customer_id
       in: path
@@ -4167,11 +4437,13 @@ components:
               - manage_catalogue
               - manage_stock
               - manage_interconnect
+              - manage_staff
               - manage_vouchers
               - read_catalogue
               - read_customers
               - read_finance
               - read_lines
+              - read_staff
               - read_stock
               - sell_offer
               - suspend_line
@@ -4179,6 +4451,239 @@ components:
               - verify_kyc
               - view_device_location
               - view_network
+    StaffRole:
+      type: string
+      enum: [agent, admin, noc, auditor]
+      description: ADR 0014. RatelDesk shows agent as Customer Care and admin as Super Admin.
+    StaffMember:
+      type: object
+      required: [staff_id, email, name, role, active, setup_pending, locked_until, last_sign_in_at, created_at]
+      additionalProperties: false
+      properties:
+        staff_id:
+          type: integer
+          minimum: 1
+        email:
+          type: string
+          maxLength: 120
+          description: The sign-in name. Fixed once the account exists.
+        name:
+          type: string
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        active:
+          type: boolean
+          description: False means disabled. The account cannot sign in.
+        setup_pending:
+          type: boolean
+          description: True while the person has not yet chosen a password with their setup code.
+        locked_until:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. Set while too many wrong passwords lock the account.
+        last_sign_in_at:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. Null when never, or not since this was first recorded.
+        created_at:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+    StaffList:
+      type: object
+      required: [staff]
+      additionalProperties: false
+      properties:
+        staff:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffMember"
+    StaffWithSetupCode:
+      type: object
+      required: [staff, setup_code, setup_code_expires_at]
+      additionalProperties: false
+      properties:
+        staff:
+          $ref: "#/components/schemas/StaffMember"
+        setup_code:
+          type: [string, "null"]
+          minLength: 32
+          maxLength: 64
+          description: |
+            Random, for one use, shown once. Null when the call is a repeat. Never logged, and never
+            in the audit log.
+        setup_code_expires_at:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. 24 hours after the code was made.
+    StaffCreateRequest:
+      type: object
+      required: [email, name, role, current_password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+          description: Kept in lower case.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+    StaffAccessRequest:
+      type: object
+      required: [reason, current_password]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        active:
+          type: boolean
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Why, for the audit log. Never a password or a setup code.
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+      anyOf:
+        - required: [role]
+        - required: [active]
+    StaffPasswordResetRequest:
+      type: object
+      required: [reason, current_password]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Why, for the audit log. Never a password or a setup code.
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` and counts towards the lockout, like a failed sign-in.
+    StaffSetPasswordRequest:
+      type: object
+      required: [email, setup_code, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+        setup_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          writeOnly: true
+        password:
+          type: string
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+    AuditArea:
+      type: string
+      enum: [staff, customer, line, catalogue, voucher]
+    AuditActorKind:
+      type: string
+      enum: [staff, system, customer]
+    AuditEntry:
+      type: object
+      required: [entry_id, at, area, action, actor, target, reason, detail]
+      additionalProperties: false
+      properties:
+        entry_id:
+          type: string
+          description: Unique in the whole log, for example `line-1042`.
+        at:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+        area:
+          $ref: "#/components/schemas/AuditArea"
+        action:
+          type: string
+          maxLength: 30
+          description: |
+            What happened, as that history records it, for example `kyc_verified`. A line's entry is
+            `state_changed`, with the two states in `detail`. Staff entries are `account_created`,
+            `role_changed`, `account_disabled`, `account_enabled`, `password_reset` and
+            `password_set`.
+        actor:
+          $ref: "#/components/schemas/AuditActor"
+        target:
+          $ref: "#/components/schemas/AuditTarget"
+        reason:
+          type: string
+          maxLength: 200
+        detail:
+          type: [string, "null"]
+          maxLength: 500
+          description: What changed, for example `agent to admin`.
+    AuditActor:
+      type: object
+      required: [kind, staff_id, name]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/AuditActorKind"
+        staff_id:
+          type: [integer, "null"]
+          minimum: 1
+          description: Set when the actor is a staff account RatelBSS can still match.
+        name:
+          type: string
+          maxLength: 254
+          description: |
+            The staff member's name, or what the history recorded when there is no account to match
+            (a job, a self-care channel, or a change made with a command on bss-app).
+    AuditTarget:
+      type: object
+      required: [type, id]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [staff, customer, line, plan, bundle, settings, voucher_batch, voucher]
+        id:
+          type: [integer, "null"]
+          minimum: 1
+          description: Null for settings, which are one record.
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        next_cursor:
+          type: [string, "null"]
+          description: Pass as `cursor` for the next page. Null on the last page.
     Error:
       type: object
       required: [error]
