@@ -65,3 +65,32 @@ def test_the_command_writes_once_and_refuses_a_file_it_does_not_know(tmp_path: P
     assert tool.main([str(live)]) == 0
     live.write_text("server {}\n")
     assert tool.main([str(live)]) == 1 and live.read_text() == "server {}\n"
+
+
+def _two_servers() -> str:
+    """As found on bss-app: a staff server kept to its addresses, then the public one."""
+    older = _older()
+    opened = public.make_public(older, "desk.example.test")
+    return older + opened[opened.rindex("\nserver {") :]
+
+
+def test_each_of_two_servers_gets_a_copy_of_its_own_block() -> None:
+    live = _two_servers()
+    out = tool.add(live)
+    found = BLOCK.findall(out)
+    assert found == ["login", "password"] * 2
+    staff, desk = [m.group(0) for m in BLOCK.finditer(out) if m.group(1) == "password"]
+    assert "deny" in staff and "deny" not in desk
+    assert all("limit_req zone=ratel_login" in block for block in (staff, desk))
+    assert out.replace(staff, "", 1).replace(desk, "", 1) == live
+    # Run again, or on a file where only the first server was done: only what is missing is added.
+    assert tool.add(out) == out
+    assert tool.add(out.replace(desk, "", 1)) == out
+
+
+def test_one_server_without_a_limit_refuses_the_whole_file(tmp_path: Path) -> None:
+    head, _, tail = _two_servers().rpartition("limit_req zone=ratel_login")
+    live = tmp_path / "ratel-app.conf"
+    live.write_text(head + "# " + tail)
+    before = live.read_text()
+    assert tool.main([str(live)]) == 1 and live.read_text() == before

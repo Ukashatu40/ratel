@@ -3,9 +3,10 @@
 
     sudo python3 add-staff-password-path.py <live file>
 
-The live file is /etc/nginx/conf.d/ratel-app.conf. The new block is a copy of the live file's own
-`location = /v1/auth/login` block with the path changed, so it lets in exactly the addresses that
-sign-in does (everyone, where the Desk is public) at the same rate. Nothing else changes. Without
+The live file is /etc/nginx/conf.d/ratel-app.conf. In each server that has a
+`location = /v1/auth/login` block, the new block is a copy of that one with the path changed, so it
+lets in exactly the addresses that sign-in does there (everyone, where the Desk is public) at the
+same rate. Nothing else changes. Without
 it the path still works, through `location /v1/`, but with no limit.
 
 It refuses a file it does not recognise and does nothing if the block is there. Make a copy of the
@@ -20,18 +21,28 @@ import sys
 from pathlib import Path
 
 LOGIN = re.compile(r"\n    location = /v1/auth/login \{\n.*?\n    \}\n", re.S)
+SERVER = re.compile(r"(?m)^(?=server \{)")
 PASSWORD = "location = /v1/auth/password {"  # noqa: S105 - a path
 
 
-def add(live: str) -> str:
-    if PASSWORD in live:
-        return live
-    found = LOGIN.findall(live)
+def _add_to_server(server: str) -> str:
+    """One `server { }` block, with the path added if it has a sign-in block and not this one."""
+    found = LOGIN.findall(server)
+    if not found or PASSWORD in server:
+        return server
     if len(found) != 1 or "limit_req zone=ratel_login" not in found[0]:
-        raise ValueError("the file has no single rate-limited sign-in block: edit it by hand")
-    return live.replace(
+        raise ValueError("a server has no single rate-limited sign-in block: edit it by hand")
+    return server.replace(
         found[0], found[0] + found[0].replace("/v1/auth/login", "/v1/auth/password")
     )
+
+
+def add(live: str) -> str:
+    # The live file can hold two HTTPS servers, the staff one and the public Desk (found
+    # 2026-12-24). Each gets a copy of its own block: their address rules differ.
+    if not LOGIN.search(live):
+        raise ValueError("the file has no sign-in block: edit it by hand")
+    return "".join(_add_to_server(part) for part in SERVER.split(live))
 
 
 def main(argv: list[str]) -> int:
