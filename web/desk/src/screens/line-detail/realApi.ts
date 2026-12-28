@@ -2,7 +2,7 @@ import { ApiError, apiGet, apiPost } from "../../lib/api";
 import { HIDDEN_CUSTOMER } from "../../lib/messages";
 import { wireId, type WireCustomer, type WireLine, type WirePlan } from "../sell-sim/contract";
 import { buildLineDetail, callsFromWire, historyFromWire, networkFromWire, usageFromWire, type WireCallList, type WireLineAllowance, type WireLineHistory, type WireLineNetworkCheck, type WireLineUsageList, type WireUsageRecord } from "./contract";
-import type { CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
+import type { CallsPage, GrantChoice, GrantReceipt, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 // The real calls of the line page, to the paths and shapes of contracts/openapi.yaml. `key` is the line's id.
 const DAY = 86400;
@@ -132,4 +132,10 @@ export const getInterconnect = (key: string) => apiGet<Interconnect>(`/v1/lines/
 export const setInterconnect = (key: string, choice: Interconnect, id: string) =>
   apiPost<Interconnect>(`/v1/lines/${wireId(key)}/interconnect`, {
     enabled: !choice.enabled, version: choice.version,
+  }, id);
+
+export const grantData = (key: string, choice: GrantChoice, id: string): Promise<GrantReceipt> =>
+  apiPost<GrantReceipt>("/v1/lines/" + wireId(key) + "/complimentary-bundles", {
+    bundle_id: wireId(choice.bundleId), reason: choice.reason, expected_name: choice.name,
+    expected_data_bytes: choice.dataBytes, expected_validity_days: choice.validityDays,
   }, id);

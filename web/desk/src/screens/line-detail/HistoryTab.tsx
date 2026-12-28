@@ -14,8 +14,8 @@ export function HistoryTab({ lineKey }: { lineKey: string }) {
       {isError && <ErrorNote onRetry={() => void refetch()}>The history could not be loaded.</ErrorNote>}
       <ol className="timeline">
         {data?.map((e) => (
-          <li key={`${e.at}-${e.to}`}>
-            <b>{e.from ? `${e.from} to ${e.to}` : e.to}</b> by {e.actor}
+          <li key={`${e.at}-${e.to}-${e.reason}`}>
+            <b>{e.from === e.to ? (e.reason.startsWith("Complimentary data") ? "Data grant" : "Line update") : e.from ? `${e.from} to ${e.to}` : e.to}</b> by {e.actor}
             <small>{formatWAT(e.at)}{e.reason ? `. ${e.reason}` : ""}</small>
           </li>
         ))}

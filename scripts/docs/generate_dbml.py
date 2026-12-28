@@ -50,6 +50,7 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "wallet": "Airtime balance of a line: always the sum of its ledger entries",
             "ledger_entry": "Append only, enforced by triggers (ADR 0009). Money in + and out -",
             "allowance_bucket": "Data from one plan or bundle, until it expires",
+            "complimentary_grant": "Non-monetary data grant, operator and retry key",
             "allowance_receipt": "Original offer name and exact posting for a data allowance",
             "usage_rating": "One row per rated usage record, so a record is rated once",
             "call_reservation": "Airtime held for a call while it runs (ADR 0013)",

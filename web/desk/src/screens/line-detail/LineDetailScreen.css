@@ -37,3 +37,11 @@
 .ld-access-heading { display: flex; align-items: center; gap: 10px; }
 .ld-interconnect > div:first-child { flex: 1 1 320px; }
 .ld-interconnect [role="alert"] { margin-top: 8px; color: #ab1e35; }
+
+.ld-grant-line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+.ld-grant-review { margin: 0 0 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; padding: 16px; border-radius: var(--r-control); border: 1px solid var(--line-strong); }
+.ld-grant-review dt { color: var(--ink-2); }
+.ld-grant-review dd { text-align: right; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ld-grant-review dd:last-child { color: #087047; }
+.ld-grant-review ~ .dialog__actions { flex-wrap: wrap; }
+.ld-grant-review ~ [role="alert"] { margin-top: 12px; }

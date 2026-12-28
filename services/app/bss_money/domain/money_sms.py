@@ -13,8 +13,10 @@ make the purchase fail. Dates are West Africa Time, which has no daylight saving
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from app.bss_lines.domain.customer_sms import SMS_LIMIT, SmsKind, check_text
 
@@ -88,3 +90,28 @@ def purchase_sms(
         if plan_changed:
             name = "Your new plan"
     return MoneySms(SmsKind.PURCHASE, f"purchase:{bucket_id}", check_text(name + rest))
+
+
+def complimentary_sms(
+    *, bucket_id: int, offer_name: str, data_bytes: int, valid_to: datetime
+) -> MoneySms:
+    """One free bundle notice. Keep staff notes, customer details and debit language out."""
+    if valid_to.tzinfo is None or data_bytes <= 0:
+        raise ValueError("Expected a positive grant and an aware expiry")
+    expiry = valid_to.astimezone(WAT)
+    until = (
+        f"{day_text(expiry)} {expiry.year} at {expiry.hour % 12 or 12}:{expiry.minute:02d} "
+        f"{'pm' if expiry.hour >= 12 else 'am'} WAT"
+    )
+    units = ((12, "TB"), (9, "GB"), (6, "MB"), (3, "KB"), (0, "B"))
+    power, unit = next((p, u) for p, u in units if data_bytes >= 10**p)
+    volume = format(Decimal(data_bytes).scaleb(-power).normalize(), "f")
+    intro = f"Ratelplus added {volume} {unit} of free data to your line. "
+    tail = f" expires on {until}. No airtime was deducted."
+    # Limit catalogue text to single-septet characters and never lose the expiry.
+    label = offer_name.strip()
+    if not re.fullmatch(r"[A-Za-z0-9 .()+/-]+", label) or len(intro + label + tail) > SMS_LIMIT:
+        label = "It"
+    return MoneySms(
+        SmsKind.PURCHASE, f"complimentary:{bucket_id}", check_text(intro + label + tail)
+    )

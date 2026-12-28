@@ -159,6 +159,15 @@ erDiagram
     line ||--o{ allowance_bucket : has
     ledger_entry ||--o| allowance_receipt : identifies
     allowance_bucket ||--o| allowance_receipt : supplies
+    allowance_bucket ||--o| complimentary_grant : identifies
+    staff_user ||--o{ complimentary_grant : approves
+    complimentary_grant {
+        varchar request_key PK
+        bigint bucket_id FK
+        int staff_id FK
+        varchar offer_name
+        varchar reason
+    }
     allowance_receipt {
         bigint entry_id PK,FK
         bigint bucket_id UK,FK

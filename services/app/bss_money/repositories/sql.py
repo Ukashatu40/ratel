@@ -40,11 +40,13 @@ from app.bss_lines.models.lines import Bundle as BundleRow
 from app.bss_lines.models.lines import CustomerAudit, CustomerSms, Line, LineAudit, WelcomeWindow
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_lines.models.staff import DeskAudit, StaffUser
-from app.bss_money.domain.allowance import Bucket
+from app.bss_money.domain.allowance import Bucket, SourceKind
 from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
+from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
 from app.bss_money.domain.entries import EntryKind, Posting
+from app.bss_money.domain.money_sms import complimentary_sms
 from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
@@ -53,7 +55,7 @@ from app.bss_money.domain.voice_tariffs import Action, RevisionConflict, TariffE
 from app.bss_money.domain.voucher_batches import batch_name
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
-from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
+from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt, ComplimentaryGrant
 from app.bss_money.models.catalogue import (
     CallCharge,
     CatalogueAudit,
@@ -968,6 +970,16 @@ class SqlPurchaseRepository:
         self._session.flush()
 
     def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
+        row = self._insert_bucket(line_id, bucket)
+        self._session.add(
+            AllowanceReceipt(entry_id=entry_id, bucket_id=row.bucket_id, offer_name=offer_name)
+        )
+        self._session.flush()
+        return row.bucket_id
+
+    def _insert_bucket(self, line_id: int, bucket: Bucket) -> AllowanceBucket:
+        # A separate usable allowance lifts the pre-attach data hold without starting
+        # the welcome clock. This historical flag has no financial effect.
         waiting = self._session.get(WelcomeWindow, line_id)
         if waiting is not None and waiting.started_at is None:
             waiting.paid_before_attach = True
@@ -982,8 +994,72 @@ class SqlPurchaseRepository:
         )
         self._session.add(row)
         self._session.flush()
+        return row
+
+
+class SqlGrantRepository(SqlPurchaseRepository):
+    def lock_bundle(self, bundle_id: int) -> BundleOffer | None:
+        bundle = self._session.get(BundleRow, bundle_id, with_for_update={"read": True})
+        return _bundle_offer(bundle) if bundle and bundle.state == "on_sale" else None
+
+    def find_grant(self, key: str) -> Grant | None:
+        prior = self._session.get(ComplimentaryGrant, key)
+        if prior is None:
+            return None
+        row = self._session.get_one(AllowanceBucket, prior.bucket_id)
+        request = GrantRequest(
+            prior.staff_id,
+            row.line_id,
+            row.source_id,
+            prior.offer_name,
+            row.data_bytes_total,
+            (_utc(row.valid_to) - _utc(row.valid_from)).days,
+            GrantReason(prior.reason),
+        )
+        return Grant(request, row.bucket_id, _utc(row.valid_to))
+
+    def issue(self, key: str, request: GrantRequest, bucket: Bucket) -> int:
+        line = self._session.get_one(Line, request.line_id)
+        row = self._insert_bucket(request.line_id, bucket)
         self._session.add(
-            AllowanceReceipt(entry_id=entry_id, bucket_id=row.bucket_id, offer_name=offer_name)
+            ComplimentaryGrant(
+                request_key=key,
+                staff_id=request.staff_id,
+                bucket_id=row.bucket_id,
+                offer_name=request.name,
+                reason=request.reason.value,
+            )
+        )
+        # Cross-line races on the same key must roll back the whole transaction.
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            if "complimentary_grant.request_key" in str(exc.orig) or getattr(
+                getattr(exc.orig, "diag", None), "constraint_name", None
+            ) in ("pk_complimentary_grant", "complimentary_grant_pkey"):
+                raise GrantConflict() from None
+            raise
+        sms = complimentary_sms(
+            bucket_id=row.bucket_id,
+            offer_name=request.name,
+            data_bytes=row.data_bytes_total,
+            valid_to=bucket.valid_to,
+        )
+        SqlCustomerSmsRepository(self._session).add(
+            line_id=line.line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
+        )
+        reason = request.reason.value.replace("_", " ")
+        self._session.add(
+            LineAudit(
+                line_id=line.line_id,
+                from_state=line.state,
+                to_state=line.state,
+                actor=f"staff:{request.staff_id}",
+                reason=(
+                    f"Complimentary data · {request.name} · {reason} · "
+                    f"expires {bucket.valid_to:%Y-%m-%d %H:%M UTC} · #{row.bucket_id}"
+                ),
+            )
         )
         self._session.flush()
         return row.bucket_id
@@ -1029,10 +1105,15 @@ class SqlMoneyReadRepository:
         )
         # For phone balances use the name at sale, with the catalogue for older grants.
         display_name = (
-            func.coalesce(AllowanceReceipt.offer_name, name) if active_at is not None else name
+            func.coalesce(AllowanceReceipt.offer_name, ComplimentaryGrant.offer_name, name)
+            if active_at is not None
+            else func.coalesce(ComplimentaryGrant.offer_name, name)
         )
         query = (
             select(AllowanceBucket, display_name)
+            .outerjoin(
+                ComplimentaryGrant, ComplimentaryGrant.bucket_id == AllowanceBucket.bucket_id
+            )
             .outerjoin(
                 PlanRow,
                 and_(
@@ -1063,7 +1144,7 @@ class SqlMoneyReadRepository:
             AllowanceRow(
                 bucket=Bucket(
                     bucket_id=row.bucket_id,
-                    source_kind=row.source_kind,  # validated by Bucket
+                    source_kind=SourceKind(row.source_kind),
                     source_id=row.source_id,
                     data_bytes_total=row.data_bytes_total,
                     data_bytes_used=row.data_bytes_used,

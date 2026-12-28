@@ -16,6 +16,7 @@ from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.audit_log import ActorKind, AuditArea
 from app.bss_money.domain.catalogue import CatalogueSettings
+from app.bss_money.domain.complimentary import Grant, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal
 from app.bss_money.domain.entries import Posting
 from app.bss_money.domain.plans import Bundle, Plan
@@ -391,6 +392,16 @@ class PaymentRepositories:
 
 PaymentScope = Callable[[], AbstractContextManager[PaymentRepositories]]
 """Opens one transaction and yields the repositories on it: commit on exit, rollback on error."""
+
+
+class GrantRepository(Protocol):
+    def lock_line(self, line_id: int) -> RatedLine | None: ...
+    def find_grant(self, key: str) -> Grant | None: ...
+    def lock_bundle(self, bundle_id: int) -> Bundle | None: ...
+    def issue(self, key: str, request: GrantRequest, bucket: Bucket) -> int: ...
+
+
+GrantScope = Callable[[], AbstractContextManager[GrantRepository]]
 
 
 class PurchaseRepository(Protocol):
