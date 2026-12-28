@@ -444,3 +444,49 @@ it("shows customer care a read-only outgoing interconnect status", async () => {
   expect(await screen.findByRole("region", { name: "Outgoing interconnect" })).toHaveTextContent("Off");
   expect(screen.queryByRole("button", { name: /interconnect/i })).not.toBeInTheDocument();
 });
+
+
+describe("Complimentary data", () => {
+  it.each(["Customer Care", "Network Operations", "Auditor"] as const)("hides grants from %s", async role => {
+    renderLineDetail(ACTIVE, role);
+    await screen.findByRole("tab", { name: "History" }, { timeout: 5000 });
+    expect(screen.queryByRole("button", { name: /grant complimentary data/i })).not.toBeInTheDocument();
+  });
+
+  it.each(["awaiting_activation", "suspended", "terminated"] as const)("hides grants on %s lines", async state => {
+    const line = await api.getLine(ACTIVE);
+    vi.spyOn(api, "getLine").mockResolvedValue({ ...line, state });
+    renderLineDetail(ACTIVE);
+    await screen.findByRole("tab", { name: "History" }, { timeout: 5000 });
+    expect(screen.queryByRole("button", { name: /grant complimentary data/i })).not.toBeInTheDocument();
+  });
+
+  it("requires review and reason, retries the same grant and leaves the paid path alone", async () => {
+    const user = userEvent.setup();
+    const buy = vi.spyOn(sales, "buyOffer");
+    const grant = vi.spyOn(api, "grantData").mockRejectedValueOnce(new Error("Lost response"));
+    renderLineDetail(ACTIVE);
+    await user.click(await findButton(/^grant complimentary data$/i));
+    const review = await findButton(/^review grant$/i);
+    expect(review).toBeDisabled();
+    await user.selectOptions(await screen.findByLabelText("Data bundle"), "b1");
+    expect(review).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Reason for the grant"), "service_recovery");
+    await user.click(review);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("1 GB · 7 days")).toBeVisible();
+    expect(dialog.getByText("Service recovery")).toBeVisible();
+    expect(dialog.getByText(/₦0[.]00/)).toBeVisible();
+    expect(grant).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("button", { name: "Confirm grant" }));
+    await user.click(await findButton(/^retry same grant$/i));
+    expect(await screen.findByText(/no airtime was deducted/i)).toBeInTheDocument();
+    expect(grant).toHaveBeenCalledTimes(2);
+    expect(grant.mock.calls[1]).toEqual(grant.mock.calls[0]);
+    expect(grant.mock.calls[0][1]).toMatchObject({ bundleId: "b1", reason: "service_recovery" });
+    expect(buy).not.toHaveBeenCalled();
+    await user.click(await findButton(/^done$/i));
+    await user.click(screen.getByRole("tab", { name: "History" }));
+    expect(await screen.findByText(/Complimentary data · Top-up 1GB · service recovery/i)).toBeInTheDocument();
+  });
+});

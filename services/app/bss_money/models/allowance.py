@@ -62,3 +62,17 @@ class AllowanceReceipt(Base):
         ForeignKey("allowance_bucket.bucket_id", ondelete="RESTRICT"), unique=True
     )
     offer_name: Mapped[str] = mapped_column(String(80))
+
+
+class ComplimentaryGrant(Base):
+    """One non-monetary receipt. The bucket owns the line, bundle, volume and times."""
+
+    __tablename__ = "complimentary_grant"
+
+    request_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    bucket_id: Mapped[int] = mapped_column(
+        ForeignKey("allowance_bucket.bucket_id", ondelete="RESTRICT"), unique=True
+    )
+    staff_id: Mapped[int] = mapped_column(ForeignKey("staff_user.staff_id", ondelete="RESTRICT"))
+    offer_name: Mapped[str] = mapped_column(String(80))
+    reason: Mapped[str] = mapped_column(String(32))

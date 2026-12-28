@@ -51,6 +51,9 @@ do not show it.
      with the balance after the charge.
    - a top-up (bss_money, `services/vouchers.py`, `services/payments.py`, `ops_cli.py`): key
      `top_up:<ledger entry>`, with the balance after the credit;
+   - a Super Admin complimentary bundle queues a notice with its volume, expiry in WAT and
+     zero airtime charge. This uses the existing bundle notification type and a separate
+     `complimentary:<bucket>` key. Retries never enqueue a second notice.
    - a purchase (bss_money, `services/purchase.py`): key `purchase:<bucket>`, with the offer's data,
      its end date and the balance after the purchase.
    The key is unique, so a replayed activation or a call handled twice queues nothing more. An SMS

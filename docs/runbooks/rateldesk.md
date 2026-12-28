@@ -278,3 +278,24 @@ This runbook was first followed end-to-end on ____ by ____ in the ____ environme
 - (list)
 
 If you have followed the runbook and it needs correction, edit this file and open a pull request. The module owner will review.
+
+## Complimentary data
+
+A Super Admin opens **Lines → select line → Grant complimentary data**, chooses an on-sale
+data bundle and a reason, then checks the number, volume and duration before confirming.
+The customer pays ₦0. The allowance starts immediately and expires separately. An existing plan,
+auto-renewal choice, remaining data and pending welcome period stay intact. An active, expired or
+out-of-data line can receive a grant. Suspended, terminated and unactivated lines cannot.
+
+Each confirmed grant queues one free SMS from 555 with the amount and expiry in Nigerian time.
+The SMS waits for IMS registration if the phone is offline. A retry with the same request key
+will not issue a second bundle or notice. Queued means pending handoff, not confirmed delivery.
+
+Look in **Overview** for the allowance and **History** for the operator, reason, expiry and
+reference. No payment or recharge receipt is created. After a network error retry in the same
+dialog to reuse the request key. If the dialog has been closed, check History before starting
+another grant. A separate confirmed grant adds a separate allowance.
+
+Deploy migration `41a76d8f315e` and the matching billing app before publishing Desk. The existing
+gate refresh and periodic reconciliation apply. On rollback hide the action first and preserve
+the grant records and allowance buckets. The migration refuses to drop a populated audit table.

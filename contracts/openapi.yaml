@@ -2044,6 +2044,51 @@ paths:
                 $ref: "#/components/schemas/Error"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/complimentary-bundles:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_grant_data
+      security: [{StaffSession: []}]
+      summary: Grant an on-sale data bundle once as Super Admin without debiting airtime.
+      description: |
+        Requires grant_data and the staff CSRF header. The confirmed bundle terms must
+        still match the catalogue. No plan, renewal, welcome clock or ledger changes.
+        A retry with the same key, operator, line and terms returns the original expiry.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComplimentaryGrantIn"
+      responses:
+        "200":
+          description: The recorded allowance or its original receipt on replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComplimentaryGrantOut"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Ineligible line, unavailable or changed offer, or a conflicting retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/purchases:
     post:
       tags: [RatelBSS]
@@ -6117,6 +6162,25 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/AttentionItem"
+    ComplimentaryGrantIn:
+      type: object
+      additionalProperties: false
+      required: [bundle_id, reason, expected_name, expected_data_bytes, expected_validity_days]
+      properties:
+        bundle_id: {type: integer, minimum: 1, maximum: 2147483647}
+        reason: {type: string, enum: [goodwill, service_recovery, promotion, testing]}
+        expected_name: {type: string, minLength: 1, maxLength: 80}
+        expected_data_bytes: {type: integer, minimum: 1}
+        expected_validity_days: {type: integer, minimum: 1}
+    ComplimentaryGrantOut:
+      type: object
+      required: [bucket_id, name, data_bytes, valid_to, replayed]
+      properties:
+        bucket_id: {type: integer}
+        name: {type: string}
+        data_bytes: {type: integer}
+        valid_to: {type: integer, description: Expiry in Unix seconds.}
+        replayed: {type: boolean}
     PurchaseRequest:
       type: object
       required: [offer_kind, offer_id]

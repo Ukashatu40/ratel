@@ -63,3 +63,7 @@ export interface CallRecord {
 export interface CallsPage { items: CallRecord[]; nextCursor: string | null }
 
 export interface HistoryEntry { at: number; from: LineState | null; to: LineState; actor: string; reason: string }
+
+export type GrantReason = "goodwill" | "service_recovery" | "promotion" | "testing";
+export interface GrantChoice { bundleId: string; name: string; dataBytes: number; validityDays: number; reason: GrantReason }
+export interface GrantReceipt { bucket_id: number; name: string; data_bytes: number; valid_to: number; replayed: boolean }

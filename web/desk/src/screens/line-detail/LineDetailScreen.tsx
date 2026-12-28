@@ -16,6 +16,7 @@ import { getLine } from "./api";
 import { BuyOfferDialog } from "./BuyOfferDialog";
 import { CallsTab } from "./CallsTab";
 import { ContinueSale } from "./ContinueSale";
+import { GrantDataDialog } from "./GrantDataDialog";
 import { HistoryTab } from "./HistoryTab";
 import { OverviewTab } from "./OverviewTab";
 import { RenewalControl } from "./RenewalControl";
@@ -36,6 +37,7 @@ export default function LineDetailScreen() {
   const wanted = params.get("tab");
   const tab: TabKey = isTab(wanted) && tabs.some((t) => t.key === wanted) ? wanted : "overview"; // the open tab lives in the URL
   const [acting, setActing] = useState<CareKind | null>(null);
+  const [grantLine, setGrantLine] = useState<string | null>(null);
   const [buying, setBuying] = useState<"plan" | "bundle" | null>(null);
   const queryClient = useQueryClient();
 
@@ -63,7 +65,9 @@ export default function LineDetailScreen() {
   const canSuspend = can("suspend_line") && (line.state === "active" || line.state === "out_of_data");
   const canReinstate = can("suspend_line") && line.state === "suspended";
   const canTerminate = can("terminate_line") && line.state !== "terminated";
-  const canBuy = can("sell_offer") && (line.state === "active" || line.state === "out_of_data" || line.state === "expired");
+  const inService = line.state === "active" || line.state === "out_of_data" || line.state === "expired";
+  const canBuy = can("sell_offer") && inService;
+  const canGrant = can("grant_data") && inService;
   const hasMore = canSuspend || canReinstate || canTerminate || can("read_finance");
   const setTab = (t: TabKey) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
   const number = formatMsisdn(line.msisdn);
@@ -83,6 +87,7 @@ export default function LineDetailScreen() {
       >
         {canBuy && <button type="button" className="btn" onClick={() => setBuying("plan")}>Renew or change plan</button>}
         {canBuy && <button type="button" className="btn btn--outline" onClick={() => setBuying("bundle")}>Buy bundle</button>}
+        {canGrant && <button type="button" className="btn btn--outline" onClick={() => setGrantLine(lineId)}>Grant complimentary data</button>}
         {hasMore && (
           <Menu label={`More actions for ${number}`} trigger={<>More <span aria-hidden="true">▾</span></>} triggerClassName="btn btn--outline">
             {can("read_finance") && <MenuLink to={`/finance/wallet?line=${line.lineId}`}>View airtime and ledger</MenuLink>}
@@ -108,6 +113,7 @@ export default function LineDetailScreen() {
       {tab === "receipts" && <ReceiptsTab key={lineId} lineKey={lineId} lineId={line.lineId} />}
       {tab === "history" && <HistoryTab lineKey={lineId} />}
 
+      {canGrant && grantLine === lineId && <GrantDataDialog key={lineId} line={line} lineKey={lineId} onClose={() => setGrantLine(null)} />}
       {buying && <BuyOfferDialog key={buying} kind={buying} line={line} onClose={() => setBuying(null)} />}
       {acting && (
         <CareDialog kind={acting} line={line} onClose={() => { setActing(null); void queryClient.invalidateQueries({ queryKey: ["line", lineId] }); }} />

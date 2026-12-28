@@ -32,6 +32,7 @@ from app.bss_money.api.attachments import router as attachment_router
 from app.bss_money.api.audit_log import router as audit_log_router
 from app.bss_money.api.bundles import router as bundles_router
 from app.bss_money.api.catalogue import router as catalogue_router
+from app.bss_money.api.complimentary import router as grants_router
 from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.api.desk import router as money_desk_router
 from app.bss_money.api.pay_lines import router as pay_lines_router
@@ -54,6 +55,7 @@ from app.bss_money.repositories.sql import (
     SqlBundleCatalog,
     SqlCatalogueRepository,
     SqlCustomerSmsRepository,
+    SqlGrantRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlMoneyReadRepository,
@@ -148,6 +150,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield SqlBundleCatalog(session)
 
     app.state.catalog_scope = catalog_scope
+
+    @contextmanager
+    def grant_scope() -> Iterator[SqlGrantRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlGrantRepository(session)
+
+    app.state.grant_scope = grant_scope
 
     @contextmanager
     def catalogue_scope() -> Iterator[SqlCatalogueRepository]:
@@ -405,6 +414,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(money_desk_router)
     app.include_router(voucher_batches_router)
     app.include_router(purchases_router)
+    app.include_router(grants_router)
     app.include_router(payments_router)
     app.include_router(bundles_router)
     app.include_router(pay_lines_router)

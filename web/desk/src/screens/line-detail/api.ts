@@ -1,6 +1,6 @@
 import * as mock from "./mock";
 import * as real from "./realApi";
-import type { CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
+import type { CallsPage, GrantChoice, GrantReceipt, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 // With VITE_USE_MOCK=true these return fixture data. Otherwise they call the API (realApi.ts, contract.ts).
 // `key` is the line's id from the address. (The mock also accepts an IMSI, for the screens that still link by IMSI.)
@@ -33,3 +33,6 @@ export const getInterconnect = (key: string) =>
   isMock() ? mock.mockInterconnect(key) : real.getInterconnect(key);
 export const setInterconnect = (key: string, choice: real.Interconnect, id: string) =>
   isMock() ? mock.mockInterconnect(key, choice) : real.setInterconnect(key, choice, id);
+
+export const grantData = (key: string, choice: GrantChoice, id: string): Promise<GrantReceipt> =>
+  isMock() ? mock.mockGrantData(key, choice, id) : real.grantData(key, choice, id);

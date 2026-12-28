@@ -1,7 +1,7 @@
 import { ApiError } from "../../lib/api";
 import { mockFindLine, mockRouterLines } from "../lines/mock";
 import { mockPlans } from "../sell-sim/mock";
-import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
+import type { AllowanceBucket, GrantChoice, GrantReceipt, CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // small deterministic random numbers, so the same line always shows the same data
@@ -31,11 +31,12 @@ export async function mockGetLine(key: string): Promise<LineDetail> {
   // Buckets valid now: an active or out-of-data line has its plan period; expired, suspended and the rest have none.
   const current = (l.state === "active" || l.state === "out_of_data") && l.planEndsEpoch !== null;
   const ends = l.planEndsEpoch;
+  const extras = [...grants.values()].filter(g => g.lineId === l.lineId && g.bucket.validTo > nowSec()).map(g => g.bucket);
   return {
     lineId: l.lineId, planId: l.planId, imsi: l.imsi, iccid: l.iccid, msisdn: l.msisdn, state: l.state, customerId: `c-${n}`, customerName: l.customerName, planName: l.planName,
-    planEndsEpoch: current ? ends : null, allowanceEndedEpoch: !current && ends !== null && l.state !== "awaiting_activation" ? ends : null,
-    allowanceTotalBytes: current ? p.total : 0, allowanceUsedBytes: current ? used : 0,
-    buckets: current && ends !== null ? [{ bucketId: n, kind: "plan", name: l.planName, totalBytes: p.total, usedBytes: used, validFrom: ends - 7 * 86400, validTo: ends }] : [],
+    planEndsEpoch: Math.max(current ? ends ?? 0 : 0, ...extras.map(g => g.validTo)) || null, allowanceEndedEpoch: !current && ends !== null && l.state !== "awaiting_activation" ? ends : null,
+    allowanceTotalBytes: (current ? p.total : 0) + extras.reduce((total, g) => total + g.totalBytes, 0), allowanceUsedBytes: current ? used : 0,
+    buckets: [...(current && ends !== null ? [{ bucketId: n, kind: "plan" as const, name: l.planName, totalBytes: p.total, usedBytes: used, validFrom: ends - 7 * 86400, validTo: ends }] : []), ...extras].sort((a, b) => a.validTo - b.validTo),
     routerDevice: mockRouterLines.has(l.lineId),
     speedUlMbps: p.ul, speedDlMbps: p.dl,
     dailyUsage: Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10), bytes: Math.round((used / 7) * (0.4 + r() * 1.2)) })),
@@ -98,6 +99,7 @@ export async function mockGetHistory(key: string): Promise<HistoryEntry[]> {
     if (l.state === "expired") h.push({ at: now - 3 * 86400, from: "active", to: "expired", actor: "system", reason: "Plan validity ended without renewal" });
     if (l.state === "suspended") h.push({ at: now - 2 * 86400, from: "active", to: "suspended", actor: "Amina Yusuf", reason: "Customer request" });
   }
+  for (const grant of grants.values()) if (grant.lineId === l.lineId) h.push(grant.audit);
   return h.sort((a, b) => b.at - a.at);
 }
 
@@ -144,4 +146,17 @@ export async function mockInterconnect(key: string, choice?: import("./realApi")
   const next = { ...current, version: current.version + 1, enabled: !choice.enabled };
   interconnect.set(key, next);
   return next;
+}
+
+const grants = new Map<string, { lineId: number; bucket: AllowanceBucket; receipt: GrantReceipt; audit: HistoryEntry }>();
+export async function mockGrantData(key: string, choice: GrantChoice, id: string): Promise<GrantReceipt> {
+  const prior = grants.get(id);
+  if (prior) return { ...prior.receipt, replayed: true };
+  const line = need(key);
+  const at = nowSec(), validTo = at + choice.validityDays * 86400, bucketId = 10000 + grants.size;
+  const receipt = { bucket_id: bucketId, name: choice.name, data_bytes: choice.dataBytes, valid_to: validTo, replayed: false };
+  const bucket: AllowanceBucket = { bucketId, kind: "bundle", name: choice.name, totalBytes: choice.dataBytes, usedBytes: 0, validFrom: at, validTo };
+  const audit = { at, from: line.state, to: line.state, actor: "Super Admin", reason: "Complimentary data · " + choice.name + " · " + choice.reason.replaceAll("_", " ") + " · #" + bucketId };
+  grants.set(id, { lineId: line.lineId, bucket, receipt, audit });
+  return receipt;
 }
