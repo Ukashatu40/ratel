@@ -36,6 +36,11 @@ REASONS = {
     600: "Busy Everywhere",
 }
 BIND = ("127.0.0.1", 5097)
+# The production service lives on the private IMS bridge. Never bind on the host.
+IMS_BIND = ("172.22.0.43", 5097)
+IMS_PEER = ("172.22.0.20", 6060)
+IMS_ANCHOR = "172.22.0.16"
+IMS_PORTS = range(49000, 50001)
 TRUSTED = ("127.0.0.20", 6060)
 MEDIA_IP = "127.0.0.21"
 MAX_DIALOGS = 64
@@ -67,7 +72,7 @@ def parse(packet):
     return (headers["call-id"][0], seq, branch[1]), method, uri, headers, body
 
 
-def response(h, tag, status, phrase, sdp=""):
+def response(h, tag, status, phrase, sdp="", local=BIND):
     lines = [f"SIP/2.0 {status} {phrase}"]
     for k in ("via", "record-route", "from", "call-id", "cseq"):
         for v in h.get(k, []):
@@ -75,7 +80,11 @@ def response(h, tag, status, phrase, sdp=""):
     to = h["to"][0]
     lines.append("To: " + to + ("" if ";tag=" in to else ";tag=" + tag))
     if sdp:
-        lines.extend(["Contact: <sip:notice@127.0.0.1:5097>", "Content-Type: application/sdp"])
+        lines.extend(
+            [f"Contact: <sip:notice@{local[0]}:{local[1]}>", "Content-Type: application/sdp"]
+        )
+        if "supported" in ",".join(h.get("p-early-media", [])).lower():
+            lines.append("P-Early-Media: sendonly")
     lines.append(f"Content-Length: {len(sdp.encode())}")
     return ("\r\n".join(lines) + "\r\n\r\n" + sdp).encode()
 
@@ -87,13 +96,15 @@ def safe_offer(h, body, *, anchor=MEDIA_IP):
         return None
     lines = body.splitlines()
     conns = [line for line in lines if line.startswith("c=")]
-    if conns != ["c=IN IP4 " + anchor]:
+    if not conns or len(conns) > 2 or set(conns) != {"c=IN IP4 " + anchor}:
         return None
     media = [line for line in lines if line.startswith("m=")]
     if len(media) != 1:
         return None
     m = re.fullmatch(r"m=audio (\d+) RTP/AVP ([0-9 ]+)", media[0])
     if not m or not 1024 <= int(m[1]) <= 65534:
+        return None
+    if anchor == IMS_ANCHOR and int(m[1]) not in IMS_PORTS:
         return None
     if any(x in lines for x in ("a=inactive", "a=sendonly")):
         return None
@@ -132,8 +143,10 @@ class Announcer(asyncio.DatagramProtocol):
     def __init__(self, relay, *, enabled=False, source=TRUSTED, anchor=MEDIA_IP):
         # Fixed deployment configuration only. Signalling and media never learn
         # their trusted peer from an INVITE or a forwarded header.
-        if not ipaddress.IPv4Address(source[0]).is_loopback or not 1 <= source[1] <= 65535:
-            raise ValueError("SIP peer must be a local proxy")
+        self.live = source == IMS_PEER and anchor == IMS_ANCHOR
+        self.local = IMS_BIND if self.live else BIND
+        if not self.live and (source != TRUSTED or anchor != MEDIA_IP):
+            raise ValueError("Unknown SIP peer or media anchor")
         allowed = ipaddress.IPv4Address(anchor)
         if (
             not allowed.is_private
@@ -189,8 +202,13 @@ class Announcer(asyncio.DatagramProtocol):
             self.send(self.active[key]["latest"])
             return
         tag = secrets.token_hex(8)
-        match = re.fullmatch(r"sip:([a-z_]+)-(\d{3})@127\.0\.0\.1:5097", uri)
-        if not match or int(match[2]) not in CODES.get(match[1], set()):
+        local = re.escape(f"{self.local[0]}:{self.local[1]}")
+        match = re.fullmatch(r"sip:([a-z_]+)-(\d{3})@" + local, uri)
+        if (
+            not match
+            or int(match[2]) not in CODES.get(match[1], set())
+            or (self.live and match[1] == "airtime")
+        ):
             self.send(response(h, tag, 403, "Forbidden"))
             return
         code = int(match[2])
@@ -243,7 +261,9 @@ class Announcer(asyncio.DatagramProtocol):
                 sdp = ans["sdp"]
                 if "AMR" not in sdp.upper() or "a=sendonly" not in sdp or "m=audio 0 " in sdp:
                     raise ValueError("no speech codec")
-                entry["latest"] = response(entry["headers"], tag, 183, "Session Progress", sdp)
+                entry["latest"] = response(
+                    entry["headers"], tag, 183, "Session Progress", sdp, self.local
+                )
                 self.send(entry["latest"])
                 # Allow setup time before the leading silence in each WAV.
                 await asyncio.sleep(0.25)
@@ -261,16 +281,17 @@ class Announcer(asyncio.DatagramProtocol):
 
 
 async def main():
-    if (
-        sys.argv[1:] != ["--isolated-trial"]
-        or os.listdir("/sys/class/net") != ["lo"]
-        or os.getuid() == 0
-        or "CALL_CHARGING_FROM" in os.environ
-    ):
-        raise SystemExit("Restricted to an isolated non-root announcement trial")
+    if os.getuid() == 0 or "CALL_CHARGING_FROM" in os.environ:
+        raise SystemExit("Run unprivileged without billing settings")
+    if sys.argv[1:] == ["--isolated-trial"] and os.listdir("/sys/class/net") == ["lo"]:
+        local, source, anchor = BIND, TRUSTED, MEDIA_IP
+    elif sys.argv[1:] == ["--ims"] and os.environ.get("RATEL_VOICE_MODE") == "failure-only":
+        local, source, anchor = IMS_BIND, IMS_PEER, IMS_ANCHOR
+    else:
+        raise SystemExit("Explicit announcement profile required")
     loop = asyncio.get_running_loop()
     tr, _ = await loop.create_datagram_endpoint(
-        lambda: Announcer(Relay(), enabled=True), local_addr=BIND
+        lambda: Announcer(Relay(), enabled=True, source=source, anchor=anchor), local_addr=local
     )
     try:
         logging.info("private announcement endpoint ready")

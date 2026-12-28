@@ -50,3 +50,30 @@ def test_no_production_enablement() -> None:
     assert "--network none" in qa and "--cap-drop ALL" in qa and "--pull=never" in qa
     assert "--network host" not in qa and "--privileged" not in qa
     assert "RATEL_QA_VOICE_IP:?" in qa
+
+
+def test_deployment_defaults_and_failure_only() -> None:
+    cfg = (SERVICE / "ims.cfg").read_text()
+    assert "#!define RATEL_ANN_START 0" in cfg
+    assert "RATEL_ANN_TEST_AIRTIME" not in cfg
+    compose = (SERVICE / "compose.yaml").read_text()
+    assert "RATEL_VOICE_MODE: failure-only" in compose
+    assert "CALL_CHARGING_FROM" not in compose
+    assert "ports:" not in compose and "network_mode: host" not in compose
+    assert "cap_drop: [ALL]" in compose and "read_only: true" in compose
+    stack = (BASE / "voice/stack/scscf/kamailio_scscf.cfg").read_text()
+    assert 'import_file "/mnt/scscf/ratel-ann-enable.cfg"' in stack
+    assert 'if ($si == RATEL_ANN_PCSCF && is_method("INVITE"))' in stack
+    assert "route(ANN_AIRTIME)" not in stack
+
+
+def test_production_profile_offline() -> None:
+    # A separate interpreter avoids leaking generic module names into other tests.
+    import subprocess
+    import sys
+
+    subprocess.run(
+        [sys.executable, "-B", "qa/profile.py"],
+        cwd=SERVICE,
+        check=True,
+    )

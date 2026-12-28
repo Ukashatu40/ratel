@@ -1,0 +1,37 @@
+# Run independently of the IMS compose project. Pin the already verified codec image.
+services:
+  announcement:
+    container_name: ratel-announcement
+    image: ${ANN_IMAGE:?pin the tested local RTPengine image ID}
+    pull_policy: never
+    restart: unless-stopped
+    user: "${ANN_UID:?set operator uid}:${ANN_GID:?set operator gid}"
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 80
+    mem_limit: 256m
+    cpus: 0.75
+    environment:
+      RATEL_VOICE_MODE: failure-only
+    volumes:
+      - ./app:/app:ro
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=24m,mode=1777
+    entrypoint: ["/bin/bash", "/app/start.sh", "--ims"]
+    healthcheck:
+      test: ["CMD", "python3", "-B", "/app/health.py"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      options: {max-size: "3m", max-file: "2"}
+    networks:
+      ims:
+        ipv4_address: 172.22.0.43
+networks:
+  ims:
+    external: true
+    name: ratel_ims
