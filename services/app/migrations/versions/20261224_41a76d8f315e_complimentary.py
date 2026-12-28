@@ -16,11 +16,16 @@ def upgrade() -> None:
         sa.Column(
             "bucket_id",
             sa.BigInteger(),
-            sa.ForeignKey("allowance_bucket.bucket_id"),
+            sa.ForeignKey("allowance_bucket.bucket_id", ondelete="RESTRICT"),
             unique=True,
             nullable=False,
         ),
-        sa.Column("staff_id", sa.Integer(), sa.ForeignKey("staff_user.staff_id"), nullable=False),
+        sa.Column(
+            "staff_id",
+            sa.Integer(),
+            sa.ForeignKey("staff_user.staff_id", ondelete="RESTRICT"),
+            nullable=False,
+        ),
         sa.Column("offer_name", sa.String(80), nullable=False),
         sa.Column("reason", sa.String(32), nullable=False),
     )
