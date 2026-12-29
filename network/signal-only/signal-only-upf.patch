@@ -1,0 +1,74 @@
+--- a/src/upf/gtp-path.c
++++ b/src/upf/gtp-path.c
+@@ -58,6 +58,28 @@
+ const uint8_t proxy_mac_addr[] = { 0x0e, 0x00, 0x00, 0x00, 0x00, 0x01 };
+
+ static ogs_pkbuf_pool_t *packet_pool = NULL;
++
++/*
++ * Ratelplus signal-only profile for the isolated 2.8.0 core.
++ * Both IPv4 ranges are reserved exclusively for fixed pending assignments
++ * (10.45.64.0/19 and 10.45.96.0/20). These profiles have no IPv6 or IMS.
++ * Match the address on the network session, independent of packet contents.
++ * Deny before metering, buffering, or sending directly to another phone.
++ */
++static bool ratel_signal_only(const upf_sess_t *s)
++{
++    uint32_t ip;
++    if (!s || !s->ipv4)
++        return false;
++    ip = be32toh(s->ipv4->addr[0]);
++    return ip >= 0x0a2d4000U && ip < 0x0a2d7000U;
++}
++
++#ifdef RATEL_LAB_COUNTERS
++#define RATEL_LAB_DROP(direction) ogs_info("QA signal-only drop " direction)
++#else
++#define RATEL_LAB_DROP(direction) ((void)0)
++#endif
+
+ static void upf_gtp_handle_multicast(ogs_pkbuf_t *recvbuf);
+
+@@ -165,7 +187,11 @@
+
+     sess = upf_sess_find_by_ue_ip_address(recvbuf);
+     if (!sess)
++        goto cleanup;
++    if (ogs_unlikely(ratel_signal_only(sess))) {
++        RATEL_LAB_DROP("downlink");
+         goto cleanup;
++    }
+
+     ogs_list_for_each(&sess->pfcp.pdr_list, pdr) {
+         far = pdr->far;
+@@ -512,6 +538,10 @@
+
+         sess = UPF_SESS(pdr->sess);
+         ogs_assert(sess);
++        if (ogs_unlikely(ratel_signal_only(sess))) {
++            RATEL_LAB_DROP("uplink");
++            goto cleanup;
++        }
+
+         far = pdr->far;
+         ogs_assert(far);
+@@ -752,6 +782,10 @@
+             }
+
+             if (ogs_unlikely(dst_sess != NULL) && dst_sess != sess) {
++                if (ratel_signal_only(dst_sess)) {
++                    RATEL_LAB_DROP("peer");
++                    goto cleanup;
++                }
+                 memset(&dl_report, 0, sizeof(dl_report));
+
+                 ogs_list_for_each(&dst_sess->pfcp.pdr_list, dl_pdr) {
+@@ -1059,6 +1093,8 @@
+
+             /* IPv6 Multicast */
+             ogs_list_for_each(&upf_self()->sess_list, sess) {
++                if (ratel_signal_only(sess))
++                    continue;
+                 if (sess->ipv6) {
+                     /* PDN IPv6 is available */
+                     ogs_pfcp_pdr_t *pdr = NULL;

@@ -1,0 +1,16 @@
+# Reserved IPv4 pools only. The UPF denies these sessions first.
+table inet ratel_pending {
+ chain local_input {
+    type filter hook input priority -60; policy accept;
+    ip saddr 10.45.64.0-10.45.111.255 counter drop
+ }
+ chain to_phone {
+    type filter hook output priority -60; policy accept;
+    ip daddr 10.45.64.0-10.45.111.255 counter drop
+ }
+ chain transit {
+    type filter hook forward priority -60; policy accept;
+    ip saddr 10.45.64.0-10.45.111.255 counter drop
+    ip daddr 10.45.64.0-10.45.111.255 counter drop
+ }
+}
