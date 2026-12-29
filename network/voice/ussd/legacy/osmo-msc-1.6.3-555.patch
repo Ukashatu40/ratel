@@ -1,0 +1,79 @@
+--- a/src/libmsc/gsm_04_11.c
++++ b/src/libmsc/gsm_04_11.c
+@@ -615,6 +615,20 @@
+ 
+ 	OSMO_STRLCPY_ARRAY(gsms->src.addr, vsub->msisdn);
+ 
++#ifdef BUILD_SMPP
++	/* Route only 555 before payload logging and persistent SMS storage.
++	 * Preserve the RP transaction until the remote handler acknowledges it. */
++	if (!strcmp(gsms->dst.addr, "555")) {
++		if (sms_mti != GSM340_SMS_SUBMIT_MS2SC || gsms->ud_hdr_ind ||
++		    gsms->protocol_id || !vsub->imsi[0]) {
++			rc = GSM411_RP_CAUSE_SEMANT_INC_MSG;
++			goto out;
++		}
++		rc = smpp_try_deliver(gsms, trans->msc_a);
++		rc = rc ? GSM411_RP_CAUSE_MO_TEMP_FAIL : -EINPROGRESS;
++		goto out;
++	}
++#endif
+ 	LOG_TRANS(trans, LOGL_INFO,
+ 		  "MO SMS -- MTI: 0x%02x, VPF: 0x%02x, "
+ 		  "MR: 0x%02x PID: 0x%02x, DCS: 0x%02x, DA: %s, "
+@@ -713,6 +727,8 @@
+ 	}
+ 
+ 	rc = gsm340_rx_tpdu(trans, msg, rph->msg_ref);
++	if (rc == -EINPROGRESS)
++		return 0; /* SMPP deliver_sm_resp owns the only RP result. */
+ 	if (rc == 0)
+ 		return gsm411_send_rp_ack(trans, rph->msg_ref);
+ 	else if (rc > 0)
+--- a/src/libmsc/smpp_smsc.c
++++ b/src/libmsc/smpp_smsc.c
+@@ -282,6 +282,16 @@
+ 		dest->ton, dest->npi, dest->addr);
+ 
+ 	/* search for a specific route */
++	/* Dedicated, exact local shortcut. Never divert numbers starting with 555.
++	 * Do not fall through to a different ESME when the handler is unavailable. */
++	if (!strcmp(dest->addr, "555")) {
++		acl = smpp_acl_by_system_id((struct smsc *)smsc, "ratel555");
++		if (!acl || !acl->deliver_src_imsi || !acl->esme ||
++		    !(acl->esme->bind_flags & ESME_BIND_RX))
++			return GSM48_CC_CAUSE_NETWORK_OOO;
++		*pesme = acl->esme;
++		return 0;
++	}
+ 	llist_for_each_entry(r, &smsc->route_list, global_list) {
+ 		switch (r->type) {
+ 		case SMPP_ROUTE_PREFIX:
+--- a/src/libmsc/smpp_openbsc.c
++++ b/src/libmsc/smpp_openbsc.c
+@@ -272,6 +272,15 @@
+ 	struct sms_signal_data sig;
+ 	int rc = -1;
+ 
++	if (!strcmp(esme->system_id, "ratel555") &&
++	    (strcmp((const char *)submit->source_addr, "555") ||
++	     submit->dest_addr_npi != NPI_Land_Mobile_E212 ||
++	     submit->dest_addr_ton != TON_Subscriber_Number ||
++	     submit->esm_class != 2 || submit->data_coding != 0 ||
++	     submit->sm_length == 0 || submit->sm_length > 160 || submit->tlv)) {
++		submit_r->command_status = ESME_RINVPARLEN;
++		return 0;
++	}
+ 	rc = submit_to_sms(&sms, net, submit);
+ 	if (rc != ESME_ROK) {
+ 		submit_r->command_status = rc;
+--- a/src/libmsc/smpp_vty.c
++++ b/src/libmsc/smpp_vty.c
+@@ -531,6 +531,5 @@
+ 		    host, sizeof(host), serv, sizeof(serv), NI_NUMERICSERV);
+ 
+-	vty_out(vty, "ESME System ID: %s, Password: %s, SMPP Version %02x%s",
+-		esme->system_id, esme->acl ? esme->acl->passwd : "",
++	vty_out(vty, "ESME System ID: %s, SMPP Version %02x%s", esme->system_id,
+ 		esme->smpp_version, VTY_NEWLINE);
+ 	vty_out(vty, "  Connected from: %s:%s%s", host, serv, VTY_NEWLINE);

@@ -9,6 +9,10 @@ the P-CSCF's and the SMS centre's prepaid questions (see "Prepaid checks" below)
 | SMS to **555** | every phone that sends SMS over IMS (tested: iPhone, desk phone) | the SMSC hands texts to 555 to the service, answers come back from 555 |
 | USSD `*123#` | Android phones whose line is EPS-only (see below); not iPhone, not the desk phone | the S-CSCF sends `*` and `#` dial strings to the service |
 
+The optional [legacy 555 bridge](legacy/README.md) handles SMS over SGs
+for attached phones without IMS. It runs separately and requires a patched OsmoMSC.
+The existing IMS startup scripts do not enable it.
+
 ## Balance details
 
 Text `BAL` to 555 or dial `*123#` and select **1. My balance**. Each usable plan or bundle
