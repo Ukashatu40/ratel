@@ -1055,10 +1055,19 @@ paths:
         Returns SIMs in state `in_stock`. Never returns Ki or OPc: SIM stock in RatelBSS holds
         ICCID, IMSI and batch only (PRODUCT_RULES.md, SIMs).
       parameters:
+        - name: suffix
+          in: query
+          required: false
+          description: Last digits of the ICCID or paired number (234 and the last ten IMSI digits). Applied across all free SIMs before the limit.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 20
+            pattern: "^[0-9]+$"
         - name: limit
           in: query
           required: false
-          description: TODO(contract) - page size for stock lists, and the cursor to use.
+          description: Maximum matching SIMs to return, ordered by ICCID.
           schema:
             type: integer
             minimum: 1

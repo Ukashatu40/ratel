@@ -1,3 +1,4 @@
+import { matchesSim } from "./pairing";
 import type { WireLineAllowance } from "../line-detail/contract";
 import { apiGet, apiPost } from "../../lib/api";
 import {
@@ -7,9 +8,6 @@ import {
 import { FREE_SIM_LIMIT, WELCOME_GB, WELCOME_DAYS, type FirstPlanStatus, type CreatedLine, type CreateLineRequest, type Customer, type FreeSim, type NewCustomer, type Plan, type Purchase, type Wallet } from "./types";
 
 // The real calls of the sell journey, to the paths and shapes of contracts/openapi.yaml.
-// The free SIMs cannot be searched on the server, so the Desk asks for as many as the contract allows (the lowest
-// ICCIDs first) and searches among them. TODO(contract): a search on /v1/stock/sims, so a SIM beyond FREE_SIM_LIMIT
-// can be found.
 
 export const searchCustomers = (q: string): Promise<Customer[]> =>
   apiGet<{ customers: WireCustomerRow[] }>(`/v1/customers?${new URLSearchParams({ q, page: "1", page_size: "8" })}`).then((r) => r.customers.map(customerFromRow));
@@ -17,8 +15,15 @@ export const searchCustomers = (q: string): Promise<Customer[]> =>
 export const createCustomer = (input: NewCustomer, idempotencyKey: string): Promise<Customer> =>
   apiPost<WireCustomer>("/v1/customers", toWireNewCustomer(input), idempotencyKey).then(customerFromWire);
 
-export const getFreeSims = (): Promise<FreeSim[]> =>
-  apiGet<{ sims: WireSim[] }>(`/v1/stock/sims?limit=${FREE_SIM_LIMIT}`).then((r) => r.sims.filter((s) => s.state === "in_stock").map(simFromWire));
+export const getFreeSims = async (suffix = ""): Promise<FreeSim[]> => {
+  const query = new URLSearchParams({ limit: String(FREE_SIM_LIMIT) });
+  if (suffix) query.set("suffix", suffix);
+  const result = await apiGet<{ sims: WireSim[] }>(`/v1/stock/sims?${query}`);
+  const sims = result.sims.filter((s) => s.state === "in_stock").map(simFromWire);
+  // An older API ignores the suffix. Never offer an unrelated card as a search result.
+  if (suffix && sims.some((s) => !matchesSim(s, suffix))) throw new Error("SIM search unavailable");
+  return sims;
+};
 
 export const getPlansOnSale = (): Promise<Plan[]> =>
   apiGet<{ plans: WirePlan[] }>("/v1/plans").then((r) => r.plans.filter((p) => p.state === "on_sale").map(planFromWire));

@@ -66,15 +66,21 @@ describe("SIM and number step (mock mode)", () => {
     expect(within(await screen.findByRole("list", { name: "Free SIMs" })).getAllByRole("button")).toHaveLength(mockSims.length);
   });
 
-  it("shows at most 20 SIMs and says how many there are", async () => {
+  it("shows at most 20 SIMs and searches beyond that list", async () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ ...mockSims[0], iccid: `89234000700000${String(200 + i).padStart(5, "0")}`, imsi: `6210070000${String(200 + i).padStart(5, "0")}` }));
-    vi.spyOn(sales, "getFreeSims").mockResolvedValue(many);
+    const late = { ...mockSims[0], iccid: "8923400000000007553", imsi: "621007000037553" };
+    const search = vi.spyOn(sales, "getFreeSims").mockImplementation(async (suffix) => suffix === "37553" ? [late] : many.slice(0, 21));
     const user = userEvent.setup();
     renderSellSim();
     await toSimStep(user);
     const list = await screen.findByRole("list", { name: "Free SIMs" }, { timeout: 5000 });
     expect(within(list).getAllByRole("button")).toHaveLength(20);
-    expect(screen.getByText("First 20 of 25 free SIMs in stock.")).toBeInTheDocument();
+    expect(screen.getByText(/showing the first 20 free sims/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/last digits on the sim card/i), "37553");
+    expect(screen.queryByRole("list", { name: "Free SIMs" })).not.toBeInTheDocument();
+    const match = await screen.findByRole("button", { name: new RegExp(late.iccid) });
+    expect(search).toHaveBeenCalledWith("37553");
+    expect(match).toHaveTextContent("+234 700 003 7553");
   });
 
   it("says so when no free SIM ends with what was typed", async () => {

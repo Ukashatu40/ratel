@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, delete, func, literal, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -406,10 +406,13 @@ class SqlCatalogRepository:
             for p in rows
         ]
 
-    def free_sims(self, limit: int) -> list[SimRecord]:
-        rows = self._session.scalars(
-            select(Sim).where(Sim.state == "in_stock").order_by(Sim.iccid).limit(limit)
-        )
+    def free_sims(self, limit: int, suffix: str | None = None) -> list[SimRecord]:
+        stock = select(Sim).where(Sim.state == "in_stock")
+        if suffix is not None:
+            # Match the Desk's paired number (234 + last ten IMSI digits) before limiting.
+            number = literal("234") + func.substr(Sim.imsi, func.length(Sim.imsi) - 9)
+            stock = stock.where(or_(Sim.iccid.endswith(suffix), number.endswith(suffix)))
+        rows = self._session.scalars(stock.order_by(Sim.iccid).limit(limit))
         return [SimRecord(s.iccid, s.imsi, s.batch, s.state) for s in rows]
 
     def free_numbers(self, limit: int) -> list[str]:
