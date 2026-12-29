@@ -7,3 +7,4 @@
 # Remove a line in the same PR that implements the operation.
 # The line interconnect controls and trunk check are implemented with their contract.
 # Super Admin complimentary data is implemented with its contract.
+# bss_list_stock_sims supports an optional suffix filter without adding a new operation.

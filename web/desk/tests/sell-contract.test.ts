@@ -66,8 +66,16 @@ describe("stock and plans", () => {
   it("offers only SIMs that are in stock", async () => {
     answer(200, simList);
     const sims = await real.getFreeSims();
-    expect(lastCall().url).toBe("/v1/stock/sims?limit=5000"); // the most the contract gives at once
+    expect(lastCall().url).toBe("/v1/stock/sims?limit=21");
     expect(sims).toEqual([{ iccid: "8923400000000012345", imsi: "621000000000150", batch: "SIM-DEMO-001" }]);
+  });
+
+  it("requests the suffix and rejects an unrelated page from an old server", async () => {
+    answer(200, simList);
+    expect(await real.getFreeSims("0150")).toHaveLength(1);
+    expect(lastCall().url).toBe("/v1/stock/sims?limit=21&suffix=0150");
+    answer(200, simList);
+    await expect(real.getFreeSims("9999")).rejects.toThrow("SIM search unavailable");
   });
 
   it("pairs a SIM with the number its IMSI ends in, and reads typed digits the way they are stored", () => {

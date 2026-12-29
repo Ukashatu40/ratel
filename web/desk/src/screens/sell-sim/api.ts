@@ -1,3 +1,5 @@
+import { FREE_SIM_LIMIT } from "./types";
+import { matchesSim } from "./pairing";
 import * as real from "./realApi";
 import * as mock from "./mock";
 import type { FirstPlanStatus, CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet, NumberStanding } from "./types";
@@ -10,7 +12,9 @@ export const isMock = () => import.meta.env.MODE === "test" || import.meta.env.V
 export const searchCustomers = (q: string): Promise<Customer[]> => (isMock() ? mock.mockSearchCustomers(q) : real.searchCustomers(q));
 export const createCustomer = (input: NewCustomer, idempotencyKey: string): Promise<Customer> =>
   isMock() ? mock.mockCreateCustomer(input) : real.createCustomer(input, idempotencyKey);
-export const getFreeSims = (): Promise<FreeSim[]> => (isMock() ? Promise.resolve(mock.mockSims) : real.getFreeSims());
+export const getFreeSims = (suffix = ""): Promise<FreeSim[]> => isMock()
+  ? Promise.resolve(mock.mockSims.filter((s) => matchesSim(s, suffix)).slice(0, FREE_SIM_LIMIT))
+  : real.getFreeSims(suffix);
 // Numbers are found through the number inventory, which searches the whole stock on the server (GET
 // /v1/stock/numbers/inventory): one exact number's standing, or the free numbers that hold some digits.
 export const numberStanding = async (msisdn: string): Promise<NumberStanding> =>

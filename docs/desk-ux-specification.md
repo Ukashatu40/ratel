@@ -121,8 +121,9 @@ used by staff yet.
 workaround". The Desk could choose any free number for a SIM before, so that choice is kept behind a
 warning, not removed: taking it away changes what staff can do, and that is the project lead's call.
 
-**Still limited by the API:** step 2 searches the free SIMs the API returns in one answer (5,000 at
-most, the contract's limit). A SIM beyond that cannot be found until the API can search SIMs.
+Step 2 searches all free SIMs by the last digits of the ICCID or paired number. The API filters
+before applying the result limit. The Desk shows up to 20 matches and asks for more digits when
+more matches exist.
 
 ### Dashboard
 
@@ -148,8 +149,6 @@ Four steps stay. Changes:
 - The order summary stays on the right and becomes a bar at the bottom on small screens.
 - "After you create the line" becomes the three steps of the payment stage itself, shown when the
   agent reaches it, instead of a permanent card under every step.
-- **Needs the API:** a way to find a SIM that is not among the first 5,000 free ones (the most one
-  answer can hold).
 
 ### Lines
 

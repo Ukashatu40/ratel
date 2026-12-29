@@ -256,8 +256,9 @@ def list_stock_sims(
     _staff: Annotated[StaffRecord, Depends(require(Permission.READ_STOCK))],
     session: Db,
     limit: Limit = 100,
+    suffix: Annotated[str | None, Query(min_length=1, max_length=20, pattern=r"^[0-9]+$")] = None,
 ) -> SimList:
-    sims = catalog.free_sims(SqlCatalogRepository(session), limit)
+    sims = catalog.free_sims(SqlCatalogRepository(session), limit, suffix)
     return SimList(sims=[_sim_out(s) for s in sims])
 
 

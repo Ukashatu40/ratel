@@ -26,7 +26,8 @@ export type NewCustomer = Omit<Customer, "id" | "kycStatus" | "blocked">;
 
 // BSS holds ICCID, IMSI and batch only. SIM secret keys (Ki/OPc) never reach this app.
 export interface FreeSim { iccid: string; imsi: string; batch: string }
-export const FREE_SIM_LIMIT = 5000; // the most GET /v1/stock/sims gives in one answer (contracts/openapi.yaml)
+export const SIMS_SHOWN = 20;
+export const FREE_SIM_LIMIT = SIMS_SHOWN + 1; // Request one extra to tell when there are more matches.
 // Where a number stands in stock, for the SIM it belongs to. not_in_stock: Ratelplus's stock does not hold it.
 export type NumberStanding = "available" | "in_use" | "quarantined" | "not_in_stock";
 
