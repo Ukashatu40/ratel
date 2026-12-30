@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     # is not used yet unredeemable by PIN alone. Kept like the other keys, outside the database and
     # its backups. Unset: RatelDesk cannot print cards, and a PIN alone is not accepted.
     voucher_pin_key: SecretStr | None = None
+    # Separate LTE merchant. No fallback to VoIP or another provider.
+    lte_opay_mode: Literal["off", "sandbox", "live"] = "off"
+    lte_opay_merchant_id: SecretStr | None = None
+    lte_opay_public_key: SecretStr | None = None
+    lte_opay_private_key: SecretStr | None = None
+    lte_opay_transfer: bool = False
+    lte_opay_ussd_banks: dict[str, str] = {}
+    lte_pay_origin: str = "https://pay.ratelplus.net.ng"
+
     # Paystack, the first payment gateway (decision 6; OPay after the demo). Payments stay switched
     # off, and their routes answer 503, until the key, the page to return to and the email domain
     # are all set. The key is a secret: only ever in the env file, never in Git or a log.

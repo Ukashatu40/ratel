@@ -28,6 +28,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    true,
     update,
 )
 from sqlalchemy.dialects import postgresql, sqlite
@@ -749,13 +750,20 @@ def _stored_payment(row: Payment) -> StoredPayment:
         amount_kobo=row.amount_kobo,
         status=row.status,
         checkout_url=row.checkout_url,
+        lte_order=row.lte_order,
         created_at=_utc(row.created_at),
     )
 
 
 class SqlPaymentRepository:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, provider: str | None = None) -> None:
         self._session = session
+        self._provider = provider
+
+    def save_order(self, payment_id: int, order: dict[str, object]) -> None:
+        self._session.execute(
+            update(Payment).where(Payment.payment_id == payment_id).values(lte_order=order)
+        )
 
     def add(
         self,
@@ -827,6 +835,7 @@ class SqlPaymentRepository:
         rows = self._session.execute(
             select(Payment.provider_ref)
             .where(Payment.status == "pending", Payment.created_at < older_than)
+            .where(Payment.provider == self._provider if self._provider else true())
             .order_by(Payment.created_at)
             .limit(limit)
         )
@@ -880,7 +889,9 @@ class SqlPurchaseRepository:
             if plan is None or plan.state != "on_sale":
                 return None
             return _plan_offer(plan)
-        bundle = self._session.get(BundleRow, offer_id)
+        bundle = self._session.get(
+            BundleRow, offer_id, with_for_update={"read": True}, populate_existing=True
+        )
         if bundle is None or bundle.state != "on_sale":
             return None
         return _bundle_offer(bundle)

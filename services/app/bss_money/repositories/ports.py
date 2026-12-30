@@ -337,6 +337,7 @@ class StoredPayment:
     status: str
     checkout_url: str | None
     created_at: datetime
+    lte_order: dict[str, object] | None = None
 
 
 class DuplicateKey(Exception):
@@ -388,6 +389,10 @@ class PaymentRepositories:
     ledger: LedgerRepository
     lines: LineLookup
     sms: CustomerSmsRepository  # the top-up SMS, queued with the credit (domain/money_sms.py)
+    purchase: PurchaseRepositories | None = None
+    save_order: Callable[[int, dict[str, object]], None] | None = None
+    vat_rate_bps: int = 750
+    after_sale: Callable[[int, datetime], bool] | None = None
 
 
 PaymentScope = Callable[[], AbstractContextManager[PaymentRepositories]]

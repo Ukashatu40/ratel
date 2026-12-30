@@ -141,3 +141,19 @@ def test_nft_refusing_raises_and_changes_nothing_recorded() -> None:
     nft.fail = False
     agent.run_once()  # tried again on the next pass
     assert agent.applied == ("10.45.0.1",)
+
+
+def test_free_portal_only_zero_rates_one_dedicated_address() -> None:
+    from services.meter_agent.gate.rules import GateConfigError
+
+    for ips in ((), ("192.0.2.3", "192.0.2.4"), ("192.0.2.0/24",)):
+        with pytest.raises(GateConfigError):
+            GateConfig("enforce", ips, free_portal=True)
+    nft = Nft()
+    GateAgent(
+        Blocks([DataBlocks("qa", (A,))]), Book(), nft, GateConfig("enforce", PAY, free_portal=True)
+    ).run_once()
+    assert len(nft.scripts) == 1
+    script = nft.scripts[0]
+    assert "ratel_meter free_portal { 192.0.2.3 }" in script
+    assert "ratel_gate blocked { 10.45.0.1 }" in script

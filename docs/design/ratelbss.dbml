@@ -413,6 +413,7 @@ Table payment [headercolor: #047857] {
   status varchar(20) [not null]
   checkout_url varchar(500)
   provider_txn_id varchar(64)
+  lte_order json
   credited_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
