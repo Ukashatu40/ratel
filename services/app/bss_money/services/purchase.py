@@ -108,7 +108,7 @@ def buy_offer(
         if expected_price_kobo is not None and expected_price_kobo != offer.price_kobo:
             raise OfferNotAvailable("price changed since confirmation")
         switching = (
-            channel in ("sms", "ussd")
+            channel in ("sms", "ussd", "pay")
             and isinstance(offer, Plan)
             and offer.plan_id != line.plan.plan_id
         )

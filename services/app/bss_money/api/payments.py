@@ -79,6 +79,9 @@ def post_payment(
 ) -> JSONResponse:
     scope, gateway = _setup(request)
     settings = request.app.state.settings
+    # LTE creation is OPay only. The old provider may still settle outstanding references.
+    if payload.msisdn.startswith("234206473") or settings.lte_opay_mode != "off":
+        return _unavailable()
     if gateway is None or not settings.payments_enabled:
         return _unavailable()
     # The admin's card limits (RatelDesk catalogue), inside the deployment's gateway limits.

@@ -97,6 +97,7 @@ def create_gate_agent(settings: GateSettings | None = None) -> GateAgent:
     config = GateConfig(
         mode=settings.gate_mode,
         allowed=parse_addresses(settings.gate_allow_addresses),
+        free_portal=settings.gate_free_portal,
         family=check_family(settings.gate_family),
         table=check_name("table", settings.gate_table),
         blocked_set=check_name("blocked set", settings.gate_blocked_set),

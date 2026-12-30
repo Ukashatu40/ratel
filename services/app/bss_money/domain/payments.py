@@ -53,6 +53,7 @@ class Checkout:
     """Where to send the customer to pay."""
 
     url: str
+    action: dict[str, str | int] | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,14 @@ class PaymentGateway(Protocol):
     def parse_event(self, raw_body: bytes) -> WebhookEvent | None:
         """The event, if the body is a successful charge; None for any other event or garbage."""
         ...
+
+
+class LteGateway(PaymentGateway, Protocol):
+    """Hosted checkout, bank transfer or a bank USSD instruction."""
+
+    def create(
+        self, kobo: int, reference: str, origin: str, method: str, bank: str | None
+    ) -> Checkout: ...
 
 
 def new_provider_ref() -> str:

@@ -20,7 +20,7 @@ from typing import Literal, Protocol
 from common.logging import log_event
 
 from .client import DataBlocks
-from .rules import Resolved, nft_script, resolve
+from .rules import GateConfigError, Resolved, nft_script, parse_addresses, resolve
 
 log = logging.getLogger("ratel.meter.gate")
 
@@ -51,6 +51,13 @@ class GateConfig:
     table: str = "ratel_gate"
     blocked_set: str = "blocked"
     allowed_set: str = "allowed"
+    free_portal: bool = False
+
+    def __post_init__(self) -> None:
+        if self.free_portal and (
+            len(self.allowed) != 1 or parse_addresses(self.allowed[0]) != self.allowed
+        ):
+            raise GateConfigError("Zero rating requires one dedicated IPv4 address")
 
 
 class GateAgent:
@@ -75,6 +82,12 @@ class GateAgent:
         desired = (target, self._config.allowed)
         c = self._config
         script = nft_script(c.family, c.table, c.blocked_set, c.allowed_set, *desired)
+        if c.free_portal:
+            # Reconcile exemption and allowed destination together. No global mark or NAT.
+            script += (
+                "\nflush set inet ratel_meter free_portal\n"
+                f"add element inet ratel_meter free_portal {{ {c.allowed[0]} }}\n"
+            )
         self._applier.apply(script)  # raises on failure; the loop logs it and tries next pass
         changed = desired != self._applied
         self._applied = desired

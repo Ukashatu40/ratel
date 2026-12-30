@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from app.bss_lines.domain.customer_sms import SmsKind, check_text
 from app.bss_money.domain.data_warnings import renewal_warnings, warnings_for
 from app.bss_money.domain.exhaustion import ServiceAction, action_for
 from app.bss_money.domain.rating import rate
@@ -271,7 +272,12 @@ WarningScope = Callable[[], AbstractContextManager[WarningRepositories]]
 
 
 def queue_data_warnings(
-    scope: WarningScope, line_id: int, now: datetime, *, auto_renew: bool = False
+    scope: WarningScope,
+    line_id: int,
+    now: datetime,
+    *,
+    auto_renew: bool = False,
+    lte_portal: str | None = None,
 ) -> None:
     """Queue the warning SMS due now for one line (`domain/data_warnings.py`), each only once."""
     with scope() as repositories:
@@ -289,9 +295,12 @@ def queue_data_warnings(
         else:
             due = warnings_for(line_id, line.state, line.plan.on_exhaustion, buckets, now)
         for warning in due:
+            text = warning.text
+            if lte_portal and warning.kind in (SmsKind.DATA_FINISHED, SmsKind.PLAN_ENDED):
+                text = check_text(f"{text} Recharge at {lte_portal}")
             repositories.sms.add(
                 line_id=line_id,
                 kind=warning.kind.value,
                 dedupe_key=warning.dedupe_key,
-                text=warning.text,
+                text=text,
             )

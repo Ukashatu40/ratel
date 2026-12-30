@@ -77,6 +77,7 @@ class GateSettings(BaseSettings):
     # The RatelPay host's IPv4 addresses, comma separated: a blocked phone may still reach them on
     # HTTPS to buy a bundle. Real addresses only in /etc/ratel-meter/ratel-meter.env.
     gate_allow_addresses: str = ""
+    gate_free_portal: bool = False
     # The table that deploy/core-up/ratel-gate.nft loads.
     nft_path: Path = Path("/usr/sbin/nft")
     nft_timeout_seconds: float = 10.0

@@ -53,3 +53,14 @@ its own key. The overlap and warning defaults are proposals for the project lead
 
 Settings classes (`services/*/config.py`) read the process environment. They do not read `.env`
 files themselves; load `.env` with your shell or process manager.
+
+## LTE recharge
+
+Set `LTE_OPAY_MODE` to `off` (default), `sandbox` (non-production only), or `live`
+(production only). Supply `LTE_OPAY_MERCHANT_ID`, `LTE_OPAY_PUBLIC_KEY` and
+`LTE_OPAY_PRIVATE_KEY` from the dedicated LTE merchant through the service environment.
+`LTE_PAY_ORIGIN` is the HTTPS origin of the isolated RatelPay host.
+Keep `LTE_OPAY_TRANSFER` false and `LTE_OPAY_USSD_BANKS` an empty JSON object
+until OPay enables those channels. Map each approved bank code to its display name.
+`METER_AGENT_GATE_FREE_PORTAL` enables the dedicated recharge metering exception.
+See the [LTE checkout runbook](runbooks/lte-checkout.md).

@@ -3168,6 +3168,132 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/lte/offers:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_lte_offers
+      summary: List current public LTE products in the pay channel and supported methods.
+      responses:
+        "200":
+          description: Sales catalogue, in bytes, days and kobo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers, minimum, maximum, transfer, banks]
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, offer_id, name, amount_kobo, data_bytes, days]
+                      properties:
+                        kind: {type: string, enum: [plan, bundle]}
+                        offer_id: {type: integer}
+                        name: {type: string}
+                        amount_kobo: {type: integer}
+                        data_bytes: {type: integer}
+                        days: {type: integer}
+                  minimum: {type: integer}
+                  maximum: {type: integer}
+                  transfer: {type: boolean}
+                  banks: {type: object, additionalProperties: {type: string}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/lte/orders:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_lte_checkout
+      summary: Start an OPay LTE order with a price checked against the live catalogue.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{24,80}$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [msisdn, kind, amount_kobo]
+              properties:
+                msisdn: {type: string, pattern: "^234206473[0-9]{4}$"}
+                kind: {type: string, enum: [airtime, plan, bundle]}
+                method: {type: string, enum: [checkout, transfer, ussd]}
+                amount_kobo: {type: integer, minimum: 1}
+                offer_id: {type: [integer, "null"], minimum: 1}
+                bank: {type: [string, "null"], pattern: "^[0-9]{3,6}$"}
+      responses:
+        "200":
+          description: The new order or the matching earlier one.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "202":
+          description: Order saved. Query status before attempting another payment.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "400": {$ref: "#/components/responses/PaymentRefused"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/lte/orders/{payment_id}:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_lte_order_status
+      summary: Check delivery and reconcile an outstanding OPay order.
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{32}$"}
+      responses:
+        "200":
+          description: Status by opaque receipt id.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/webhooks/opay:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_opay_webhook
+      summary: Authenticate an OPay notification and re-query the original order.
+      description: The signed reference provides idempotency even without the optional header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, payload, sha512]
+              properties:
+                type: {type: string, enum: [transaction-status]}
+                payload: {type: object}
+                sha512: {type: string}
+      responses:
+        "200":
+          description: Notification processed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
   /v1/pay/payments:
     post:
       tags: [RatelBSS]
@@ -5629,6 +5755,16 @@ components:
           type: integer
           minimum: 1
           description: Whole kobo, never a decimal.
+    LteOrder:
+      type: object
+      required: [payment_id, status, amount_kobo, kind]
+      properties:
+        payment_id: {type: string}
+        status: {type: string, enum: [pending, succeeded, failed]}
+        amount_kobo: {type: integer}
+        kind: {type: string, enum: [airtime, plan, bundle]}
+        checkout_url: {type: [string, "null"]}
+        action: {type: [object, "null"]}
     Payment:
       allOf:
         - $ref: "#/components/schemas/PaymentStatus"

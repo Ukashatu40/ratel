@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -25,9 +24,8 @@ from app.bss_lines.api.staff_accounts import router as staff_accounts_router
 from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_lines.repositories.sql import SqlLinesRepository
-from app.bss_lines.services import plan_change
 from app.bss_lines.services.bia_client import BiaClient
-from app.bss_lines.services.ratel_link_client import RatelLinkClient, RatelLinkError
+from app.bss_lines.services.ratel_link_client import RatelLinkClient
 from app.bss_money.api.attachments import router as attachment_router
 from app.bss_money.api.audit_log import router as audit_log_router
 from app.bss_money.api.bundles import router as bundles_router
@@ -35,11 +33,13 @@ from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.complimentary import router as grants_router
 from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.api.desk import router as money_desk_router
+from app.bss_money.api.lte_pay import router as lte_pay_router
 from app.bss_money.api.pay_lines import router as pay_lines_router
 from app.bss_money.api.payments import router as payments_router
 from app.bss_money.api.purchases import router as purchases_router
 from app.bss_money.api.voucher_batches import router as voucher_batches_router
 from app.bss_money.api.vouchers import router as bss_money_router
+from app.bss_money.gateways.opay import configured_opay
 from app.bss_money.gateways.paystack import PaystackGateway
 from app.bss_money.repositories.ports import (
     BundleCatalog,
@@ -60,7 +60,6 @@ from app.bss_money.repositories.sql import (
     SqlLineLookup,
     SqlMoneyReadRepository,
     SqlPaidPlanCheck,
-    SqlPaymentRepository,
     SqlPrepaidRepository,
     SqlPurchaseRepository,
     SqlRatingRepository,
@@ -71,6 +70,7 @@ from app.bss_money.services.line_control import LifecycleLineControl
 from app.bss_money.services.pay_lines import PayLineRepositories
 from app.bss_money.services.rating_job import restore_after_purchase
 from app.bss_money.services.welcome import grant_welcome
+from app.checkout_scope import payment_session, sale_session
 from app.config import Settings
 from app.db import make_engine, session_factory
 from app.meter_api.api import router as meter_api_router
@@ -79,7 +79,7 @@ from app.network_watch.domain.reports import parse_sites
 from app.network_watch.repositories.sql import SqlNetworkRepository
 from common.errors import install_error_handlers
 from common.http import install_request_context
-from common.logging import configure_logging, log_event
+from common.logging import configure_logging
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -224,57 +224,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
-        attempted: tuple[int, str] | None = None
-        client = app.state.phone_speed_client
-        try:
-            with app.state.session_factory() as session, session.begin():
-                lines = SqlLinesRepository(session, request_commits=True)
-
-                def apply_plan_sale(
-                    line_id: int, plan_id: int, actor: str, bucket_id: int, auto_renew: bool
-                ) -> None:
-                    nonlocal attempted
-                    send = plan_change.stage_plan_sale(lines, line_id, plan_id, actor, auto_renew)
-                    # Validate all writes locally before making the only external change.
-                    session.flush()
-                    if send:
-                        key = f"phone-plan-{line_id}-{bucket_id}"
-                        if client is not None:
-                            attempted = (line_id, key)
-                        plan_change.sync_active_speed(lines, client, line_id, key)
-
-                yield PurchaseRepositories(
-                    purchases=SqlPurchaseRepository(session),
-                    ledger=SqlLedgerRepository(session),
-                    sms=SqlCustomerSmsRepository(session),
-                    apply_plan_sale=apply_plan_sale,
-                )
-        except Exception as exc:
-            # A lost RatelLink reply or failed DB commit can leave the network ahead.
-            # Re-lock after rollback and send the actual committed profile, never a stale one.
-            refused = isinstance(exc, RatelLinkError) and exc.status in (
-                400,
-                401,
-                403,
-                404,
-                409,
-                422,
-            )
-            if attempted is not None and not refused:
-                repair_line, repair_key = attempted
-                try:
-                    with app.state.session_factory() as repair, repair.begin():
-                        plan_change.sync_active_speed(
-                            SqlLinesRepository(repair), client, repair_line, repair_key + "-sync"
-                        )
-                except Exception:
-                    log_event(
-                        logging.getLogger("ratel.bss.lines"),
-                        logging.ERROR,
-                        "line.plan.speed_sync_failed",
-                        line_id=repair_line,
-                    )
-            raise
+        with sale_session(app.state.session_factory, app.state.phone_speed_client) as (_, purchase):
+            yield purchase
 
     app.state.purchase_scope = purchase_scope
 
@@ -352,15 +303,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextmanager
     def payment_scope() -> Iterator[PaymentRepositories]:
-        # One transaction per step; the step commits on a normal return (refusals included).
-        with app.state.session_factory() as session, session.begin():
-            yield PaymentRepositories(
-                payments=SqlPaymentRepository(session),
-                ledger=SqlLedgerRepository(session),
-                lines=SqlLineLookup(session),
-                sms=SqlCustomerSmsRepository(session),
-            )
+        with payment_session(
+            app.state.session_factory,
+            app.state.phone_speed_client,
+            settings.vat_rate_bps,
+            after_sale=app.state.restore_line_now,
+        ) as payment:
+            yield payment
 
+    app.state.opay = configured_opay(settings)
     app.state.payment_scope = payment_scope
     secret = settings.paystack_secret_key_value
     app.state.payment_gateway = (
@@ -416,6 +367,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(purchases_router)
     app.include_router(grants_router)
     app.include_router(payments_router)
+    app.include_router(lte_pay_router)
     app.include_router(bundles_router)
     app.include_router(pay_lines_router)
     app.include_router(catalogue_router)
