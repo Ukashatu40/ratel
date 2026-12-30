@@ -277,7 +277,7 @@ def queue_data_warnings(
     now: datetime,
     *,
     auto_renew: bool = False,
-    lte_portal: bool = False,
+    lte_portal: str | None = None,
 ) -> None:
     """Queue the warning SMS due now for one line (`domain/data_warnings.py`), each only once."""
     with scope() as repositories:
@@ -297,7 +297,7 @@ def queue_data_warnings(
         for warning in due:
             text = warning.text
             if lte_portal and warning.kind in (SmsKind.DATA_FINISHED, SmsKind.PLAN_ENDED):
-                text = check_text(text + " Recharge at https://pay.ratelplus.net.ng")
+                text = check_text(f"{text} Recharge at {lte_portal}")
             repositories.sms.add(
                 line_id=line_id,
                 kind=warning.kind.value,

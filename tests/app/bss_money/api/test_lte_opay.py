@@ -64,6 +64,9 @@ class Simulated:
             self.orders[ref] = body["amount"]["total"]
             assert body["callbackUrl"] == "https://pay.ratelplus.net.ng" + HOOK
             if "payMethod" not in body:
+                assert (
+                    body["returnUrl"] == body["cancelUrl"] == "https://pay.ratelplus.net.ng:8443/"
+                )
                 host = "wrong.invalid" if self.untrusted else "sandboxcashier.opaycheckout.com"
                 data["cashierUrl"] = "https://" + host + "/mock"
             else:
@@ -122,6 +125,7 @@ def exercise(url, *, migrate=False):
             ratel_link_api_key="dummy-qa",
             ratel_env="test",
             lte_opay_mode="sandbox",
+            lte_pay_origin="https://pay.ratelplus.net.ng:8443",
             lte_opay_merchant_id="qa-lte",
             lte_opay_public_key="qa-public",
             lte_opay_private_key=SECRET.decode(),

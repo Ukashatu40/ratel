@@ -1,0 +1,6 @@
+# Optional overlay. Replace the documentation address. Apply ONCE after both tables
+# exist, without flushing any dynamic sets. Never add this IP to "allowed" or "free_portal".
+insert rule inet ratel_gate gate iifname "ogstun" ip saddr @blocked ip daddr 198.51.100.3 tcp dport 8443 accept comment "lte-pay-out"
+insert rule inet ratel_gate gate oifname "ogstun" ip daddr @blocked ip saddr 198.51.100.3 tcp sport 8443 accept comment "lte-pay-in"
+insert rule inet ratel_meter count iifname "ogstun" ip daddr 198.51.100.3 tcp dport 8443 return comment "lte-pay-up"
+insert rule inet ratel_meter count oifname "ogstun" ip saddr 198.51.100.3 tcp sport 8443 return comment "lte-pay-down"

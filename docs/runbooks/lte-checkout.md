@@ -45,6 +45,29 @@ The VOS portal, credentials and settlement paths stay separate.
    to data-finished and plan-ended notices. The dedicated address is the direct
    entry point when ordinary websites are blocked.
 
+## Shared billing address
+
+Use this profile in place of steps 2 and 5 for an IPv4 address shared with Desk.
+
+- Wait for the approved DNS record and a trusted certificate for the payment host.
+  Install only `deploy/bss-app/nginx/ratel-lte-shared.conf.example` with the issued
+  certificate paths. Verify Desk is still the default HTTPS site. Dedicate TCP 8443
+  to this portal. Standard HTTPS redirects the root and handles the OPay callback.
+  Keep the portal disabled if the hostname, certificate or listener is unavailable.
+- Set `LTE_PAY_ORIGIN=https://pay.ratelplus.net.ng:8443` for billing and rating.
+  The browser return and depletion notices use that port. The server callback
+  stays on 443. Test both origins separately. Reconfirm cashier return URL support.
+- Keep the shared address out of the gate and meter address sets. Leave
+  `METER_AGENT_GATE_FREE_PORTAL=false`. After validating the dedicated listener,
+  replace the example IPv4 in `deploy/core-up/ratel-lte-shared.nft.example`, verify
+  all four comments are absent and check with `nft -c -f`. Apply once atomically.
+  Persist the equivalent four rules before the drops and counters in their boot
+  files. Keep other APNs and the signal-only isolation in place. Check that 443
+  on the same address stays blocked on depleted lines and billed on active lines.
+- To withdraw, delete only the four tagged rules by verified handles in a single
+  transaction and remove the corresponding lines in the boot files. Do this before
+  reusing the port. Preserve the server callback until all payments are settled.
+
 ## What works with an exhausted bundle
 
 The HTML, styles, scripts, catalogue and order APIs share the same host. OPay

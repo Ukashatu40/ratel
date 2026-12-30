@@ -25,9 +25,12 @@ def configured_opay(settings: Settings) -> OPayGateway | None:
     mode = settings.lte_opay_mode
     if mode == "off":
         return None
-    if not re.fullmatch(r"https://[A-Za-z0-9.-]+", settings.lte_pay_origin):
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::8443)?", settings.lte_pay_origin):
         raise ValueError("LTE checkout requires an HTTPS origin")
-    if mode == "live" and settings.lte_pay_origin != "https://pay.ratelplus.net.ng":
+    if (
+        mode == "live"
+        and settings.lte_pay_origin.removesuffix(":8443") != "https://pay.ratelplus.net.ng"
+    ):
         raise ValueError("Unexpected LTE production return address")
     if (mode == "live") != (settings.ratel_env == "production"):
         raise ValueError("LTE OPay environment mismatch")
@@ -109,7 +112,8 @@ class OPayGateway:
             "country": "NG",
             "reference": reference,
             "expireAt": 30,
-            "callbackUrl": origin + "/v1/pay/webhooks/opay",
+            # OPay sends server notifications to standard HTTPS even on a shared IP.
+            "callbackUrl": origin.removesuffix(":8443") + "/v1/pay/webhooks/opay",
             "product": {"name": "Ratelplus LTE", "description": "Ratelplus prepaid recharge"},
         }
         if method == "checkout":

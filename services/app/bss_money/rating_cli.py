@@ -129,7 +129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 line_id,
                 now,
                 auto_renew=settings.rating_auto_renew,
-                lte_portal=settings.lte_opay_mode == "live",
+                lte_portal=settings.lte_pay_origin if settings.lte_opay_mode == "live" else None,
             ),
         )
     except SQLAlchemyError as exc:
