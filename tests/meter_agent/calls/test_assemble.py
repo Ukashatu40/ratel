@@ -37,6 +37,7 @@ def test_an_answered_call_with_a_hang_up_is_one_completed_record_from_both_legs(
             "answered_at": T + 6,
             "ended_at": T + 66,
             "end_reason": "completed",
+            "sip_code": 200,
         }
     ]
     assert done.open_calls == {} and done.acc_id == 4
@@ -76,21 +77,23 @@ def test_a_bye_for_a_call_never_seen_answered_is_counted_and_ignored() -> None:
 
 
 @pytest.mark.parametrize(
-    ("codes", "reason"),
+    ("codes", "reason", "kept"),
     [
-        ([487], "cancelled"),  # the caller gave up, also after a 3 minute ring
-        ([603], "declined"),
-        ([486], "not_answered"),  # busy, or a phone that refuses with the busy code
-        ([408, 500], "unavailable"),  # airplane mode: both rows, same second
-        ([500], "unavailable"),
-        ([404], "unavailable"),
-        ([480], "unavailable"),
-        ([503], "failed"),
-        ([487, 408], "cancelled"),
+        ([487], "cancelled", 487),  # the caller gave up, also after a 3 minute ring
+        ([603], "declined", 603),
+        ([486], "not_answered", 486),  # busy, or a phone that refuses with the busy code
+        ([408, 500], "unavailable", 408),  # airplane mode: both rows, same second
+        ([500], "unavailable", 500),  # alone: not a phone that is off
+        ([500, 480], "unavailable", 480),
+        ([404], "unavailable", 404),
+        ([480], "unavailable", 480),
+        ([503], "failed", 503),
+        ([0], "failed", None),  # a row with no real code never blocks the batch
+        ([487, 408], "cancelled", 487),
     ],
 )
 def test_a_call_never_answered_takes_its_reason_from_the_codes_of_its_failed_rows(
-    codes: list[int], reason: str
+    codes: list[int], reason: str, kept: int | None
 ) -> None:
     rows = [
         row("missed", i + 1, "INVITE", code, "c9", time=T + 3, start=T)
@@ -98,6 +101,7 @@ def test_a_call_never_answered_takes_its_reason_from_the_codes_of_its_failed_row
     ]
     [record] = run(rows).finished
     assert record["end_reason"] == reason and record["answered_at"] is None
+    assert record["sip_code"] == kept
     assert record["started_at"] == T and record["ended_at"] == T + 3
     assert reason_for(set(codes)) == reason
 

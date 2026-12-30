@@ -53,6 +53,20 @@ def reason_for(codes: set[int]) -> str:
     return "failed"
 
 
+# The code kept for a call that was never answered, when its rows carry several: the one that
+# decided `reason_for`. A phone that is off gives 408 and 500 together, so 500 comes last: alone, it
+# points at our side.
+_CODE_ORDER = (487, 603, 486, 600, 408, 404, 480, 500)
+
+
+def code_for(codes: set[int]) -> int | None:
+    """The one SIP code to keep with the call. None when no row held a real one."""
+    for code in _CODE_ORDER:
+        if code in codes:
+            return code
+    return max((c for c in codes if 100 <= c <= 699), default=None)
+
+
 @dataclass(frozen=True, slots=True)
 class OpenCall:
     """An answered call that has not ended yet. Kept between polls."""
@@ -80,7 +94,14 @@ def _started(rows: list[CallRow]) -> int:
 
 
 def _record(
-    call_id: str, frm: str, to: str, started: int, answered: int | None, ended: int, reason: str
+    call_id: str,
+    frm: str,
+    to: str,
+    started: int,
+    answered: int | None,
+    ended: int,
+    reason: str,
+    sip_code: int | None,
 ) -> dict[str, object]:
     return {
         "call_id": call_id,
@@ -90,6 +111,7 @@ def _record(
         "answered_at": answered,
         "ended_at": ended,
         "end_reason": reason,
+        "sip_code": sip_code,
     }
 
 
@@ -153,6 +175,7 @@ def assemble(
                 call.answered_at,
                 ended,
                 "completed",
+                200,
             )
         )
 
@@ -160,6 +183,7 @@ def assemble(
         if call_id in still_open or call_id in answered or call_id in byes:
             continue  # it was answered: a failed branch of the same call does not undo that
         first = group[0]
+        codes = {r.sip_code for r in group}
         result.finished.append(
             _record(
                 call_id,
@@ -168,7 +192,8 @@ def assemble(
                 _started(group),
                 None,
                 max(r.time for r in group),
-                reason_for({r.sip_code for r in group}),
+                reason_for(codes),
+                code_for(codes),
             )
         )
 
