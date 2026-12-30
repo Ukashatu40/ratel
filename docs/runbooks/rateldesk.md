@@ -42,7 +42,7 @@ Click your name in the top-right corner of any screen, then click **Sign out**.
 ### Four roles
 - **Agent** (shown as "Customer Care"): can register customers, sell SIMs, view customers, lines, plans, stock, the wallet and ledger, and suspend or reinstate a line. An agent **cannot** decide a customer's KYC, terminate a line, change the catalogue or make vouchers.
 - **Admin** (shown as "Super Admin"): everything an agent can do, plus **KYC decisions** (approve or reject), **terminating** a line, the **catalogue** and **vouchers**.
-- **Network Operations** (`noc`): sees **Network**, **Lines** and **Plans & Bundles**, and changes nothing. Starts on the Network page. The line page shows the line without its customer's name.
+- **Network Operations** (`noc`): sees **Network** (with every call on its **Calls** tab), **Lines** and **Plans & Bundles**, and changes nothing. Starts on the Network page. The line page shows the line without its customer's name.
 - **Auditor**: sees every page an agent sees, and changes nothing. There is no **Sell SIM**.
 
 You only see the pages and buttons your role allows. A page your role does not include says so if you type its address. Roles are set by an admin on bss-app (ADR 0014), not by you; if yours is not what you expect, ask your supervisor.
@@ -59,6 +59,8 @@ You only see the pages and buttons your role allows. A page your role does not i
 - **Calls in progress**: VoLTE calls up right now.
 - One card per VM with its services (**active**/**running** green, **failed**/**inactive**/**exited** red). **PCRF Rx links** at 0 is red: calls will not get a voice bearer.
 - A red banner names a VM that has not reported for 90 seconds; its numbers show as a dash (unknown), never as old numbers. The collector there may be stopped, or the VM down.
+
+The **Calls** tab shows whether calls are getting through. How to read it: [noc-calls.md](noc-calls.md).
 
 If an eNB is down, tell the network team with the time the page shows. If a VM is silent, check the VM before the page.
 

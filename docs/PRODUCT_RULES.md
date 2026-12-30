@@ -188,6 +188,11 @@ four roles, adding `noc` (network operations: lines, plans and the network, not 
 and `auditor` (reads every record, changes nothing). RatelDesk shows each person only the pages and
 buttons their role allows; the API checks every call again.
 
+**Decided 2026-12-30 (project lead), [ADR 0021](adr/0021-the-noc-sees-every-call.md):** admins and
+`noc` also see every finished call of the last 7 days with both phone numbers, so the NOC can tell
+whether calls go through. No export. Names, identity and money stay hidden from `noc`. TODO(network
+lead): confirm when the page warns (at least 10 calls in 30 minutes, half or more not getting through).
+
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
 A session lasts 8 hours at most and ends after 30 minutes without use. Five wrong passwords in a
@@ -224,7 +229,7 @@ Fields as the Build Plan lists them; the agreement with the network team is in
 
 **call_record** (PostgreSQL, one row per call): `call_id` (unique; the API upserts on it, so a replay
 overwrites instead of adding), `from_msisdn`, `to_msisdn`, `started_at`, `answered_at`, `ended_at`,
-`end_reason`. The allowed `end_reason` values, and what from and to mean, are open (decision 8).
+`end_reason`, `sip_code` (the network's own code, optional). The allowed `end_reason` values, and what from and to mean, are open (decision 8).
 
 **usage_record** (PostgreSQL, one row per line per 300 second interval): `imsi` plus `period_start`
 (unique), `period_end`, `ue_ip`, `apn`, `bytes_up`, `bytes_down`, `source`, `record_id`. Packets from
