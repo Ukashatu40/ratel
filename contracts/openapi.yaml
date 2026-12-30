@@ -3502,6 +3502,89 @@ paths:
           $ref: "#/components/responses/Forbidden"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls/summary:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_network_calls_summary
+      summary: Are calls going through? The Calls page's figures. Read-only (ADR 0021).
+      description: |
+        Needs `read_calls` (admins, network operations). Counts finished calls by when they started, so a call
+        is in it a minute or two after it ends. `reached`: the network connected the call to the other phone
+        (`completed`, `cancelled`, `declined`, `not_answered`); `not_reached`: `unavailable` or `failed`.
+        It does not know calls refused before the call server, such as one with no airtime: they leave no record.
+        `last_record_at` is when the newest record reached RatelBSS. An old one means the agent on the voice VM
+        may have stopped, not that nobody is calling.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallPeriod"
+      responses:
+        "200":
+          description: The figures for the period.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkCallsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_network_calls
+      summary: Everyone's finished calls, newest first. Read-only (ADR 0021).
+      description: |
+        Needs `read_calls` (admins, network operations). Personal data: who called whom, and when. At most the last
+        7 days, 50 calls a page, no export and no total. The numbers are never logged.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallPeriod"
+        - name: end_reason
+          in: query
+          required: false
+          description: Only calls that ended this way. Repeat it for several.
+          schema:
+            type: array
+            maxItems: 6
+            items:
+              type: string
+              enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/NetworkCallType"
+        - name: number
+          in: query
+          required: false
+          description: |
+            Digits only. A whole Nigerian number (`0` or `234` form) finds the calls it made or received; anything
+            else finds numbers that end with it.
+          schema:
+            type: string
+            pattern: "^[0-9]{4,15}$"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of calls.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkCallPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -3523,6 +3606,17 @@ components:
         names the signed-in staff member (`staff:<id>`), never a name sent in the request.
         Roles: `agent` and `admin` (TODO(PRD, decision 11)).
   parameters:
+    CallPeriod:
+      name: period
+      in: query
+      required: false
+      description: |
+        `hour`: 12 parts of 5 minutes. `day`: 24 parts of an hour. `week`: today and the 6 days before it, by the
+        Lagos calendar. Each ends now.
+      schema:
+        type: string
+        enum: [hour, day, week]
+        default: hour
     PayMsisdn:
       name: msisdn
       in: path
@@ -4545,6 +4639,111 @@ components:
           description: When it last came up or went down, epoch seconds.
         last_seen:
           type: [integer, "null"]
+    NetworkCallType:
+      type: string
+      enum: [on_net, outgoing, incoming, other]
+      description: |
+        `on_net`: between two Ratelplus numbers. `outgoing`: to another network. `incoming`: from another network.
+        `other`: a short code, or neither number is known to be Ratelplus's. A number is Ratelplus's when it is in
+        RATEL_NUMBER_PREFIXES or belongs to a live line now.
+    NetworkCallTotals:
+      type: object
+      required: [calls, answered, reached, not_reached]
+      properties:
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        reached: { type: integer, minimum: 0, description: "`calls` less `not_reached`; includes the answered ones." }
+        not_reached: { type: integer, minimum: 0 }
+    NetworkCallsSummary:
+      type: object
+      required: [generated_at, period, start, totals, bars, by_type, codes, health, last_record_at]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        period: { type: string, enum: [hour, day, week] }
+        start: { type: integer, minimum: 0, description: The first second counted. }
+        totals:
+          $ref: "#/components/schemas/NetworkCallTotals"
+        bars:
+          type: array
+          description: Equal parts of the period, oldest first. The last is still filling.
+          items:
+            type: object
+            required: [start, reached, not_reached]
+            additionalProperties: false
+            properties:
+              start: { type: integer, minimum: 0 }
+              reached: { type: integer, minimum: 0 }
+              not_reached: { type: integer, minimum: 0 }
+        by_type:
+          type: array
+          description: One entry per type, always all four.
+          items:
+            allOf:
+              - $ref: "#/components/schemas/NetworkCallTotals"
+              - type: object
+                required: [type]
+                properties:
+                  type:
+                    $ref: "#/components/schemas/NetworkCallType"
+        codes:
+          type: array
+          maxItems: 8
+          description: The codes of the calls that did not get through, most frequent first.
+          items:
+            type: object
+            required: [sip_code, end_reason, calls]
+            additionalProperties: false
+            properties:
+              sip_code: { type: [integer, "null"], description: Null when it was not recorded. }
+              end_reason: { type: string, enum: [unavailable, failed] }
+              calls: { type: integer, minimum: 1 }
+        health:
+          type: object
+          required: [state, minutes, calls, not_reached]
+          additionalProperties: false
+          description: |
+            The last `minutes`, whatever the period. `failing`: at least 10 calls and half or more did not get
+            through. `too_few`: under 10 calls, so nothing can be said.
+          x-todo: The network lead confirms the 10 calls, the half and the 30 minutes.
+          properties:
+            state: { type: string, enum: [ok, failing, too_few] }
+            minutes: { type: integer, minimum: 1 }
+            calls: { type: integer, minimum: 0 }
+            not_reached: { type: integer, minimum: 0 }
+        last_record_at:
+          type: [integer, "null"]
+          description: When the newest call record reached RatelBSS. Null when none ever has.
+    NetworkCall:
+      type: object
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code]
+      additionalProperties: false
+      description: One finished call. Fields as in `CallRecord`.
+      properties:
+        call_id: { type: string }
+        from_msisdn: { type: string }
+        to_msisdn: { type: string }
+        type:
+          $ref: "#/components/schemas/NetworkCallType"
+        started_at: { type: integer, minimum: 0 }
+        answered_at: { type: [integer, "null"], minimum: 0 }
+        ended_at: { type: integer, minimum: 0 }
+        end_reason:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+    NetworkCallPage:
+      type: object
+      required: [records, next_cursor]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/NetworkCall"
+        next_cursor:
+          type: [string, "null"]
     NetworkView:
       type: object
       required: [generated_at, hosts, enbs, counters]
@@ -4632,6 +4831,7 @@ components:
               - verify_kyc
               - view_device_location
               - view_network
+              - read_calls
     StaffRole:
       type: string
       enum: [agent, admin, noc, auditor]
@@ -5143,6 +5343,13 @@ components:
             busy, or rang without an answer (a phone may refuse with the busy code). `unavailable`: the callee
             could not be reached. `failed`: any other failure.
           x-todo: These values are the proposal in docs/call-record-agreement.md, section 11. PRD decision 8 is open; the network lead's sign-off settles them.
+        sip_code:
+          type: [integer, "null"]
+          minimum: 100
+          maximum: 699
+          description: |
+            The network's own code for the outcome: 200 when answered, else the code that decided `end_reason`.
+            Absent or null when it was not recorded (calls from before 2026-12-30, or an older agent).
       allOf:
         - if:
             required: [end_reason]

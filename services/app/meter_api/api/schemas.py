@@ -22,6 +22,9 @@ def _validate_non_negative_int(v: Any) -> int:
 NonNegativeInt = Annotated[int, BeforeValidator(_validate_non_negative_int), Field(ge=0)]
 
 
+SipCode = Annotated[int, BeforeValidator(_validate_non_negative_int), Field(ge=100, le=699)]
+
+
 class UsageRecordSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -62,6 +65,9 @@ class CallRecordSchema(BaseModel):
     )
     ended_at: NonNegativeInt = Field(..., description="Unix epoch seconds, UTC.")
     end_reason: EndReason = Field(...)
+    sip_code: SipCode | None = Field(
+        default=None, description="The network's own code for the outcome."
+    )
 
 
 class CallBatchRequest(BaseModel):

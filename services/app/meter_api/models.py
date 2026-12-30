@@ -10,7 +10,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Integer,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, TimestampMixin
@@ -54,6 +62,8 @@ class CallRecordModel(Base, TimestampMixin):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    # The network's own code for the outcome. Null on calls from before it was kept (2026-12-30).
+    sip_code: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("call_id", name="uq_call_record_call_id"),
@@ -70,5 +80,8 @@ class CallRecordModel(Base, TimestampMixin):
         CheckConstraint(
             "(end_reason = 'completed') = (answered_at IS NOT NULL)",
             name="completed_means_answered",
+        ),
+        CheckConstraint(
+            "sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)", name="sip_code_valid"
         ),
     )

@@ -748,6 +748,7 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
 | `bss_lines.api.staff_accounts` ([ADR 0020](../adr/0020-staff-accounts-managed-in-rateldesk.md)) | RatelDesk | `bss_staff_set_password`, `bss_list_staff`, `bss_create_staff`, `bss_set_staff_access`, `bss_reset_staff_password` |
 | `bss_money.api.audit_log` (merges the histories of both modules) | RatelDesk | `bss_list_audit` |
+| `bss_money.api.call_health` ([ADR 0021](../adr/0021-the-noc-sees-every-call.md)) | RatelDesk | `bss_get_network_calls_summary`, `bss_list_network_calls` |
 | `bss_money.api.complimentary` | RatelDesk | `bss_grant_data` |
 | `bss_lines.api.interconnect` | RatelDesk and the voice gateway | `bss_get_line_interconnect`, `bss_set_line_interconnect`, `bss_check_interconnect` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |

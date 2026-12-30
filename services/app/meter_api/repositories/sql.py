@@ -10,7 +10,7 @@ import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -211,6 +211,7 @@ class SqlCallRepository:
                 ),
                 "ended_at": from_epoch(min(r.ended_at, MAX_TIMESTAMP_EPOCH)),
                 "end_reason": r.end_reason,
+                "sip_code": r.sip_code,
             }
         values = list(by_id.values())
         dialect_name = (
@@ -228,6 +229,17 @@ class SqlCallRepository:
                     "answered_at": statement.excluded.answered_at,
                     "ended_at": statement.excluded.ended_at,
                     "end_reason": statement.excluded.end_reason,
+                    # The same outcome sent again without its code (an older agent) keeps the code.
+                    "sip_code": case(
+                        (
+                            and_(
+                                statement.excluded.sip_code.is_(None),
+                                statement.excluded.end_reason == CallRecordModel.end_reason,
+                            ),
+                            CallRecordModel.sip_code,
+                        ),
+                        else_=statement.excluded.sip_code,
+                    ),
                     "updated_at": func.now(),
                 },
             )
@@ -283,6 +295,7 @@ class SqlCallRepository:
                 answered_at=_epoch_or_none(row.answered_at),
                 ended_at=to_epoch(_ensure_utc(row.ended_at)),
                 end_reason=row.end_reason,
+                sip_code=row.sip_code,
             )
             for row in page
         ], next_cursor

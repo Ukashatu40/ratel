@@ -52,6 +52,8 @@ class CallRecord:
         int  # UTC epoch seconds: the first BYE, or the final reply of a call that never connected
     )
     end_reason: str
+    # The network's own code for the outcome (200 when answered). None: the agent did not send one.
+    sip_code: int | None = None
 
     def validate(self) -> None:
         if not CALL_ID_PATTERN.match(self.call_id):
@@ -60,6 +62,8 @@ class CallRecord:
             raise ValueError("Invalid number: 1 to 32 visible characters, no spaces")
         if self.end_reason not in END_REASONS:
             raise ValueError("Invalid end_reason")
+        if self.sip_code is not None and not 100 <= self.sip_code <= 699:
+            raise ValueError("Invalid sip_code: 100 to 699")
         if self.started_at < 0 or self.ended_at < 0 or (self.answered_at or 0) < 0:
             raise ValueError("Call timestamps must be non-negative")
         # The agreement, section 6: answered and completed are the same fact.
@@ -80,5 +84,5 @@ class CallRecord:
             return self
         return CallRecord(
             self.call_id, self.from_msisdn, self.to_msisdn, self.started_at, answered, ended,
-            self.end_reason,
+            self.end_reason, self.sip_code,
         )  # fmt: skip

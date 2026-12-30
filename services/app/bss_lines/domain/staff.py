@@ -65,6 +65,8 @@ class Permission(StrEnum):
     # The network (ADR 0014): the Network page, and which cell site a phone is on with its IMEI,
     # which is location data about a person and so a separate permission.
     VIEW_NETWORK = "view_network"
+    # Everyone's calls with both numbers: is the network connecting calls (ADR 0021)
+    READ_CALLS = "read_calls"
     VIEW_DEVICE_LOCATION = "view_device_location"
     # Changing.
     CREATE_CUSTOMER = "create_customer"
@@ -118,17 +120,19 @@ PERMISSIONS: dict[Role, frozenset[Permission]] = {
         Permission.MANAGE_VOUCHERS,
         Permission.MANAGE_STOCK,
         Permission.VIEW_NETWORK,
+        Permission.READ_CALLS,
         Permission.VIEW_DEVICE_LOCATION,
         Permission.READ_STAFF,
         Permission.MANAGE_STAFF,
     },
-    # Network operations: the network, the lines a phone belongs to and the plans they are on. Not
-    # customers' identities, money or stock, and no changes to any record.
+    # Network operations: the network, everyone's calls (ADR 0021), the lines a phone belongs to
+    # and their plans. Not customers' identities, money or stock, and no changes to any record.
     Role.NOC: frozenset(
         {
             Permission.READ_LINES,
             Permission.READ_CATALOGUE,
             Permission.VIEW_NETWORK,
+            Permission.READ_CALLS,
             Permission.VIEW_DEVICE_LOCATION,
         }
     ),

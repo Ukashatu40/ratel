@@ -321,6 +321,7 @@ erDiagram
         timestamptz answered_at
         timestamptz ended_at
         varchar end_reason "one of six"
+        smallint sip_code "the network's own code, may be null"
     }
     staff_user {
         int staff_id PK

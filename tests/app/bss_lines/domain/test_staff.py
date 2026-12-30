@@ -35,11 +35,12 @@ def test_every_role_is_decided_and_every_permission_is_held_by_someone() -> None
     assert all(PERMISSIONS[role] <= PERMISSIONS[Role.ADMIN] for role in Role)
 
 
-def test_noc_sees_the_network_lines_and_plans_only_and_changes_nothing() -> None:
+def test_noc_sees_the_network_calls_lines_and_plans_only_and_changes_nothing() -> None:
     assert PERMISSIONS[Role.NOC] == {
         Permission.READ_LINES,
         Permission.READ_CATALOGUE,
         Permission.VIEW_NETWORK,
+        Permission.READ_CALLS,  # ADR 0021
         Permission.VIEW_DEVICE_LOCATION,
     }
 
@@ -47,11 +48,14 @@ def test_noc_sees_the_network_lines_and_plans_only_and_changes_nothing() -> None
 def test_an_auditor_reads_every_record_and_changes_nothing() -> None:
     held = PERMISSIONS[Role.AUDITOR]
     assert not held & _CHANGES
-    assert {p for p in Permission if p.value.startswith("read_")} <= held
+    # Except everyone's calls at once: an auditor reads them a line at a time (ADR 0021).
+    reads = {p for p in Permission if p.value.startswith("read_")}
+    assert reads - held == {Permission.READ_CALLS}
     assert not may(Role.AUDITOR, Permission.VIEW_DEVICE_LOCATION)
 
 
-def test_customer_care_does_not_see_where_a_phone_is() -> None:
+def test_customer_care_does_not_see_where_a_phone_is_or_everyones_calls() -> None:
+    assert not may(Role.AGENT, Permission.READ_CALLS)
     assert not may(Role.AGENT, Permission.VIEW_NETWORK)
     assert not may(Role.AGENT, Permission.VIEW_DEVICE_LOCATION)
 
@@ -59,7 +63,13 @@ def test_customer_care_does_not_see_where_a_phone_is() -> None:
 def test_permissions_are_sent_sorted_by_name() -> None:
     sent = permissions_of(Role.NOC)
     assert sent == sorted(sent)
-    assert sent == ["read_catalogue", "read_lines", "view_device_location", "view_network"]
+    assert sent == [
+        "read_calls",
+        "read_catalogue",
+        "read_lines",
+        "view_device_location",
+        "view_network",
+    ]
 
 
 def test_care_cannot_vouch_for_an_identity_or_end_a_line() -> None:

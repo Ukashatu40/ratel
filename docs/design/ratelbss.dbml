@@ -645,6 +645,7 @@ Table call_record [headercolor: #7C3AED] {
   answered_at timestamptz
   ended_at timestamptz [not null]
   end_reason varchar(20) [not null]
+  sip_code smallint
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 
@@ -659,6 +660,7 @@ Table call_record [headercolor: #7C3AED] {
     `(end_reason = 'completed') = (answered_at IS NOT NULL)` [name: 'ck_call_record_completed_means_answered']
     `end_reason IN ('completed', 'cancelled', 'declined', 'not_answered', 'unavailable', 'failed')` [name: 'ck_call_record_end_reason_valid']
     `ended_at >= started_at` [name: 'ck_call_record_period_valid']
+    `sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)` [name: 'ck_call_record_sip_code_valid']
   }
 
   Note: 'PERSONAL DATA. Who called whom, when, and how it ended'

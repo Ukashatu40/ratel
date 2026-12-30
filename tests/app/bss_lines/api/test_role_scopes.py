@@ -44,6 +44,8 @@ READS = [
     ("/v1/dashboard", "read_finance"),
     ("/v1/staff", "read_staff"),
     ("/v1/audit", "read_staff"),
+    ("/v1/network/calls", "read_calls"),  # everyone's calls (ADR 0021)
+    ("/v1/network/calls/summary", "read_calls"),
 ]
 
 
@@ -84,6 +86,7 @@ def test_the_signed_in_role_and_its_permissions_come_with_me(
     me = _client(factory, Role.NOC).get("/v1/auth/me").json()
     assert me["role"] == "noc"
     assert me["permissions"] == [
+        "read_calls",
         "read_catalogue",
         "read_lines",
         "view_device_location",
