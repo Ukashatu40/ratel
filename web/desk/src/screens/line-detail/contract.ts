@@ -1,6 +1,7 @@
 import type { LineState } from "../dashboard/types";
 import type { WireLine, WirePlan } from "../sell-sim/contract";
-import type { CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, NetworkDifference, UsagePage, UsageRecord } from "./types";
+import type { EndReason } from "../../lib/callResults";
+import type { CallRecord, CallsPage, HistoryEntry, LineDetail, NetworkCheck, NetworkDifference, UsagePage, UsageRecord } from "./types";
 
 // The wire shapes of the line page (contracts/openapi.yaml) and their mappers. The fixtures in
 // tests/fixtures/contract (LineHistory, LineUsageList) are checked against the contract and against these.

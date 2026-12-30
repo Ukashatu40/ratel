@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { EmptyState } from "../../components/EmptyState";
 import { KeyFigure } from "../../components/KeyFigure";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorNote } from "../../components/TableStates";
+import { Tabs } from "../../components/Tabs";
 import { Badge, type Tone } from "../../components/ui";
 import { formatAgo as ago, formatCount, formatWAT, formatWATShort } from "../../lib/format";
+import { useCan } from "../../lib/permissions";
 import { getNetwork } from "./api";
+import { CallsTab } from "./CallsTab";
 import type { Enb, HostName, HostReport, NetworkView, VolteDrop } from "./types";
 import "./NetworkScreen.css";
 
-// The Network page (ADR 0014): read only. It shows what core-cp, core-up and the voice VM last reported, every 15 seconds.
+// The Network page (ADR 0014) and its Calls tab (ADR 0021): read only. The first tab shows what core-cp, core-up and the voice VM last reported, every 15 seconds.
 // Nothing here changes the network; restarts and fixes stay on the terminal, with backups.
 
 const HOST_LABEL: Record<HostName, string> = { "core-cp": "core-cp (MME, SMF, HSS, PCRF)", "core-up": "core-up (UPF)", voice: "Voice VM (IMS, SMS)" };
@@ -128,12 +132,11 @@ function Hosts({ v, now }: { v: NetworkView; now: number }) {
   );
 }
 
-export default function NetworkScreen() {
+function NetworkState() {
   const { data, isPending, isError, refetch } = useQuery({ queryKey: ["network"], queryFn: getNetwork, refetchInterval: 15_000 });
   const now = data?.generatedAt ?? 0; // the server's clock, so "ago" agrees with what it kept
   return (
-    <div className="page">
-      <PageHeader title="Network" context="What the core and voice VMs last reported. Refreshes every 15 seconds. Read only: changes are made on the terminal." />
+    <>
       {isPending && <div className="card skeleton" style={{ height: 120 }} aria-busy="true" />}
       {isError && <div className="card"><ErrorNote onRetry={() => void refetch()}>The network could not be loaded.</ErrorNote></div>}
       {data && (
@@ -145,6 +148,23 @@ export default function NetworkScreen() {
           <Hosts v={data} now={now} />
         </>
       )}
+    </>
+  );
+}
+
+const TABS = [{ key: "network", label: "Network" }, { key: "calls", label: "Calls" }] as const;
+
+export default function NetworkScreen() {
+  const mayReadCalls = useCan()("read_calls");
+  const [params, setParams] = useSearchParams();
+  const tab = mayReadCalls && params.get("tab") === "calls" ? "calls" : "network"; // the open tab lives in the URL
+  return (
+    <div className="page">
+      <PageHeader title="Network" context={tab === "calls"
+        ? "Whether calls are getting through. Refreshes every 15 seconds; a call shows a minute or two after it ends."
+        : "What the core and voice VMs last reported. Refreshes every 15 seconds. Read only: changes are made on the terminal."} />
+      {mayReadCalls && <Tabs label="Parts of the network" items={TABS} value={tab} onChange={(key) => setParams(key === "calls" ? { tab: key } : {}, { replace: true })} />}
+      {tab === "calls" ? <CallsTab /> : <NetworkState />}
     </div>
   );
 }

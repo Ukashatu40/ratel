@@ -29,6 +29,7 @@ from app.bss_lines.services.ratel_link_client import RatelLinkClient
 from app.bss_money.api.attachments import router as attachment_router
 from app.bss_money.api.audit_log import router as audit_log_router
 from app.bss_money.api.bundles import router as bundles_router
+from app.bss_money.api.call_health import router as call_health_router
 from app.bss_money.api.catalogue import router as catalogue_router
 from app.bss_money.api.complimentary import router as grants_router
 from app.bss_money.api.dependencies import require_pay_key
@@ -53,6 +54,7 @@ from app.bss_money.repositories.ports import (
 from app.bss_money.repositories.sql import (
     SqlAuditLogRepository,
     SqlBundleCatalog,
+    SqlCallHealthRepository,
     SqlCatalogueRepository,
     SqlCustomerSmsRepository,
     SqlGrantRepository,
@@ -193,6 +195,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield SqlAuditLogRepository(session)
 
     app.state.audit_log_scope = audit_log_scope
+
+    @contextmanager
+    def call_health_scope() -> Iterator[SqlCallHealthRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlCallHealthRepository(session)
+
+    app.state.call_health_scope = call_health_scope
 
     # BSS: lines asks BSS: money whether a line has paid for data, and may not import it, so the
     # answer is wired here. Given a session, it returns the checker (services/activation.py).
@@ -374,5 +383,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(meter_api_router)
     app.include_router(data_gate_router)
     app.include_router(network_router)
+    app.include_router(call_health_router)
     app.include_router(attachment_router)
     return app

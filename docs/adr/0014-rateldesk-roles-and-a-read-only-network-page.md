@@ -1,6 +1,6 @@
 # ADR 0014: RatelDesk is scoped by role, and the network is shown read-only
 
-- **Status:** Accepted (project lead, 2026-11-28)
+- **Status:** Accepted (project lead, 2026-11-28). [ADR 0021](0021-the-noc-sees-every-call.md) lets `noc` see calls, since 2026-12-30.
 - **Date:** 2026-11-28
 - **Deciders:** the project lead
 - **Related:** [PRODUCT_RULES.md](../PRODUCT_RULES.md) (staff access), [SECURITY_AND_PRIVACY.md](../SECURITY_AND_PRIVACY.md), [runbooks/rateldesk.md](../runbooks/rateldesk.md), [runbooks/bss-app.md](../runbooks/bss-app.md)

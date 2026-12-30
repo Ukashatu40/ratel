@@ -1,5 +1,5 @@
 // Mock mode (VITE_USE_MOCK=true): a network with one site down and the voice VM silent. Documentation addresses only.
-import type { NetworkView } from "./types";
+import type { CallFilter, CallPeriod, CallsSummary, NetworkCall, NetworkCallPage, NetworkView } from "./types";
 
 export const mockNetwork = (now: number): NetworkView => ({
   generatedAt: now,
@@ -19,4 +19,39 @@ export const mockNetwork = (now: number): NetworkView => ({
   ],
   counters: { phones_attached: 4, phones_connected: 1, data_sessions: 7, bearers: 7, mme_sessions: 7, pcrf_rx_peers: 1, volte_registered: null, calls_active: null },
   volteDrop: null,
+});
+
+// Six made-up calls, one of each kind; the figures are counted from them, so the page agrees with itself.
+const calls = (now: number): NetworkCall[] => [
+  { callId: "m6", from: "2347000000150", to: "2347000000151", type: "on_net", startedAt: now - 180, answeredAt: now - 174, endedAt: now - 90, endReason: "completed", sipCode: 200 },
+  { callId: "m5", from: "2347000000150", to: "2348000000009", type: "outgoing", startedAt: now - 700, answeredAt: null, endedAt: now - 698, endReason: "failed", sipCode: 503 },
+  { callId: "m4", from: "2348000000009", to: "2347000000151", type: "incoming", startedAt: now - 1300, answeredAt: null, endedAt: now - 1289, endReason: "declined", sipCode: 603 },
+  { callId: "m3", from: "2347000000152", to: "2347000000150", type: "on_net", startedAt: now - 2000, answeredAt: null, endedAt: now - 1992, endReason: "unavailable", sipCode: 408 },
+  { callId: "m2", from: "2347000000151", to: "2347000000152", type: "on_net", startedAt: now - 2500, answeredAt: null, endedAt: now - 2470, endReason: "not_answered", sipCode: 486 },
+  { callId: "m1", from: "2347000000151", to: "2347000000150", type: "on_net", startedAt: now - 3000, answeredAt: null, endedAt: now - 2980, endReason: "cancelled", sipCode: null },
+];
+const missed = (c: NetworkCall) => c.endReason === "failed" || c.endReason === "unavailable";
+const count = (list: NetworkCall[]) => ({ calls: list.length, answered: list.filter((c) => c.answeredAt !== null).length, reached: list.filter((c) => !missed(c)).length, notReached: list.filter(missed).length });
+
+export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary => {
+  const all = calls(now);
+  const [step, n] = { hour: [300, 12], day: [3600, 24], week: [86_400, 7] }[period];
+  const start = now - (now % step) - (n - 1) * step;
+  return {
+    generatedAt: now, period, totals: count(all),
+    bars: Array.from({ length: n }, (_, i) => {
+      const { reached, notReached } = count(all.filter((c) => Math.floor((c.startedAt - start) / step) === i));
+      return { start: start + i * step, reached, notReached };
+    }),
+    byType: (["on_net", "outgoing", "incoming", "other"] as const).map((type) => ({ type, ...count(all.filter((c) => c.type === type)) })),
+    codes: all.filter(missed).map((c) => ({ sipCode: c.sipCode, endReason: c.endReason, calls: 1 })),
+    health: { state: "too_few", minutes: 30, calls: 3, notReached: 1 },
+    lastRecordAt: now - 40,
+  };
+};
+
+export const mockCalls = (now: number, f: CallFilter): NetworkCallPage => ({
+  items: calls(now).filter((c) => (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type)
+    && (!f.number || [c.from, c.to].some((n) => n.endsWith(f.number!.replace(/^0/, ""))))),
+  nextCursor: null,
 });

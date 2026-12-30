@@ -1,3 +1,5 @@
+import type { EndReason } from "../../lib/callResults";
+
 // The Network page (ADR 0014): what core-cp, core-up and the voice VM last reported. Read only.
 export type HostName = "core-cp" | "core-up" | "voice";
 export interface ServiceState { name: string; state: string }
@@ -7,3 +9,20 @@ export interface Enb { address: string; site: string | null; up: boolean | null;
 // Phones lost their registration for calls: the count fell to half or less of the last hour's highest (by 3 or more).
 export interface VolteDrop { fromCount: number; lowest: number; since: number }
 export interface NetworkView { generatedAt: number; hosts: HostReport[]; enbs: Enb[]; counters: Record<string, number | null>; volteDrop: VolteDrop | null }
+
+// The Calls tab (ADR 0021): finished calls by when they started. "Reached": the network connected the call to the other
+// phone, whether or not it was answered.
+export type CallPeriod = "hour" | "day" | "week";
+export type CallType = "on_net" | "outgoing" | "incoming" | "other";
+export interface CallTotals { calls: number; answered: number; reached: number; notReached: number }
+export interface CallsSummary {
+  generatedAt: number; period: CallPeriod; totals: CallTotals;
+  bars: { start: number; reached: number; notReached: number }[];
+  byType: (CallTotals & { type: CallType })[];
+  codes: { sipCode: number | null; endReason: string; calls: number }[];
+  health: { state: "ok" | "failing" | "too_few"; minutes: number; calls: number; notReached: number };
+  lastRecordAt: number | null; // when the newest record reached RatelBSS
+}
+export interface NetworkCall { callId: string; from: string; to: string; type: CallType; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
+export interface NetworkCallPage { items: NetworkCall[]; nextCursor: string | null }
+export interface CallFilter { period: CallPeriod; endReasons: EndReason[]; type?: CallType; number?: string }

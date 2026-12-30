@@ -15,6 +15,7 @@ from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.audit_log import ActorKind, AuditArea
+from app.bss_money.domain.call_health import CallCount, CallType, Window
 from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.complimentary import Grant, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal
@@ -677,6 +678,59 @@ class AuditLogRepository(Protocol):
 
 
 AuditLogScope = Callable[[], AbstractContextManager[AuditLogRepository]]
+
+
+# The NOC's Calls page (ADR 0021).
+
+
+@dataclass(frozen=True)
+class NetworkCallRow:
+    """One call of anyone's, with its type and code. Personal data: never logged."""
+
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    type: CallType
+    started_at: datetime
+    answered_at: datetime | None
+    ended_at: datetime
+    end_reason: str
+    sip_code: int | None
+
+
+@dataclass(frozen=True)
+class CallSearch:
+    start: datetime  # included
+    end: datetime  # included
+    end_reasons: tuple[str, ...]  # empty: any
+    call_type: CallType | None
+    number: str | None  # the caller's or the callee's whole number
+    number_end: str | None  # or the last digits of either
+
+
+class CallHealthRepository(Protocol):
+    """Read-only. `prefixes`: Ratelplus's own number ranges; a number of a live line is ours too."""
+
+    def counts(self, window: Window, end: datetime, prefixes: tuple[str, ...]) -> list[CallCount]:
+        """The calls that started in the window, counted by bar, type, result and code."""
+        ...
+
+    def calls(
+        self,
+        wanted: CallSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[NetworkCallRow]:
+        """Newest first (the larger call id first within the same second)."""
+        ...
+
+    def last_received(self) -> datetime | None:
+        """When the newest call record reached us."""
+        ...
+
+
+CallHealthScope = Callable[[], AbstractContextManager[CallHealthRepository]]
 
 
 # The catalogue and call charging (docs/catalogue.md).

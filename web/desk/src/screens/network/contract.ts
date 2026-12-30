@@ -1,5 +1,5 @@
 // GET /v1/network as the contract has it (contracts/openapi.yaml NetworkView, snake_case), mapped to the screen's types.
-import type { HostName, NetworkView } from "./types";
+import type { CallPeriod, CallsSummary, CallTotals, CallType, HostName, NetworkCallPage, NetworkView } from "./types";
 
 export interface WireNetwork {
   generated_at: number;
@@ -15,4 +15,35 @@ export const networkFromWire = (w: WireNetwork): NetworkView => ({
   enbs: w.enbs.map((e) => ({ address: e.address, site: e.site, up: e.up, since: e.since, lastSeen: e.last_seen })),
   counters: w.counters,
   volteDrop: w.volte_drop ? { fromCount: w.volte_drop.from_count, lowest: w.volte_drop.lowest, since: w.volte_drop.since } : null,
+});
+
+// GET /v1/network/calls/summary and /v1/network/calls (NetworkCallsSummary, NetworkCallPage).
+interface WireTotals { calls: number; answered: number; reached: number; not_reached: number }
+export interface WireCallsSummary {
+  generated_at: number; period: CallPeriod; start: number; totals: WireTotals;
+  bars: { start: number; reached: number; not_reached: number }[];
+  by_type: (WireTotals & { type: CallType })[];
+  codes: { sip_code: number | null; end_reason: string; calls: number }[];
+  health: { state: CallsSummary["health"]["state"]; minutes: number; calls: number; not_reached: number };
+  last_record_at: number | null;
+}
+export interface WireCallPage {
+  records: { call_id: string; from_msisdn: string; to_msisdn: string; type: CallType; started_at: number; answered_at: number | null; ended_at: number; end_reason: string; sip_code: number | null }[];
+  next_cursor: string | null;
+}
+
+const totals = (w: WireTotals): CallTotals => ({ calls: w.calls, answered: w.answered, reached: w.reached, notReached: w.not_reached });
+
+export const callsSummaryFromWire = (w: WireCallsSummary): CallsSummary => ({
+  generatedAt: w.generated_at, period: w.period, totals: totals(w.totals),
+  bars: w.bars.map((b) => ({ start: b.start, reached: b.reached, notReached: b.not_reached })),
+  byType: w.by_type.map((t) => ({ type: t.type, ...totals(t) })),
+  codes: w.codes.map((c) => ({ sipCode: c.sip_code, endReason: c.end_reason, calls: c.calls })),
+  health: { state: w.health.state, minutes: w.health.minutes, calls: w.health.calls, notReached: w.health.not_reached },
+  lastRecordAt: w.last_record_at,
+});
+
+export const callPageFromWire = (w: WireCallPage): NetworkCallPage => ({
+  items: w.records.map((r) => ({ callId: r.call_id, from: r.from_msisdn, to: r.to_msisdn, type: r.type, startedAt: r.started_at, answeredAt: r.answered_at, endedAt: r.ended_at, endReason: r.end_reason, sipCode: r.sip_code })),
+  nextCursor: w.next_cursor,
 });

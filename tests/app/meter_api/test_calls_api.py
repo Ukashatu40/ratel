@@ -40,6 +40,7 @@ def wire(n: int, *, frm: str = A, to: str = B, **changes: object) -> dict[str, o
         "answered_at": start + 5,
         "ended_at": start + 60,
         "end_reason": "completed",
+        "sip_code": 200,
     }
     return {**body, **changes}
 
@@ -74,6 +75,26 @@ def test_posting_a_call_again_overwrites_it(client: TestClient) -> None:
     post(client, wire(1))
     records = get(client).json()["records"]
     assert records == [wire(1)]
+
+
+def test_an_agent_that_sends_no_code_is_still_accepted_and_does_not_erase_one(
+    client: TestClient,
+) -> None:
+    old = wire(1)
+    del old["sip_code"]
+    assert post(client, old).status_code == 200
+    assert get(client).json()["records"] == [wire(1, sip_code=None)]
+    post(client, wire(1))
+    post(client, old)  # the same outcome again, without its code: the code stays
+    assert get(client).json()["records"] == [wire(1)]
+    changed = {**old, "answered_at": None, "end_reason": "failed"}
+    post(client, changed)  # another outcome: the old code would be wrong
+    assert get(client).json()["records"] == [{**changed, "sip_code": None}]
+
+
+@pytest.mark.parametrize("code", [99, 700, -1, "408", True, 408.5])
+def test_a_code_that_is_not_one_is_refused(client: TestClient, code: object) -> None:
+    assert post(client, wire(1, sip_code=code)).status_code == 422
 
 
 def test_one_bad_record_rejects_the_whole_batch(client: TestClient) -> None:

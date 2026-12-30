@@ -3,19 +3,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Badge } from "../../components/ui";
 import { formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
+import { callResult } from "../../lib/callResults";
 import { getCalls } from "./api";
-import type { EndReason } from "./types";
-
-// How a call ended, in words for staff. The set is the agreement's proposal (types.ts); the tones follow what
-// the caller or the customer would call a good outcome.
-const RESULT: Record<EndReason, { label: string; tone: "green" | "grey" | "amber" | "red" }> = {
-  completed: { label: "Answered", tone: "green" },
-  cancelled: { label: "Caller hung up before it was answered", tone: "grey" },
-  declined: { label: "Declined", tone: "grey" },
-  not_answered: { label: "Not answered (busy or no reply)", tone: "amber" },
-  unavailable: { label: "Could not be reached", tone: "amber" },
-  failed: { label: "Failed", tone: "red" },
-};
 
 // Calls are free between Ratelplus lines for now, so there is no charge column.
 export function CallsTab({ lineKey, msisdn }: { lineKey: string; msisdn: string }) {
@@ -35,7 +24,7 @@ export function CallsTab({ lineKey, msisdn }: { lineKey: string; msisdn: string 
           <tbody>
             {isPending && <SkeletonRows columns={5} rows={4} />}
             {items.map((c) => {
-              const result = RESULT[c.endReason] ?? { label: c.endReason, tone: "grey" as const };
+              const result = callResult(c.endReason);
               return (
                 <tr key={c.callId}>
                   <td className="num">{formatWATShort(c.startedAt)}</td>

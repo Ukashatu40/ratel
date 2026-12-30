@@ -146,6 +146,7 @@ From `PERMISSIONS` in `services/app/bss_lines/domain/staff.py`, checked by a tes
 | `manage_vouchers` | | yes | | |
 | `manage_stock` | | yes | | |
 | `view_network` | | yes | yes | |
+| `read_calls` | | yes | yes | |
 | `view_device_location` | | yes | yes | |
 | `read_staff` | | yes | | yes |
 | `manage_staff` | | yes | | |
@@ -271,7 +272,7 @@ The first admin is made on the server with `staff_cli`
 | UC-19 Stock | `desk_import_sims`, `desk_import_numbers` | `bss_lines` | |
 | UC-20 Money, reports | `bss_dashboard`, `bss_wallet_summary`, `bss_list_ledger`, `bss_get_line_receipts` | `bss_money` | |
 | UC-21 NCC file | `bss_ncc_kyc_report` | `bss_lines` | |
-| UC-22 Network | `bss_get_network` | `network_watch` | [16](sequences.md#16-the-network-page) |
+| UC-22 Network | `bss_get_network`, `bss_get_network_calls_summary`, `bss_list_network_calls` | `network_watch`, `bss_money` | [16](sequences.md#16-the-network-page) |
 | UC-23 Meter | `link_list_assignments`, `meter_ingest_usage`, `meter_ingest_calls` | `meter_agent`, `meter_api` | [6](sequences.md#6-metering-data) |
 | UC-24 Rate and charge | none, jobs | `bss_money` | [7](sequences.md#7-rating), [12](sequences.md#12-a-prepaid-call) |
 | UC-25 Stop and restore data | `meter_get_data_blocks`, `link_set_data_mode` | `bss_lines`, `meter_agent`, `ratel_link` | [7](sequences.md#7-rating), [8](sequences.md#8-data-gate) |

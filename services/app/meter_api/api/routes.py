@@ -128,6 +128,7 @@ def ingest_calls(
             answered_at=r.answered_at,
             ended_at=r.ended_at,
             end_reason=r.end_reason,
+            sip_code=r.sip_code,
         )
         for r in body.records
     ]
@@ -168,6 +169,7 @@ def get_calls(
                 answered_at=r.answered_at,
                 ended_at=r.ended_at,
                 end_reason=r.end_reason,  # type: ignore[arg-type]
+                sip_code=r.sip_code,
             )
             for r in records
         ],

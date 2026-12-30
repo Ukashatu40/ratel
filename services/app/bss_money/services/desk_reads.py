@@ -172,7 +172,11 @@ def line_usage(
     return UsagePage(page, next_cursor)
 
 
-def _decode_call_cursor(cursor: str) -> tuple[datetime, str]:
+def encode_call_cursor(started_at: datetime, call_id: str) -> str:
+    return f"{int(started_at.timestamp())}:{call_id}"
+
+
+def decode_call_cursor(cursor: str) -> tuple[datetime, str]:
     """`<epoch>:<call_id>`: the last call given out. A call id may hold a colon; an epoch never."""
     epoch, separator, call_id = cursor.partition(":")
     if not separator or not call_id:
@@ -189,9 +193,9 @@ def line_calls(
     cursor: str | None,
 ) -> CallsPage:
     """A line's calls, made or received, newest first. The cursor is the last call given out."""
-    before = None if cursor is None else _decode_call_cursor(cursor)
+    before = None if cursor is None else decode_call_cursor(cursor)
     rows = money.line_calls(msisdn, start=start, end=end, before=before, limit=CALL_PAGE + 1)
     page = rows[:CALL_PAGE]
     more = len(rows) > CALL_PAGE
-    next_cursor = f"{int(page[-1].started_at.timestamp())}:{page[-1].call_id}" if more else None
+    next_cursor = encode_call_cursor(page[-1].started_at, page[-1].call_id) if more else None
     return CallsPage(page, next_cursor)

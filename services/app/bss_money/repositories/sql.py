@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast as type_cast
 
 from sqlalchemy import (
+    BigInteger,
     ColumnElement,
     String,
     and_,
@@ -33,7 +34,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
 from app.bss_lines.domain.customer_sms import SmsKind
 from app.bss_lines.domain.state_machine import LineState, validate_transition
@@ -43,6 +44,7 @@ from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_lines.models.staff import DeskAudit, StaffUser
 from app.bss_money.domain.allowance import Bucket, SourceKind
 from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
+from app.bss_money.domain.call_health import CallCount, CallType, Window
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
 from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
@@ -82,6 +84,7 @@ from app.bss_money.repositories.ports import (
     AuditRow,
     BalanceOutOfRange,
     BatchView,
+    CallSearch,
     CallToCharge,
     CardView,
     DuplicateEntry,
@@ -90,6 +93,7 @@ from app.bss_money.repositories.ports import (
     LineCallRow,
     LineUsageRow,
     MoneyMoved,
+    NetworkCallRow,
     NewOffer,
     NewVoucher,
     OfferView,
@@ -1987,3 +1991,104 @@ def _audit_log_row(
         )
     at = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
     return AuditLogRow(row_id, area, at, action, row.actor, *target, row.reason, detail)
+
+
+class SqlCallHealthRepository:
+    """The NOC's Calls page (ADR 0021). Counts in the database and writes nothing."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def counts(self, window: Window, end: datetime, prefixes: tuple[str, ...]) -> list[CallCount]:
+        r = CallRecordModel
+        since = cast(func.extract("epoch", r.started_at), BigInteger) - int(
+            window.start.timestamp()
+        )
+        # Whole numbers on purpose: the remainder is taken away first, so no division rounds.
+        step = int(window.step.total_seconds())
+        inner = (
+            select(
+                (since - since % step).label("offset_seconds"),
+                _call_type(prefixes).label("call_type"),
+                r.end_reason,
+                r.sip_code,
+            )
+            .where(r.started_at >= window.start, r.started_at <= end)
+            .subquery()
+        )
+        keys = (inner.c.offset_seconds, inner.c.call_type, inner.c.end_reason, inner.c.sip_code)
+        rows = self._session.execute(select(*keys, func.count()).group_by(*keys))
+        return [
+            CallCount(int(offset) // step, CallType(kind), reason, code, calls)
+            for offset, kind, reason, code, calls in rows
+        ]
+
+    def calls(
+        self,
+        wanted: CallSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[NetworkCallRow]:
+        r = CallRecordModel
+        kind = _call_type(prefixes)
+        query = select(r, kind).where(r.started_at >= wanted.start, r.started_at <= wanted.end)
+        if wanted.end_reasons:
+            query = query.where(r.end_reason.in_(wanted.end_reasons))
+        if wanted.call_type is not None:
+            query = query.where(kind == wanted.call_type.value)
+        if wanted.number is not None:
+            query = query.where(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+        elif wanted.number_end is not None:
+            query = query.where(
+                or_(
+                    r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                    r.to_msisdn.endswith(wanted.number_end, autoescape=True),
+                )
+            )
+        if before is not None:
+            when, call_id = before
+            query = query.where(
+                or_(r.started_at < when, and_(r.started_at == when, r.call_id < call_id))
+            )
+        rows = self._session.execute(
+            query.order_by(r.started_at.desc(), r.call_id.desc()).limit(limit)
+        )
+        return [
+            NetworkCallRow(
+                call_id=c.call_id,
+                from_msisdn=c.from_msisdn,
+                to_msisdn=c.to_msisdn,
+                type=CallType(found),
+                started_at=_utc(c.started_at),
+                answered_at=None if c.answered_at is None else _utc(c.answered_at),
+                ended_at=_utc(c.ended_at),
+                end_reason=c.end_reason,
+                sip_code=c.sip_code,
+            )
+            for c, found in rows
+        ]
+
+    def last_received(self) -> datetime | None:
+        r = CallRecordModel
+        at = self._session.scalar(select(r.created_at).order_by(r.id.desc()).limit(1))
+        return None if at is None else _utc(at)
+
+
+def _call_type(prefixes: tuple[str, ...]) -> ColumnElement[str]:
+    """Which networks a call joined, from its two numbers. Ours: in our ranges, or a live line's."""
+    lines = select(Line.msisdn).where(
+        Line.msisdn.is_not(None), Line.state != LineState.TERMINATED.value
+    )
+
+    def ours(number: InstrumentedAttribute[str]) -> ColumnElement[bool]:
+        return or_(*(number.startswith(p, autoescape=True) for p in prefixes), number.in_(lines))
+
+    caller, callee = ours(CallRecordModel.from_msisdn), ours(CallRecordModel.to_msisdn)
+    return case(
+        (and_(caller, callee), CallType.ON_NET.value),
+        (callee, CallType.INCOMING.value),
+        # Shorter than a phone number: a short code such as 112 or 555, not another network.
+        (and_(caller, func.length(CallRecordModel.to_msisdn) >= 7), CallType.OUTGOING.value),
+        else_=CallType.OTHER.value,
+    )

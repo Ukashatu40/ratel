@@ -65,6 +65,7 @@ contract):
 | `answered_at`| integer or null   | UTC epoch seconds; `null` if never answered. |
 | `ended_at`   | integer           | UTC epoch seconds. |
 | `end_reason` | string (enum)     | See §6. **TODO in the contract today.** |
+| `sip_code`   | integer or null   | Optional, added 2026-12-30: 200 when answered, else the code that decided `end_reason` (§11). |
 
 Times are Unix epoch seconds in UTC, sent as integers. Both `/v1/calls` and
 `/v1/usage` return at most 5,000 records per response, with `next_cursor` for
@@ -259,6 +260,11 @@ section 3. The configuration is on the voice VM; its changes are kept in Git as 
 | `unavailable` | no 200 and a 408, 500, 404 or 480 (480 is "temporarily unavailable": the callee cannot be reached) |
 | `failed` | any other `missed_calls` code |
 
+**`sip_code`** (added 2026-12-30, [ADR 0021](adr/0021-the-noc-sees-every-call.md)) is the one code kept with the call: 200 when
+answered, else the first of 487, 603, 486, 600, 408, 404, 480, 500 among its rows, else the highest. An unreachable phone
+therefore shows 408, and a 500 on its own points at our side. TODO(lab): one call of each kind after the failure
+announcements went live, to see whether they changed the codes.
+
 This replaces `busy`, `no_answer` and `error` from section 6: the first two could never be told apart, and no row exists for
 `error`. Take the rule in this order, because the two rows of one failed call can carry different codes. Caution: a 500
 from the HSS lookup is also what a fault on our own HSS would produce, so `unavailable` can hide a network fault.
@@ -310,7 +316,7 @@ lead closed issue #26 on that basis. What this rests on, so nobody has to ask ag
   S-CSCF's own rows (2026-11-05).
 - **Still open, and not part of this acceptance:** PRD decision 8 (the allowed `end_reason` values). They are the six in section 11,
   one function in `services/meter_agent/calls/assemble.py` (`reason_for`) and one enum in `contracts/openapi.yaml`. If the PRD says
-  otherwise, change those two places and the labels in `web/desk/src/screens/line-detail/CallsTab.tsx`.
+  otherwise, change those two places and the labels in `web/desk/src/lib/callResults.ts`.
 - **Not tested:** a call to a phone that is registered but has no data connection (point 2 above), and whether an answered call can
   again be left without a BYE row (point 3). The agent drops such a call after six hours and counts it
   (`meter.calls.open_calls_dropped`) instead of posting an invented end.
