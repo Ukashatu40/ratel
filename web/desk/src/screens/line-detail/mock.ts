@@ -1,7 +1,8 @@
 import { ApiError } from "../../lib/api";
 import { mockFindLine, mockRouterLines } from "../lines/mock";
 import { mockPlans } from "../sell-sim/mock";
-import type { AllowanceBucket, GrantChoice, GrantReceipt, CallRecord, CallsPage, EndReason, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
+import type { EndReason } from "../../lib/callResults";
+import type { AllowanceBucket, GrantChoice, GrantReceipt, CallRecord, CallsPage, HistoryEntry, LineDetail, NetworkCheck, UsagePage } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // small deterministic random numbers, so the same line always shows the same data

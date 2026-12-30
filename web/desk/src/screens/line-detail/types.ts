@@ -1,3 +1,4 @@
+import type { EndReason } from "../../lib/callResults";
 import type { LineState } from "../dashboard/types";
 
 // One allowance bucket (a plan period or a bundle), valid now or still to come.
@@ -45,10 +46,6 @@ export interface NetworkCheck {
 export interface UsageRecord { periodStart: number; periodEnd: number; bytesUp: number; bytesDown: number; rated: boolean }
 // Newest first. nextCursor is opaque: send it back unchanged to get the older records.
 export interface UsagePage { items: UsageRecord[]; nextCursor: string | null }
-
-// How a call ended. The set is the call record agreement's proposal (docs/call-record-agreement.md, section 11).
-// TODO(PRD): decision 8 may change it; the labels are in CallsTab.tsx.
-export type EndReason = "completed" | "cancelled" | "declined" | "not_answered" | "unavailable" | "failed";
 
 export interface CallRecord {
   callId: string;

@@ -6,7 +6,7 @@ import type { AuthUser } from "./authContext";
 // services/app/bss_lines/domain/staff.py PERMISSIONS. Every operation is checked again by the API (403).
 export type Permission =
   | "read_customers" | "read_lines" | "read_catalogue" | "read_stock" | "read_finance"
-  | "view_network" | "view_device_location"
+  | "view_network" | "read_calls" | "view_device_location"
   | "create_customer" | "verify_kyc" | "create_line" | "sell_offer" | "activate_line" | "suspend_line" | "terminate_line"
   | "manage_catalogue" | "manage_vouchers" | "manage_stock" | "manage_interconnect" | "grant_data"
   | "read_staff" | "manage_staff";
@@ -16,8 +16,8 @@ const AGENT: Permission[] = [...READ_ALL, "create_customer", "create_line", "sel
 
 export const ROLE_PERMISSIONS: Record<AuthUser["role"], Permission[]> = {
   "Customer Care": AGENT,
-  "Super Admin": [...AGENT, "verify_kyc", "terminate_line", "manage_catalogue", "manage_vouchers", "manage_stock", "manage_interconnect", "grant_data", "view_network", "view_device_location", "read_staff", "manage_staff"],
-  "Network Operations": ["read_lines", "read_catalogue", "view_network", "view_device_location"],
+  "Super Admin": [...AGENT, "verify_kyc", "terminate_line", "manage_catalogue", "manage_vouchers", "manage_stock", "manage_interconnect", "grant_data", "view_network", "read_calls", "view_device_location", "read_staff", "manage_staff"],
+  "Network Operations": ["read_lines", "read_catalogue", "view_network", "read_calls", "view_device_location"],
   Auditor: [...READ_ALL, "read_staff"],
   Staff: [], // a role this build does not know: nothing until RatelDesk is updated
 };
