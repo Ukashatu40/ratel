@@ -149,6 +149,13 @@ None of these touches the phones' calls between our lines.
 - `sudo nft list table inet ratel_trunk`: the drop counters grow when strangers knock on 5060.
 - `docker logs trunk 2>&1 | grep -E "trunk: (off-net|call from|refused)"`: one line per call, with
   the last four digits of our number only.
+- `docker logs trunk 2>&1 | grep "trunk: ended"`: one line per call that failed, saying how it
+  ended. "far side answered 503 Service Unavailable (...)" is a refusal, with the carrier's own
+  Reason when it sent one. "no reply at all from the far side" is silence: the carrier never
+  answered and the 10 second timer ran out. "no final answer in time after a provisional reply" is
+  a call that started and then hung. A cancelled call logs nothing. A carrier's 503 reaches the
+  S-CSCF as "500 Service Unavailable", because a proxy never passes a 503 on, so that is what the
+  call records and the NOC's Calls tab show for it.
 - The audio: on the first real call, note the carrier's media address (the `c=` line in its SDP,
   `docker logs rtpengine_trunk`) and narrow the firewall's audio ports to it.
 

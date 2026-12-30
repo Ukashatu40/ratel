@@ -42,6 +42,19 @@ The code is the network's own (SIP). Seen in the lab unless marked.
 | Failed | any other, such as 503 | Suspect the network or the carrier |
 | any | Not recorded | A call from before the code was kept |
 
+### Calls to another network
+
+Seen on the live network, 28 to 30 December 2026:
+
+- **500 alone** was usually the carrier refusing the call. The carrier answers 503 and our gateway
+  passes it back as 500. It also appeared when a customer dialled a number one digit short: the
+  call server took it for one of our own numbers and the HSS did not know it.
+- **Many 408 together** meant the carrier's answers were not reaching us at all. The caller waits
+  about ten seconds and the call fails, while the called phone may still ring.
+
+The gateway's log tells the two apart. On the voice VM:
+`docker logs trunk 2>&1 | grep "trunk: ended"`. See `network/voice/interconnect/README.md`.
+
 ## What the page cannot show
 
 - Calls refused before the call server: no airtime, or the caller's phone not registered.

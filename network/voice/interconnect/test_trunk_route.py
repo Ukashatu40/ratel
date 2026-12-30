@@ -125,8 +125,10 @@ def reply_to(
     body: str = "",
     contact: str = "",
     own_rr: bool = False,
+    extra: str = "",
 ) -> str:
-    """own_rr: the UA also record-routes, as the real S-CSCF does behind the I-CSCF."""
+    """own_rr: the UA also record-routes, as the real S-CSCF does behind the I-CSCF.
+    extra: more header lines, such as the carrier's Reason."""
     keep = ["via", "record-route", "from", "call-id", "cseq"]
     out = [f"SIP/2.0 {code} {reason}"]
     if own_rr:
@@ -137,6 +139,7 @@ def reply_to(
     to = h1(req, "to")
     out.append(f"To: {to}" + ("" if "tag=" in to else f";tag={totag}"))
     out.append(f"Contact: <{contact or f'sip:{ua.ip}:{ua.port}'}>")
+    out += [x for x in extra.split("\r\n") if x]
     if body:
         out.append("Content-Type: application/sdp")
     out.append(f"Content-Length: {len(body)}")
@@ -432,19 +435,82 @@ def main() -> int:
             ),
             (req and h1(req, "p-asserted-identity")) or "no INVITE",
         )
+
+        def ack_failure(r: dict, cid_: str, br_: str, ftag_: str) -> None:
+            """The S-CSCF acknowledges a failure hop by hop, on the INVITE's branch."""
+            scscf.send(
+                f"ACK {nat_ruri} SIP/2.0\r\nVia: SIP/2.0/UDP {SCSCF}:6060;branch={br_}\r\n"
+                f"Max-Forwards: 70\r\nFrom: <{frm}>;tag={ftag_}\r\nTo: {h1(r, 'to')}\r\n"
+                f"Call-ID: {cid_}\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n",
+                (IMS, 5070),
+            )
+
+        def trunk_log() -> str:
+            return (tmp / "kamailio.log").read_text()
+
+        ours = f"off-net call from ...{ALLOWED[-4:]}"
         if req:
             reply_to(req, 486, "Busy Here", carrier, "c2")
             r = wait_for(scscf, lambda m: " 486 " in m["first"])
             check("the carrier's 486 reaches the S-CSCF", r is not None)
-            if r:  # the S-CSCF acknowledges a failure hop by hop, on the INVITE's branch
-                scscf.send(
-                    f"ACK {nat_ruri} SIP/2.0\r\nVia: SIP/2.0/UDP {SCSCF}:6060;branch={br2}\r\n"
-                    f"Max-Forwards: 70\r\nFrom: <{frm}>;tag={ftag2}\r\nTo: {h1(r, 'to')}\r\n"
-                    f"Call-ID: {cid2}\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n",
-                    (IMS, 5070),
-                )
+            if r:
+                ack_failure(r, cid2, br2, ftag2)
             carrier.recv(0.5)  # the proxy's own ACK for the 486
             time.sleep(0.5)
+            check(
+                "the trunk logs that the carrier answered 486",
+                f"trunk: ended, {ours}: far side answered 486 Busy Here\n" in trunk_log(),
+                trunk_log()[-600:],
+            )
+
+        # --- how a failed call ended is in the log: refused with a reason, or never answered ------
+        cid3, br3, ftag3 = invite(scscf, (IMS, 5070), nat_ruri, frm, None, PHONE_SDP)
+        req = wait_for(carrier, lambda m: m["first"].startswith("INVITE"))
+        if req:
+            reply_to(
+                req,
+                503,
+                "Service Unavailable",
+                carrier,
+                "c3",
+                extra='Reason: Q.850;cause=34;text="No circuit available"',
+            )
+            # A proxy never passes a 503 on (RFC 3261, 16.7): Kamailio sends 500 with the carrier's
+            # words. This is the "500 Service Unavailable" in the S-CSCF's call records.
+            r = wait_for(scscf, lambda m: m["first"].startswith("SIP/2.0 500 Service Unavailable"))
+            check("the carrier's 503 reaches the S-CSCF as 500 Service Unavailable", r is not None)
+            if r:
+                ack_failure(r, cid3, br3, ftag3)
+            carrier.recv(0.5)
+            time.sleep(0.5)
+        check(
+            "the trunk logs the carrier's 503 with the carrier's Reason",
+            f"trunk: ended, {ours}: far side answered 503 Service Unavailable "
+            '(Q.850;cause=34;text="No circuit available")\n' in trunk_log(),
+            trunk_log()[-600:],
+        )
+
+        # The carrier gets the call and says nothing (the outage of 2026-12-29). The trunk gives up
+        # after its 10 second timer; the log must say it was silence, not a refusal.
+        cid4, br4, ftag4 = invite(scscf, (IMS, 5070), nat_ruri, frm, None, PHONE_SDP)
+        req = wait_for(carrier, lambda m: m["first"].startswith("INVITE"))
+        check("the INVITE for the silent-carrier case reaches the carrier", req is not None)
+        r = wait_for(scscf, lambda m: " 408 " in m["first"], timeout=14)
+        check("a silent carrier ends as 408 at the S-CSCF", r is not None)
+        if r:
+            ack_failure(r, cid4, br4, ftag4)
+        while carrier.recv(0.3):  # the retransmitted INVITEs the carrier never answered
+            pass
+        time.sleep(0.5)
+        check(
+            "the trunk logs that the carrier never replied",
+            f"trunk: ended, {ours}: no reply at all from the far side\n" in trunk_log(),
+            trunk_log()[-600:],
+        )
+        check(
+            "the called number is not in the trunk's log",
+            "8064110208" not in trunk_log(),
+        )
 
         # --- refusals -------------------------------------------------------------------------
         def refused(ruri: str, caller: str, label: str, code: str = "403") -> None:
@@ -581,6 +647,17 @@ def main() -> int:
                 "ten-digit caller shown as +234 in P-Asserted-Identity",
                 "tel:+2348064110208" in h1(req, "p-asserted-identity"),
                 h1(req, "p-asserted-identity"),
+            )
+            # The IMS turns the call away (the line is not registered): the same log line, inbound.
+            reply_to(req, 480, "Temporarily Unavailable", icscf, "i9")
+            r = wait_for(carrier, lambda m: " 480 " in m["first"])
+            check("the IMS's 480 reaches the carrier", r is not None)
+            time.sleep(0.5)
+            check(
+                "the trunk logs how an inbound call ended",
+                f"trunk: ended, call from the carrier to ...{ALLOWED[-4:]}: "
+                "far side answered 480 Temporarily Unavailable\n" in trunk_log(),
+                trunk_log()[-600:],
             )
     finally:
         policy.shutdown()
