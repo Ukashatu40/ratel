@@ -100,3 +100,21 @@ def test_once_in_call_mode_exits_zero_when_there_is_nothing_new(
     monkeypatch.setenv("METER_AGENT_SPOOL_DIR", str(tmp_path / "spool"))
     monkeypatch.setenv("METER_AGENT_CALL_EXPORT_COMMAND", _script(tmp_path, "exit 0"))
     assert main(["--mode", "call", "--once"]) == 0
+
+
+def test_the_live_list_is_put_on_the_same_path_and_a_refusal_never_raises() -> None:
+    seen: list[httpx.Request] = []
+    status = 200
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, json={"kept": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    poster = HttpMeterPoster(
+        "http://api.example.invalid", "not-a-real-key", client=client, path="/v1/calls"
+    )
+    assert poster.replace({"taken_at": 1, "calls": []}, 0) is True  # an empty list is sent
+    assert (seen[0].method, seen[0].url.path) == ("PUT", "/v1/calls")
+    status = 405  # an API that does not know the operation yet
+    assert poster.replace({"taken_at": 2, "calls": []}, 0) is False

@@ -86,6 +86,7 @@ def create_call_agent(settings: CallSettings | None = None) -> CallAgent:
         spool,
         StateStore(settings.spool_dir / "calls-state"),
         CallAgentConfig(settings.call_settle_seconds, settings.call_open_max_seconds),
+        send_live=poster.replace,
     )
 
 

@@ -28,6 +28,9 @@ than the last it read and at least 10 seconds old, and joins them per Call-ID:
 - A restart loses nothing: how far it has read and the open calls are in a state file, and finished calls wait in
   the spool until the API acknowledges them. Posting a call twice is harmless (one row per Call-ID).
 
+- Then it tells bss-app which answered calls have not ended (`PUT /v1/calls`), for the NOC's **Live calls** tab
+  ([ADR 0022](../../docs/adr/0022-calls-going-on-now.md)). That list is not kept in the spool: the next minute sends a new one.
+
 ## Install (the network team's VM: change nothing else on it)
 
 1. **Python 3.12 at `/opt/python-3.12/bin/python3.12`** (Ubuntu 22.04 ships 3.10; the release's wheels are for 3.12). It sits
@@ -79,6 +82,7 @@ than the last it read and at least 10 seconds old, and joins them per Call-ID:
 | -------------- | ------------ |
 | `meter.agent.tick_error` with `CallSourceError` | The export did not run: the sudo rule, the script path, or Docker/MySQL down. Run step 3's check by hand |
 | `meter.poster.rejected` (401) | The key differs from bss-app's `METER_API_KEY` |
+| `meter.poster.rejected` (405, `method` PUT) | bss-app is older than the agent and does not take live calls yet. Finished calls still arrive. Deploy `app` |
 | `meter.poster.rejected` (403 or 444) | nginx does not admit the voice VM on `/v1/calls` (step 5) |
 | `meter.poster.error` `ConnectError` | The certificate is not trusted (`SSL_CERT_FILE`), or the address is wrong |
 | `meter.calls.rows_skipped` | The export printed a line the agent cannot read (a column was added or removed) |
