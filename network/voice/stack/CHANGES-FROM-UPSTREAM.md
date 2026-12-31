@@ -32,6 +32,7 @@ This tree was taken from upstream around **2026-09-05** (nearest upstream commit
 | `pcscf/pcscf.cfg` | the `PCRF_REALM` substitution set to `localdomain` instead of `EPC_DOMAIN` | this page |
 | `dns/named.conf` plus the new `dns/ims_zone_mnc000` | a second IMS zone, for `ims.mnc000.mcc621.3gppnetwork.org` | this page |
 | `scscf/kamailio_scscf.cfg` | `acc` writing call records to MySQL | [`../scscf-acc/`](../scscf-acc/) |
+| `scscf/kamailio_scscf.cfg` | `acc` also writes a hang-up that failed: `FLT_ACCFAILED`, set for a BYE only (31 Dec 2026) | [`../scscf-hangup/`](../scscf-hangup/) |
 | `scscf/kamailio_scscf.cfg` | the carrier route of a call goes into its row: `route[RATEL_ROUTE_IN]` and `route[RATEL_ROUTE_SEEN]` read the trunk gateway's `X-Ratel-Route` and remove it, `route[PSTN]` marks calls handed to the trunk and, with its two failure routes, arms `onreply_route[RATEL_GATEWAY_REPLY]` so that every such call has an answer route (upstream arms none there), and `acc` `db_extra` gained `route=$avp(ratel_route)` (31 Dec 2026) | [`../call-route/`](../call-route/) |
 | `scscf/kamailio_scscf.cfg` | SMS over IMS routing: the terminating test gained `!is_method("MESSAGE")`, and `route[FINAL_ORIG]` passes `INVITE|MESSAGE` into `PSTN_handling` instead of `INVITE` alone | this page |
 | `scscf/kamailio_scscf.cfg` | originating number normalisation, national and international | [`../scscf-numbering/`](../scscf-numbering/) |

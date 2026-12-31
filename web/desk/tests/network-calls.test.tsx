@@ -146,6 +146,16 @@ describe("the Live calls tab", () => {
     expect(screen.getByRole("img")).toHaveAccessibleName(/: 3; .*: 1$/);
   });
 
+  it("marks a call past 2 hours as one that may be over, and no other", async () => {
+    const [first, second] = live.records;
+    serve({ live: { ...live, records: [{ ...first, answered_at: 1795000000 - 7201 }, { ...second, answered_at: 1795000000 - 7200 }] } });
+    open("/network?tab=live");
+    const row = (await screen.findByText("+234 800 000 0009")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("May be over")).toBeInTheDocument();
+    expect(within(row).getByText(/120m 01s/)).toBeInTheDocument();
+    expect(screen.getAllByText("May be over")).toHaveLength(1);
+  });
+
   it.each([
     [1794999000, /last sent its live calls 16 min ago/],
     [null, /has never sent its live calls/],

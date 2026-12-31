@@ -246,6 +246,7 @@ section 3. The configuration is on the voice VM; its changes are kept in Git as 
 | Case | Rows seen |
 | ---- | --------- |
 | Answered, then a hang-up | `acc` INVITE 200, then BYE 200 |
+| Answered, then a hang-up that was refused or not answered | `acc` INVITE 200, then BYE 481 or 408 (since [scscf-hangup](../network/voice/scscf-hangup/README.md); before, no BYE row at all). TODO(lab) |
 | Cancelled by the caller | `missed_calls` INVITE 487 |
 | Busy | `missed_calls` INVITE 486 Busy Here |
 | Declined by the callee | `missed_calls` INVITE **486 Busy Here** on 2026-10-30; **603 Decline** after 11 s on 2026-11-02 (the phone decides) |
@@ -287,7 +288,8 @@ any failed call is `time - start_ts`, so the product can tell a quick refusal fr
   (`+234…`, `234…`), and what to do with a number that matches no rule (post it as it is, never drop the call).
   This also means section 2's "E.164" should read "digits only, international, no plus sign", to match the lines.
 - `answered_at`: the `time` of the INVITE 200, as epoch seconds in UTC; null when there is none.
-- `ended_at`: the `time` of the **lowest-`id` BYE** of the callid (the first hang-up). For a call that never connected,
+- `ended_at`: the `time` of the **lowest-`id` BYE** of the callid (the first hang-up), whatever its code.
+  A failed BYE (300 or more) is written late, so its arrival (`start_ts`) is used instead. For a call that never connected,
   the `time` of its `missed_calls` row.
 - **`started_at`: verified on 2026-11-02 (option a).** `acc` records only the time the *final reply* passed the S-CSCF,
   so the S-CSCF now stores the arrival time of each INVITE in `start_ts` (a variable set when the request arrives,
@@ -324,7 +326,8 @@ lead closed issue #26 on that basis. What this rests on, so nobody has to ask ag
   one function in `services/meter_agent/calls/assemble.py` (`reason_for`) and one enum in `contracts/openapi.yaml`. If the PRD says
   otherwise, change those two places and the labels in `web/desk/src/lib/callResults.ts`.
 - **Not tested:** a call to a phone that is registered but has no data connection (point 2 above), and whether an answered call can
-  again be left without a BYE row (point 3). The agent drops such a call after six hours and counts it
+  again be left without a BYE row (point 3; it was, about 1 in 10 in the week to 2026-12-31, see
+  [scscf-hangup](../network/voice/scscf-hangup/README.md)). The agent drops such a call after six hours and counts it
   (`meter.calls.open_calls_dropped`) instead of posting an invented end.
 
 - [x] Project lead: accepted 2026-11-10, on the network lead's word (no signature).

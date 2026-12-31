@@ -4,8 +4,9 @@ The rules are the agreement's (docs/call-record-agreement.md, section 11), each 
 2026-10-30 and 2026-11-02:
 
 - A call answered: an `acc` INVITE 200. It is *open* until its first BYE (the lowest id) appears;
-  then it is finished with `completed`. An answered call that never gets a BYE is not posted:
-  after `open_max_seconds` it is dropped and counted (the contract has no open-ended call).
+  then it is finished with `completed`, whatever the BYE's own answer was
+  (network/voice/scscf-hangup). An answered call that never gets a BYE is not posted: after
+  `open_max_seconds` it is dropped and counted (the contract has no open-ended call).
 - A call not answered: only `missed_calls` rows, written together. Several rows of one call can
   carry different codes (a callee in airplane mode gave 408 and 500): the reason comes from the set.
 - `started_at` is the smallest `start_ts` of the call's INVITE rows (0 means "not recorded": then
@@ -108,6 +109,14 @@ def _started(rows: list[CallRow]) -> int:
     return min(known) if known else min(r.time for r in rows)
 
 
+def _hung_up(bye: CallRow) -> int:
+    """When the call ended. A hang-up nobody answered is written only when the S-CSCF stops waiting
+    for the answer, seconds later: then the time it arrived is the end, not the time of the row."""
+    if bye.sip_code >= 300 and bye.start_ts > 0:
+        return bye.start_ts
+    return bye.time
+
+
 def _record(
     call_id: str,
     frm: str,
@@ -186,7 +195,8 @@ def assemble(
         if call is None:
             result.orphan_byes += 1
             continue
-        ended = group[0].time  # the lowest id: the first hang-up
+        # The lowest id is the first hang-up. Its arrival can never be before the answer.
+        ended = max(_hung_up(group[0]), call.answered_at)
         result.finished.append(
             _record(
                 call.call_id,

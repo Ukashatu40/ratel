@@ -74,7 +74,9 @@ hour, 24 hours or 7 days ([ADR 0022](../adr/0022-calls-going-on-now.md)).
 - **To** and **From another network** together are the calls on the carrier trunk. If their most at once
   stops at the same number every busy hour while calls to other networks fail, the trunk may be full: ask the
   carrier how many calls at once it allows.
-- A call that has lasted for hours may be over: its hang-up was never recorded. It goes after six hours.
+- **"May be over"** marks a call longer than 2 hours: its hang-up may never have been recorded. Such a call still counts in
+  **Calls now** and goes after six hours. Several at once: tell the network lead
+  ([why it happens](../../network/voice/scscf-hangup/README.md)).
 - If the number falls to zero in the middle of the day, make a test call at once.
 
 ## Which carrier? The Call records page

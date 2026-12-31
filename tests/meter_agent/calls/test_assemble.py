@@ -52,6 +52,28 @@ def test_the_first_hang_up_decides_when_the_call_ended() -> None:
     assert run(rows).finished[0]["ended_at"] == T + 60
 
 
+@pytest.mark.parametrize("code", [408, 481, 500])
+def test_a_hang_up_that_failed_still_ends_the_call_when_it_arrived(code: int) -> None:
+    """The S-CSCF writes an unanswered BYE only after its timeout: the wait is not talk time."""
+    rows = [
+        row("acc", 1, "INVITE", 200, "c1", time=T + 6, start=T),
+        row("acc", 2, "BYE", code, "c1", time=T + 76, start=T + 66),
+    ]
+    done = run(rows)
+    assert [(r["ended_at"], r["end_reason"], r["sip_code"]) for r in done.finished] == [
+        (T + 66, "completed", 200)
+    ]
+    assert done.open_calls == {}
+
+
+def test_a_failed_hang_up_without_its_arrival_time_uses_the_row_and_never_ends_early() -> None:
+    answer = row("acc", 1, "INVITE", 200, "c1", time=T + 6, start=T)
+    no_start = run([answer, row("acc", 2, "BYE", 408, "c1", time=T + 76)])
+    assert no_start.finished[0]["ended_at"] == T + 76
+    early = run([answer, row("acc", 2, "BYE", 408, "c1", time=T + 16, start=T + 5)])
+    assert early.finished[0]["ended_at"] == T + 6
+
+
 def test_an_answered_call_stays_open_until_its_bye_arrives_in_a_later_pass() -> None:
     first = run([row("acc", 1, "INVITE", 200, "c1", time=T + 6, start=T)])
     assert first.finished == [] and set(first.open_calls) == {"c1"}
