@@ -260,6 +260,9 @@ section 3. The configuration is on the voice VM; its changes are kept in Git as 
 | `unavailable` | no 200 and a 408, 500, 404 or 480 (480 is "temporarily unavailable": the callee cannot be reached) |
 | `failed` | any other `missed_calls` code |
 
+**Calls going on now** (added 2026-12-31, [ADR 0022](adr/0022-calls-going-on-now.md)): after the finished calls, the agent
+sends the answered calls that have no BYE yet (`PUT /v1/calls`). They are not records, and each list replaces the last.
+
 **`sip_code`** (added 2026-12-30, [ADR 0021](adr/0021-the-noc-sees-every-call.md)) is the one code kept with the call: 200 when
 answered, else the first of 487, 603, 486, 600, 408, 404, 480, 500 among its rows, else the highest. An unreachable phone
 therefore shows 408, and a 500 on its own points at our side. TODO(lab): one call of each kind after the failure

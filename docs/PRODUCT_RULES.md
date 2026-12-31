@@ -192,6 +192,8 @@ buttons their role allows; the API checks every call again.
 `noc` also see every finished call of the last 7 days with both phone numbers, so the NOC can tell
 whether calls go through. No export. Names, identity and money stay hidden from `noc`. TODO(network
 lead): confirm when the page warns (at least 10 calls in 30 minutes, half or more not getting through).
+**Since 2026-12-31, [ADR 0022](adr/0022-calls-going-on-now.md),** they also see the calls going on now, with both
+numbers, and the most calls at once. The list is replaced every minute and not kept.
 
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
@@ -230,6 +232,9 @@ Fields as the Build Plan lists them; the agreement with the network team is in
 **call_record** (PostgreSQL, one row per call): `call_id` (unique; the API upserts on it, so a replay
 overwrites instead of adding), `from_msisdn`, `to_msisdn`, `started_at`, `answered_at`, `ended_at`,
 `end_reason`, `sip_code` (the network's own code, optional). The allowed `end_reason` values, and what from and to mean, are open (decision 8).
+
+**live_call** (PostgreSQL, one row per answered call that has not ended): `call_id`, `from_msisdn`, `to_msisdn`,
+`started_at`, `answered_at`. Replaced as a whole every minute; **live_call_report** (one row) says when.
 
 **usage_record** (PostgreSQL, one row per line per 300 second interval): `imsi` plus `period_start`
 (unique), `period_end`, `ue_ip`, `apn`, `bytes_up`, `bytes_down`, `source`, `record_id`. Packets from

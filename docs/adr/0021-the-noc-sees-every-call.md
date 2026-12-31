@@ -1,6 +1,6 @@
 # ADR 0021: network operations sees every call, with both numbers
 
-- **Status:** Accepted (project lead, 2026-12-30). The banner's limits wait for the network lead.
+- **Status:** Accepted (project lead, 2026-12-30). The banner's limits wait for the network lead. [ADR 0022](0022-calls-going-on-now.md) adds the calls going on now.
 - **Date:** 2026-12-30
 - **Deciders:** the project lead
 - **Related:** [ADR 0014](0014-rateldesk-roles-and-a-read-only-network-page.md) (roles; this replaces its rule that the NOC cannot see calls), [call-record-agreement.md](../call-record-agreement.md), [noc-calls.md](../runbooks/noc-calls.md), `contracts/openapi.yaml` (`/v1/network/calls`)
