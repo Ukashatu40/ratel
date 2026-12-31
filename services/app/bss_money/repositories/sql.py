@@ -15,6 +15,7 @@ import secrets
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from typing import cast as type_cast
 
 from sqlalchemy import (
@@ -27,9 +28,11 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    null,
     or_,
     select,
     true,
+    union_all,
     update,
 )
 from sqlalchemy.dialects import postgresql, sqlite
@@ -44,7 +47,13 @@ from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_lines.models.staff import DeskAudit, StaffUser
 from app.bss_money.domain.allowance import Bucket, SourceKind
 from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
-from app.bss_money.domain.call_health import CallCount, CallType, Window
+from app.bss_money.domain.call_health import (
+    LONGEST_CALL,
+    CallCount,
+    CallType,
+    MostAtOnce,
+    Window,
+)
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
 from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
@@ -92,6 +101,7 @@ from app.bss_money.repositories.ports import (
     LedgerRow,
     LineCallRow,
     LineUsageRow,
+    LiveCallRow,
     MoneyMoved,
     NetworkCallRow,
     NewOffer,
@@ -108,7 +118,12 @@ from app.bss_money.repositories.ports import (
     StoredVoucher,
     VoucherNotRedeemable,
 )
-from app.meter_api.models import CallRecordModel, UsageRecordModel
+from app.meter_api.models import (
+    CallRecordModel,
+    LiveCallModel,
+    LiveCallReportModel,
+    UsageRecordModel,
+)
 
 
 class SqlLedgerRepository:
@@ -2001,9 +2016,7 @@ class SqlCallHealthRepository:
 
     def counts(self, window: Window, end: datetime, prefixes: tuple[str, ...]) -> list[CallCount]:
         r = CallRecordModel
-        since = cast(func.extract("epoch", r.started_at), BigInteger) - int(
-            window.start.timestamp()
-        )
+        since = _seconds_since(window.start, r.started_at)
         # Whole numbers on purpose: the remainder is taken away first, so no division rounds.
         step = int(window.step.total_seconds())
         inner = (
@@ -2069,13 +2082,114 @@ class SqlCallHealthRepository:
             for c, found in rows
         ]
 
+    def live_received(self) -> datetime | None:
+        at = self._session.scalar(select(LiveCallReportModel.received_at))
+        return None if at is None else _utc(at)
+
+    def live_calls(self, prefixes: tuple[str, ...]) -> list[LiveCallRow]:
+        c = LiveCallModel
+        rows = self._session.execute(
+            select(c, _call_type(prefixes, c))
+            .where(_not_ended())
+            .order_by(c.answered_at.desc(), c.call_id.desc())
+        )
+        return [
+            LiveCallRow(
+                call_id=call.call_id,
+                from_msisdn=call.from_msisdn,
+                to_msisdn=call.to_msisdn,
+                type=CallType(found),
+                started_at=_utc(call.started_at),
+                answered_at=_utc(call.answered_at),
+            )
+            for call, found in rows
+        ]
+
+    def most_at_once(
+        self, window: Window, end: datetime, prefixes: tuple[str, ...], *, with_live: bool
+    ) -> MostAtOnce:
+        """Counts up at each answer and down at each hang-up, in time order, in the database."""
+        r, live = CallRecordModel, LiveCallModel
+        step = int(window.step.total_seconds())
+        talks = [
+            select(
+                _call_type(prefixes).label("call_type"),
+                _seconds_since(window.start, r.answered_at).label("began"),
+                _seconds_since(window.start, r.ended_at).label("ended"),
+            ).where(
+                r.started_at >= window.start - LONGEST_CALL,
+                r.answered_at <= end,
+                r.ended_at > window.start,
+                r.ended_at > r.answered_at,
+            )
+        ]
+        if with_live:
+            talks.append(
+                select(
+                    _call_type(prefixes, live),
+                    _seconds_since(window.start, live.answered_at),
+                    cast(null(), BigInteger),
+                ).where(live.answered_at <= end, _not_ended())
+            )
+        talk = union_all(*talks).cte("talk")
+        # Already talking when the period began: counted from its first second.
+        began = case((talk.c.began < 0, 0), else_=talk.c.began)
+        last = int(end.timestamp()) - int(window.start.timestamp())
+        event = union_all(
+            select(
+                began.label("at"), talk.c.call_type.label("call_type"), literal(1).label("change")
+            ),
+            select(talk.c.ended, talk.c.call_type, literal(-1)).where(talk.c.ended <= last),
+            # Nothing changes at a bar's edge, but the calls going on then belong to that bar too.
+            *(
+                select(literal(n * step, BigInteger), cast(null(), String), literal(0))
+                for n in range(window.bars)
+            ),
+        ).cte("event")
+        # At the same second hang-ups come first: one call after another is not two at once.
+        order = (event.c.at, event.c.change)
+        running = select(
+            (event.c.at - event.c.at % step).label("offset_seconds"),
+            event.c.call_type,
+            func.sum(event.c.change).over(order_by=order).label("going"),
+            func.sum(event.c.change)
+            .over(partition_by=event.c.call_type, order_by=order)
+            .label("going_of_type"),
+        ).subquery()
+        keys = (running.c.offset_seconds, running.c.call_type)
+        rows = self._session.execute(
+            select(*keys, func.max(running.c.going), func.max(running.c.going_of_type)).group_by(
+                *keys
+            )
+        )
+        bars = [0] * window.bars
+        by_type = dict.fromkeys(CallType, 0)
+        for offset, kind, going, going_of_type in rows:
+            bar = int(offset) // step
+            bars[bar] = max(bars[bar], int(going))
+            if kind is not None:
+                by_type[CallType(kind)] = max(by_type[CallType(kind)], int(going_of_type))
+        return MostAtOnce(tuple(bars), by_type)
+
     def last_received(self) -> datetime | None:
         r = CallRecordModel
         at = self._session.scalar(select(r.created_at).order_by(r.id.desc()).limit(1))
         return None if at is None else _utc(at)
 
 
-def _call_type(prefixes: tuple[str, ...]) -> ColumnElement[str]:
+def _seconds_since(start: datetime, at: InstrumentedAttribute[Any]) -> ColumnElement[int]:
+    return cast(func.extract("epoch", at), BigInteger) - int(start.timestamp())
+
+
+def _not_ended() -> ColumnElement[bool]:
+    """A live call whose finished record has not arrived since the voice VM listed it."""
+    return ~exists().where(CallRecordModel.call_id == LiveCallModel.call_id)
+
+
+def _call_type(
+    prefixes: tuple[str, ...],
+    call: type[CallRecordModel] | type[LiveCallModel] = CallRecordModel,
+) -> ColumnElement[str]:
     """Which networks a call joined, from its two numbers. Ours: in our ranges, or a live line's."""
     lines = select(Line.msisdn).where(
         Line.msisdn.is_not(None), Line.state != LineState.TERMINATED.value
@@ -2084,11 +2198,11 @@ def _call_type(prefixes: tuple[str, ...]) -> ColumnElement[str]:
     def ours(number: InstrumentedAttribute[str]) -> ColumnElement[bool]:
         return or_(*(number.startswith(p, autoescape=True) for p in prefixes), number.in_(lines))
 
-    caller, callee = ours(CallRecordModel.from_msisdn), ours(CallRecordModel.to_msisdn)
+    caller, callee = ours(call.from_msisdn), ours(call.to_msisdn)
     return case(
         (and_(caller, callee), CallType.ON_NET.value),
         (callee, CallType.INCOMING.value),
         # Shorter than a phone number: a short code such as 112 or 555, not another network.
-        (and_(caller, func.length(CallRecordModel.to_msisdn) >= 7), CallType.OUTGOING.value),
+        (and_(caller, func.length(call.to_msisdn) >= 7), CallType.OUTGOING.value),
         else_=CallType.OTHER.value,
     )

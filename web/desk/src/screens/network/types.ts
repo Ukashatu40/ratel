@@ -17,12 +17,17 @@ export type CallType = "on_net" | "outgoing" | "incoming" | "other";
 export interface CallTotals { calls: number; answered: number; reached: number; notReached: number }
 export interface CallsSummary {
   generatedAt: number; period: CallPeriod; totals: CallTotals;
-  bars: { start: number; reached: number; notReached: number }[];
-  byType: (CallTotals & { type: CallType })[];
+  bars: { start: number; reached: number; notReached: number; mostAtOnce: number }[];
+  byType: (CallTotals & { type: CallType; mostAtOnce: number })[];
   codes: { sipCode: number | null; endReason: string; calls: number }[];
   health: { state: "ok" | "failing" | "too_few"; minutes: number; calls: number; notReached: number };
   lastRecordAt: number | null; // when the newest record reached RatelBSS
+  mostAtOnce: number; // the most calls being talked on at one moment (ADR 0022)
 }
 export interface NetworkCall { callId: string; from: string; to: string; type: CallType; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
 export interface NetworkCallPage { items: NetworkCall[]; nextCursor: string | null }
 export interface CallFilter { period: CallPeriod; endReasons: EndReason[]; type?: CallType; number?: string }
+
+// The Live calls tab (ADR 0022): answered calls that have not ended. `calls` is null when the voice VM is silent.
+export interface LiveCall { callId: string; from: string; to: string; type: CallType; answeredAt: number }
+export interface LiveCalls { generatedAt: number; reportedAt: number | null; calls: number | null; byType: { type: CallType; calls: number }[]; items: LiveCall[] }

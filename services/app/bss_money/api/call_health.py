@@ -1,4 +1,5 @@
-"""The NOC's Calls page (ADR 0021): `bss_get_network_calls_summary` and `bss_list_network_calls`.
+"""The NOC's Calls page (ADR 0021): `bss_get_network_calls_summary` and `bss_list_network_calls`;
+and the calls going on now (ADR 0022): `bss_get_live_calls`.
 
 For staff whose role holds `read_calls` (admins, network operations). Read-only, the last 7 days at
 most, 50 calls a page and no export: call records say who called whom. Nothing here is logged.
@@ -39,10 +40,12 @@ class BarOut(BaseModel):
     start: int
     reached: int
     not_reached: int
+    most_at_once: int
 
 
 class TypeOut(TotalsOut):
     type: CallType
+    most_at_once: int
 
 
 class CodeOut(BaseModel):
@@ -68,6 +71,7 @@ class SummaryOut(BaseModel):
     codes: list[CodeOut]
     health: HealthOut
     last_record_at: int | None
+    most_at_once: int
 
 
 class CallOut(BaseModel):
@@ -80,6 +84,28 @@ class CallOut(BaseModel):
     ended_at: int
     end_reason: str
     sip_code: int | None
+
+
+class LiveCallOut(BaseModel):
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    type: CallType
+    started_at: int
+    answered_at: int
+
+
+class LiveTypeOut(BaseModel):
+    type: CallType
+    calls: int
+
+
+class LiveOut(BaseModel):
+    generated_at: int
+    reported_at: int | None
+    calls: int | None
+    by_type: list[LiveTypeOut]
+    records: list[LiveCallOut]
 
 
 class CallsOut(BaseModel):
@@ -118,10 +144,14 @@ def get_summary(
                 start=to_epoch(found.window.start + n * found.window.step),
                 reached=bar.reached,
                 not_reached=bar.not_reached,
+                most_at_once=found.most_at_once.bars[n],
             )
             for n, bar in enumerate(found.bars)
         ],
-        by_type=[TypeOut(type=t, **_totals(v)) for t, v in found.by_type.items()],
+        by_type=[
+            TypeOut(type=t, most_at_once=found.most_at_once.by_type[t], **_totals(v))
+            for t, v in found.by_type.items()
+        ],
         codes=[CodeOut(**vars(c)) for c in found.codes],
         health=HealthOut(
             state=found.state,
@@ -130,6 +160,30 @@ def get_summary(
             not_reached=found.recent.not_reached,
         ),
         last_record_at=None if found.last_record_at is None else to_epoch(found.last_record_at),
+        most_at_once=found.most_at_once.period,
+    )
+
+
+@router.get("/calls/live", response_model=LiveOut)
+def get_live(request: Request, _staff: CallReader) -> LiveOut:
+    now = now_utc(request)
+    found = call_health.live(request.app.state.call_health_scope, _prefixes(request), now)
+    return LiveOut(
+        generated_at=to_epoch(now),
+        reported_at=None if found.reported_at is None else to_epoch(found.reported_at),
+        calls=found.calls,
+        by_type=[LiveTypeOut(type=t, calls=n) for t, n in found.by_type.items()],
+        records=[
+            LiveCallOut(
+                call_id=c.call_id,
+                from_msisdn=c.from_msisdn,
+                to_msisdn=c.to_msisdn,
+                type=c.type,
+                started_at=to_epoch(c.started_at),
+                answered_at=to_epoch(c.answered_at),
+            )
+            for c in found.shown
+        ],
     )
 
 

@@ -85,6 +85,27 @@ class CallBatchRequest(BaseModel):
     records: list[CallRecordSchema] = Field(..., min_length=1, max_length=5000)
 
 
+class LiveCallSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    call_id: str = Field(..., pattern=r"^[!-~]{1,128}$")
+    from_msisdn: str = Field(..., pattern=r"^[!-~]{1,32}$")
+    to_msisdn: str = Field(..., pattern=r"^[!-~]{1,32}$")
+    started_at: NonNegativeInt
+    answered_at: NonNegativeInt
+
+
+class LiveCallsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    taken_at: NonNegativeInt
+    calls: list[LiveCallSchema] = Field(..., max_length=5000)
+
+
+class LiveCallsKept(BaseModel):
+    kept: bool
+
+
 class CallListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

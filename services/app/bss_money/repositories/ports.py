@@ -15,7 +15,7 @@ from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.audit_log import ActorKind, AuditArea
-from app.bss_money.domain.call_health import CallCount, CallType, Window
+from app.bss_money.domain.call_health import CallCount, CallType, MostAtOnce, Window
 from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.complimentary import Grant, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal
@@ -699,6 +699,18 @@ class NetworkCallRow:
 
 
 @dataclass(frozen=True)
+class LiveCallRow:
+    """One call going on now (ADR 0022). Personal data: never logged."""
+
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    type: CallType
+    started_at: datetime
+    answered_at: datetime
+
+
+@dataclass(frozen=True)
 class CallSearch:
     start: datetime  # included
     end: datetime  # included
@@ -723,6 +735,21 @@ class CallHealthRepository(Protocol):
         limit: int,
     ) -> list[NetworkCallRow]:
         """Newest first (the larger call id first within the same second)."""
+        ...
+
+    def live_received(self) -> datetime | None:
+        """When the voice VM's last list of the calls going on reached us. None: never."""
+        ...
+
+    def live_calls(self, prefixes: tuple[str, ...]) -> list[LiveCallRow]:
+        """The calls in that list that have not ended since, latest answered first."""
+        ...
+
+    def most_at_once(
+        self, window: Window, end: datetime, prefixes: tuple[str, ...], *, with_live: bool
+    ) -> MostAtOnce:
+        """The most calls being talked on at one moment, in each bar and for each type.
+        `with_live`: count the calls still going on too."""
         ...
 
     def last_received(self) -> datetime | None:

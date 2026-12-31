@@ -63,10 +63,24 @@ The gateway's log tells the two apart. On the voice VM:
 - Until 31 December 2026 the same call ended with a general 500 in the first second, and it was
   not on this page at all.
 
+## Live calls: how many at once?
+
+The **Live calls** tab shows the calls going on now, with both numbers, and the most at once in the last
+hour, 24 hours or 7 days ([ADR 0022](../adr/0022-calls-going-on-now.md)).
+
+- The voice VM sends the list every minute, so a call shows up to about a minute after it is answered and
+  leaves up to about a minute after it ends. A very short call may only show under **Calls**.
+- **"Not known"** means the voice VM is silent, not that nobody is talking. Check `ratel-meter-calls`.
+- **To** and **From another network** together are the calls on the carrier trunk. If their most at once
+  stops at the same number every busy hour while calls to other networks fail, the trunk may be full: ask the
+  carrier how many calls at once it allows.
+- A call that has lasted for hours may be over: its hang-up was never recorded. It goes after six hours.
+- If the number falls to zero in the middle of the day, make a test call at once.
+
 ## What the page cannot show
 
 - Calls refused before the call server: no airtime, or the caller's phone not registered.
-- Calls in progress (the Network tab has the count) and sound quality.
+- Phones that are still ringing, and sound quality.
 - An answered call whose hang-up was never recorded. It is dropped after six hours.
 
 So "no failures" is not proof that everyone can call. If customers complain and this page is quiet,

@@ -9,25 +9,17 @@ import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Tabs } from "../../components/Tabs";
 import { Badge } from "../../components/ui";
 import { CALL_RESULT, callResult, END_REASONS, type EndReason } from "../../lib/callResults";
-import { formatAgo, formatCount, formatDayWAT, formatDuration, formatMsisdn, formatTimeWAT, formatWATShort } from "../../lib/format";
+import { formatAgo, formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCallsSummary, getNetwork, getNetworkCalls } from "./api";
-import type { CallFilter, CallPeriod, CallsSummary, CallTotals, CallType, NetworkView } from "./types";
+import { barNames, calls, EVERY, PERIODS, TYPE_LABEL, TYPES } from "./callWords";
+import type { CallFilter, CallsSummary, CallTotals, NetworkView } from "./types";
 
 // Are calls getting through? (ADR 0021.) Finished calls only, up to 7 days, with both numbers: personal data, so there
 // is no export, and a number being looked for stays out of the address bar and the browser's history.
 
-const EVERY = 15_000;
-const PERIODS: readonly { key: CallPeriod; label: string; words: string }[] = [
-  { key: "hour", label: "Last hour", words: "the last hour" },
-  { key: "day", label: "Last 24 hours", words: "the last 24 hours" },
-  { key: "week", label: "Last 7 days", words: "the last 7 days" },
-];
-const TYPE_LABEL: Record<CallType, string> = { on_net: "Ratelplus to Ratelplus", outgoing: "To another network", incoming: "From another network", other: "Short code or unknown" };
-const TYPES = Object.keys(TYPE_LABEL) as CallType[];
 const PROBLEMS: EndReason[] = ["failed", "unavailable"];
 const AGENT = "ratel-meter-calls"; // the service on the voice VM that sends the calls
 
-const calls = (n: number) => `${formatCount(n)} ${n === 1 ? "call" : "calls"}`;
 const share = (part: number, whole: number) => (whole === 0 ? "No calls" : `${Math.round((part * 100) / whole)}% of calls`);
 
 // A stopped agent must never look like a quiet night, so anything but "active" is said out loud.
@@ -71,14 +63,13 @@ function Figures({ t }: { t: CallTotals }) {
 }
 
 function OverTime({ s }: { s: CallsSummary }) {
-  const name = (at: number) => (s.period === "week" ? formatDayWAT(at) : formatTimeWAT(at));
-  const every = s.period === "hour" ? 3 : s.period === "day" ? 4 : 1; // a label under each bar would not fit
-  const said = s.bars.filter((b) => b.reached + b.notReached > 0).map((b) => `${name(b.start)}: ${b.reached} got through, ${b.notReached} did not`).join("; ");
+  const names = barNames(s);
+  const said = s.bars.flatMap((b, i) => (b.reached + b.notReached > 0 ? [`${names[i].name}: ${b.reached} got through, ${b.notReached} did not`] : [])).join("; ");
   return (
     <section className="card">
       <h2>Calls over time (WAT)</h2>
       <GroupedBarChart label={said || "No calls in this period"} a={s.bars.map((b) => b.reached)} b={s.bars.map((b) => b.notReached)}
-        labels={s.bars.map((b, i) => (i % every === 0 ? name(b.start) : ""))} height={200} colors={["#00338d", "#d92d20"]} />
+        labels={names.map((n) => n.label)} height={200} colors={["#00338d", "#d92d20"]} />
       <div className="net-legend"><span><i style={{ background: "#00338d" }} />Got through</span><span><i style={{ background: "#d92d20" }} />Did not</span></div>
     </section>
   );
@@ -187,7 +178,7 @@ export function CallsTab() {
       <section className="card card--table">
         <div className="net-head">
           <h2>Calls in {period.words}</h2>
-          <p className="muted">Not shown: calls in progress, calls refused before they reached the call server (no airtime, or a phone not registered), and sound quality.</p>
+          <p className="muted">Not shown: calls still going on (see Live calls), calls refused before they reached the call server (no airtime, or a phone not registered), and sound quality.</p>
           <div className="net-filters">
             <SearchBox label="Search calls by phone number" placeholder="Number, or its last 4 digits" value={typed} onSearch={setTyped} />
             <select className="input" aria-label="Result" value={result} onChange={(e) => set("result", e.target.value)}>

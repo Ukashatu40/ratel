@@ -114,3 +114,14 @@ class CallRecord:
             self.call_id, self.from_msisdn, self.to_msisdn, self.started_at, answered, ended,
             self.end_reason, self.sip_code, self.route_attempts,
         )  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class LiveCall:
+    """An answered call that has not ended (ADR 0022)."""
+
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    started_at: int  # UTC epoch seconds
+    answered_at: int  # UTC epoch seconds

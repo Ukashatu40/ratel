@@ -404,6 +404,37 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+    put:
+      tags: [RatelMeter]
+      operationId: meter_replace_live_calls
+      summary: The calls going on now (ADR 0022). Every minute.
+      description: |
+        Sent by the meter agent's call mode on the voice VM: every answered call that has not ended. The list
+        replaces the one before it, so a call that is not in it is over; an empty list means nobody is talking.
+        No history is kept. A list older than the one kept is ignored (`kept: false`), so a repeat or a late one
+        changes nothing. `taken_at` in the future counts as now. A `call_id` given twice: the last one counts.
+        Personal data: the numbers and the Call-ID are never logged.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveCallReport"
+      responses:
+        "200":
+          description: Kept, or ignored as older than the list kept.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkReportKept"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
     get:
       tags: [RatelMeter]
       operationId: meter_get_calls
@@ -3533,6 +3564,31 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls/live:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_live_calls
+      summary: The calls going on now. Read-only (ADR 0022).
+      description: |
+        Needs `read_calls` (admins, network operations). Personal data: who is on a call with whom at this moment.
+        Answered calls only, as the voice VM last listed them, so up to about a minute old. When it has not
+        reported for 3 minutes `calls` is null and the lists are empty: not known, never the old list. A call whose
+        hang-up was never recorded stays for up to six hours. The numbers are never logged.
+      security:
+        - StaffSession: []
+      responses:
+        "200":
+          description: The calls going on now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkLiveCalls"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/network/calls:
     get:
       tags: [RatelBSS]
@@ -4656,7 +4712,7 @@ components:
         not_reached: { type: integer, minimum: 0 }
     NetworkCallsSummary:
       type: object
-      required: [generated_at, period, start, totals, bars, by_type, codes, health, last_record_at]
+      required: [generated_at, period, start, totals, bars, by_type, codes, health, last_record_at, most_at_once]
       additionalProperties: false
       properties:
         generated_at: { type: integer, minimum: 0 }
@@ -4669,12 +4725,13 @@ components:
           description: Equal parts of the period, oldest first. The last is still filling.
           items:
             type: object
-            required: [start, reached, not_reached]
+            required: [start, reached, not_reached, most_at_once]
             additionalProperties: false
             properties:
               start: { type: integer, minimum: 0 }
               reached: { type: integer, minimum: 0 }
               not_reached: { type: integer, minimum: 0 }
+              most_at_once: { type: integer, minimum: 0 }
         by_type:
           type: array
           description: One entry per type, always all four.
@@ -4682,10 +4739,11 @@ components:
             allOf:
               - $ref: "#/components/schemas/NetworkCallTotals"
               - type: object
-                required: [type]
+                required: [type, most_at_once]
                 properties:
                   type:
                     $ref: "#/components/schemas/NetworkCallType"
+                  most_at_once: { type: integer, minimum: 0 }
         codes:
           type: array
           maxItems: 8
@@ -4714,6 +4772,53 @@ components:
         last_record_at:
           type: [integer, "null"]
           description: When the newest call record reached RatelBSS. Null when none ever has.
+        most_at_once:
+          type: integer
+          minimum: 0
+          description: |
+            The most calls being talked on at one moment in the period, those still going on included. In `bars` and
+            `by_type`, the same for that part. Ringing is not counted. The types reach theirs at different moments,
+            so they do not add up to this.
+    NetworkLiveCalls:
+      type: object
+      required: [generated_at, reported_at, calls, by_type, records]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        reported_at:
+          type: [integer, "null"]
+          description: When the voice VM's last list arrived. Null when none ever has.
+        calls:
+          type: [integer, "null"]
+          minimum: 0
+          description: How many calls are going on. Null when it is not known.
+        by_type:
+          type: array
+          description: One entry per type, or empty when it is not known.
+          items:
+            type: object
+            required: [type, calls]
+            additionalProperties: false
+            properties:
+              type:
+                $ref: "#/components/schemas/NetworkCallType"
+              calls: { type: integer, minimum: 0 }
+        records:
+          type: array
+          maxItems: 200
+          description: The latest answered first. `calls` counts them all, also those past the 200.
+          items:
+            type: object
+            required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at]
+            additionalProperties: false
+            properties:
+              call_id: { type: string }
+              from_msisdn: { type: string }
+              to_msisdn: { type: string }
+              type:
+                $ref: "#/components/schemas/NetworkCallType"
+              started_at: { type: integer, minimum: 0 }
+              answered_at: { type: integer, minimum: 0 }
     NetworkCall:
       type: object
       required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code]
@@ -5393,6 +5498,32 @@ components:
           maxItems: 5000
           items:
             $ref: "#/components/schemas/CallRecord"
+    LiveCallReport:
+      type: object
+      required: [taken_at, calls]
+      additionalProperties: false
+      properties:
+        taken_at: { type: integer, minimum: 0, description: When the list was made. }
+        calls:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [call_id, from_msisdn, to_msisdn, started_at, answered_at]
+            additionalProperties: false
+            description: One answered call that has not ended. Fields as in `CallRecord`.
+            properties:
+              call_id:
+                type: string
+                pattern: "^[!-~]{1,128}$"
+              from_msisdn:
+                type: string
+                pattern: "^[!-~]{1,32}$"
+              to_msisdn:
+                type: string
+                pattern: "^[!-~]{1,32}$"
+              started_at: { type: integer, minimum: 0 }
+              answered_at: { type: integer, minimum: 0 }
     CallList:
       type: object
       required: [records, next_cursor]

@@ -6,12 +6,15 @@ Synthetic numbers only."""
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.meter_api.domain import CallRecord
+from app.bss_money.domain.call_health import CallType, Window
+from app.bss_money.repositories.sql import SqlCallHealthRepository
+from app.meter_api.domain import CallRecord, LiveCall
 from app.meter_api.repositories.sql import SqlCallRepository
 from common.timeutil import from_epoch
 from tests.app.bss_money.postgres import Database
@@ -93,3 +96,35 @@ def test_the_migration_rolls_back_only_while_the_table_is_empty(db: Database) ->
     assert db.scalar("SELECT to_regclass('call_record')") is None
     db.alembic("upgrade", "head")
     assert db.scalar("SELECT to_regclass('call_record')") is not None
+
+
+def live(name: str, answered: int) -> LiveCall:
+    return LiveCall(name, A, B, answered - 5, answered)
+
+
+def replace_live(db: Database, taken_at: int, *calls: LiveCall) -> bool:
+    with Session(db.engine) as session, session.begin():
+        at = from_epoch(taken_at)
+        return SqlCallRepository(session).replace_live_calls(calls, at, at)
+
+
+def test_a_live_list_replaces_the_last_one_and_an_older_one_changes_nothing(db: Database) -> None:
+    assert replace_live(db, T + 60, live("a", T), live("b", T))
+    assert not replace_live(db, T + 60, live("c", T))
+    assert not replace_live(db, T)
+    assert db.scalar("SELECT count(*) FROM live_call") == 2
+    assert replace_live(db, T + 120, live("b", T))
+    assert db.scalar("SELECT string_agg(call_id, ',') FROM live_call") == "b"
+
+
+def test_the_most_at_once_and_the_live_list_on_postgresql(db: Database) -> None:
+    post(db, call(1), call(2, started_at=T + 110, answered_at=T + 110, ended_at=T + 400))
+    replace_live(db, T + 500, live("call-002", T + 110), live("d", T + 300))
+    window = Window(from_epoch(T), timedelta(seconds=300), 2)
+    with Session(db.engine) as session:
+        repo = SqlCallHealthRepository(session)
+        most = repo.most_at_once(window, from_epoch(T + 500), ("234",), with_live=True)
+        assert most.bars == (2, 2) and most.by_type[CallType.ON_NET] == 2
+        without = repo.most_at_once(window, from_epoch(T + 500), ("234",), with_live=False)
+        assert without.bars == (2, 1)
+        assert [c.call_id for c in repo.live_calls(("234",))] == ["d"]  # call-002 has ended

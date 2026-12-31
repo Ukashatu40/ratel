@@ -670,6 +670,32 @@ Table call_record [headercolor: #7C3AED] {
   Note: 'PERSONAL DATA. Who called whom, when, and how it ended'
 }
 
+Table live_call [headercolor: #7C3AED] {
+  call_id varchar(128) [pk]
+  from_msisdn varchar(32) [not null]
+  to_msisdn varchar(32) [not null]
+  started_at timestamptz [not null]
+  answered_at timestamptz [not null]
+
+  checks {
+    `answered_at >= started_at` [name: 'ck_live_call_answered_after_start']
+  }
+
+  Note: 'PERSONAL DATA. Calls going on now, replaced every minute (ADR 0022)'
+}
+
+Table live_call_report [headercolor: #7C3AED] {
+  id smallint [pk]
+  taken_at timestamptz [not null]
+  received_at timestamptz [not null]
+
+  checks {
+    `id = 1` [name: 'ck_live_call_report_single_row']
+  }
+
+  Note: 'One row: when the voice VM last listed the calls going on'
+}
+
 // ---- staff ----
 
 Table staff_user [headercolor: #475569] {
@@ -835,6 +861,8 @@ TableGroup vouchers [color: #B45309] {
 TableGroup metering [color: #7C3AED] {
   usage_record
   call_record
+  live_call
+  live_call_report
 }
 
 TableGroup staff [color: #475569] {

@@ -325,6 +325,18 @@ erDiagram
         varchar route_attempts "carriers tried, in order, with their codes; null on-net"
         varchar route "the carrier that carried or ended the call; null on-net"
     }
+    live_call {
+        varchar call_id PK "going on now, no history"
+        varchar from_msisdn
+        varchar to_msisdn
+        timestamptz started_at
+        timestamptz answered_at
+    }
+    live_call_report {
+        smallint id PK "always 1"
+        timestamptz taken_at
+        timestamptz received_at
+    }
     staff_user {
         int staff_id PK
         varchar email UK
@@ -395,7 +407,7 @@ Conventions (names, types, migrations): [DATABASE_AND_MIGRATIONS.md](../DATABASE
 
 ## Personal data
 
-`customer`, `customer_nimc_record`, `customer_audit`, `customer_sms`, `usage_record`, `call_record` and
+`customer`, `customer_nimc_record`, `customer_audit`, `customer_sms`, `usage_record`, `call_record`, `live_call` and
 `voucher_pin_attempt` describe a person. `line`, `sim` and `number` identify one through the phone
 number. Who may see what is in [data-flow.md](data-flow.md#personal-data). How long each is kept is not
 decided (`TODO` compliance, [PRODUCT_RULES.md](../PRODUCT_RULES.md), open decision 5).

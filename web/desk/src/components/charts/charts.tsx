@@ -89,8 +89,8 @@ export function RingChart({ fraction, label, sub, color = "#00338d", size = 150,
   );
 }
 
-// Simple bars; the last one (today) is highlighted.
-export function BarChart({ values, labels, label, width = 760, height = 200 }: { values: number[]; labels: string[]; label?: string; width?: number; height?: number }) {
+// Simple bars; the last one (today) is highlighted. `showValues` writes each figure above its bar.
+export function BarChart({ values, labels, label, width = 760, height = 200, showValues = false }: { values: number[]; labels: string[]; label?: string; width?: number; height?: number; showValues?: boolean }) {
   const L = 10, T = 14, B = 30, max = Math.max(...values, 0.0001) * 1.15, ph = height - T - B, gw = (width - 2 * L) / values.length, bw = gw * 0.62;
   return (
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto" }} role="img" aria-label={label ?? "Bar chart"}>
@@ -100,6 +100,7 @@ export function BarChart({ values, labels, label, width = 760, height = 200 }: {
         return (
           <g key={i}>
             <rect x={x} y={T + ph - h} width={bw} height={h} rx="5" fill={i === values.length - 1 ? "#00338d" : "#c9d6f0"} />
+            {showValues && v > 0 && <text x={L + i * gw + gw / 2} y={T + ph - h - 4} textAnchor="middle" fontSize="12" fill="#344054">{v}</text>}
             <text x={L + i * gw + gw / 2} y={height - 9} textAnchor="middle" fontSize="12" fill="#64748b">{labels[i]}</text>
           </g>
         );

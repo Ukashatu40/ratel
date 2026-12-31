@@ -647,7 +647,7 @@ stateDiagram-v2
 | `ratel-netwatch` | core-cp, core-up, voice | every 30 seconds | Posts the VM's report |
 | `ratel-customer-sms` | voice | every minute | Sends queued customer texts from 555 |
 | `ratel-meter` | core-up | every 300 seconds, on the clock | Posts usage |
-| `ratel-meter-calls` | voice | every 60 seconds | Posts finished calls |
+| `ratel-meter-calls` | voice | every 60 seconds | Posts finished calls, then lists the ones still going on |
 | `ratel-gate` | core-up | every 30 seconds | Updates the blocked addresses |
 
 The first seven are systemd timers. The last three are services that stay running and keep their own time.
@@ -743,12 +743,12 @@ All operations of `contracts/openapi.yaml`, which is the authority on their shap
 | Module | Who calls | Operations |
 | ------ | --------- | ---------- |
 | `ratel_link.api` | RatelBSS, meter agent (API key) | `link_create_sim`, `link_activate_line`, `link_set_data_mode`, `link_set_router_mode`, `link_deactivate_line`, `link_get_line`, `link_list_assignments` |
-| `meter_api.api` | Meter agents (API key) | `meter_ingest_usage`, `meter_get_usage`, `meter_ingest_calls`, `meter_get_calls` |
+| `meter_api.api` | Meter agents (API key) | `meter_ingest_usage`, `meter_get_usage`, `meter_ingest_calls`, `meter_replace_live_calls`, `meter_get_calls` |
 | `bss_lines.api.data_gate` | Gate agent (API key) | `meter_get_data_blocks` |
 | `bss_lines.api.staff` | RatelDesk | `bss_staff_login`, `bss_staff_logout`, `bss_staff_me` |
 | `bss_lines.api.staff_accounts` ([ADR 0020](../adr/0020-staff-accounts-managed-in-rateldesk.md)) | RatelDesk | `bss_staff_set_password`, `bss_list_staff`, `bss_create_staff`, `bss_set_staff_access`, `bss_reset_staff_password` |
 | `bss_money.api.audit_log` (merges the histories of both modules) | RatelDesk | `bss_list_audit` |
-| `bss_money.api.call_health` ([ADR 0021](../adr/0021-the-noc-sees-every-call.md)) | RatelDesk | `bss_get_network_calls_summary`, `bss_list_network_calls` |
+| `bss_money.api.call_health` ([ADR 0021](../adr/0021-the-noc-sees-every-call.md), [0022](../adr/0022-calls-going-on-now.md)) | RatelDesk | `bss_get_network_calls_summary`, `bss_list_network_calls`, `bss_get_live_calls` |
 | `bss_money.api.complimentary` | RatelDesk | `bss_grant_data` |
 | `bss_lines.api.interconnect` | RatelDesk and the voice gateway | `bss_get_line_interconnect`, `bss_set_line_interconnect`, `bss_check_interconnect` |
 | `bss_lines.api.desk`, `desk_reads` | RatelDesk | `bss_create_customer`, `bss_list_customers`, `bss_get_customer`, `bss_list_plans`, `bss_list_stock_sims`, `bss_list_stock_numbers`, `bss_create_line`, `bss_list_lines`, `bss_get_line`, `bss_get_line_history` |

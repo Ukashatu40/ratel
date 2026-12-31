@@ -27,7 +27,7 @@ source documents defer them to management or compliance, they are TODOs.
 | ---- | ---- |
 | NIN, customer identity data (name, id_type, id_number, address, kyc_status) | Protected. Captured for SIM registration. RatelBSS PostgreSQL only. Never in logs, fixtures or AI tools. [Build Plan] Retention and verification rules: TODO compliance. |
 | Phone numbers (MSISDN), IMSI, ICCID | Personal/business-sensitive. Log route templates and hashes, not raw values, where possible. |
-| Call records (who called whom, when) | Personal data. Same access rules as customer records. Never exported without a logged reason. [Build Plan] One exception: network operations sees the last 7 days without customers' names ([ADR 0021](adr/0021-the-noc-sees-every-call.md)). |
+| Call records (who called whom, when) | Personal data. Same access rules as customer records. Never exported without a logged reason. [Build Plan] One exception: network operations sees the last 7 days without customers' names ([ADR 0021](adr/0021-the-noc-sees-every-call.md)), and the calls going on now ([ADR 0022](adr/0022-calls-going-on-now.md)). |
 | Usage information | Business-sensitive. Same access rules. |
 | Payment records | Business-sensitive. One row per provider transaction. Re-queried with the provider before crediting. [Build Plan] |
 | Audit records | Append-only. Never contain Ki, OPc, ciphertext or tokens (a content guard refuses them). RatelLink records the calling system's `api_key_id` on every change, never the key. Append-only enforcement in MongoDB itself (a user that may only insert) is still a TODO decision for the project lead. [Build Plan] |

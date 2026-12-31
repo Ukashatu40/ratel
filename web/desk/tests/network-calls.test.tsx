@@ -10,6 +10,7 @@ import type { AuthUser } from "../src/lib/authContext";
 import network from "./fixtures/contract/NetworkView.demo.json";
 import failing from "./fixtures/contract/NetworkCallsSummary.failing.json";
 import page from "./fixtures/contract/NetworkCallPage.json";
+import live from "./fixtures/contract/NetworkLiveCalls.json";
 import { asStaff } from "./staff";
 
 const fetchMock = vi.fn();
@@ -18,11 +19,11 @@ const voice = (state: string | null, stale = false) => ({
   ...network,
   hosts: network.hosts.map((h) => (h.host === "voice" ? { ...h, stale, services: state ? [{ name: "ratel-meter-calls", state }] : [] } : h)),
 });
-const answers = { network: voice("active") as unknown, summary: failing as unknown, list: page as unknown };
+const answers = { network: voice("active") as unknown, summary: failing as unknown, list: page as unknown, live: live as unknown };
 const serve = (changes: Partial<typeof answers> = {}) => {
   const a = { ...answers, ...changes };
   fetchMock.mockImplementation((url: string) => {
-    const body = url.includes("/calls/summary") ? a.summary : url.includes("/network/calls") ? a.list : a.network;
+    const body = url.includes("/calls/live") ? a.live : url.includes("/calls/summary") ? a.summary : url.includes("/network/calls") ? a.list : a.network;
     return Promise.resolve(body === null ? json({ error: { code: "x", message: "x" } }, 500) : json(body));
   });
 };
@@ -124,6 +125,65 @@ describe("the Calls tab", () => {
       <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/network?tab=calls"]}><NetworkScreen /></MemoryRouter></QueryClientProvider>, ["view_network"]));
     expect(await screen.findByText("eNBs up")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "Calls" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Live calls" })).toBeNull();
     expect(asked().some((u) => u.includes("/network/calls"))).toBe(false);
+  });
+});
+
+describe("the Live calls tab", () => {
+  const figure = (label: string) => screen.getAllByText(label).map((e) => e.closest(".figure")).find(Boolean) as HTMLElement;
+
+  it("shows who is on a call now, for how long, and the most at once", async () => {
+    serve();
+    open("/network?tab=live");
+    const row = (await screen.findByText("+234 800 000 0009")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("1m 00s")).toBeInTheDocument();
+    expect(within(row).getByText("To another network")).toBeInTheDocument();
+    expect(within(figure("Calls now")).getByText("2")).toBeInTheDocument();
+    expect(within(figure("From another network")).getByText("0")).toBeInTheDocument();
+    expect(screen.getByText(/As the voice VM saw it 20 s ago/)).toBeInTheDocument();
+    expect(await screen.findByText(/At most 3 at the same moment in the last hour/)).toBeInTheDocument();
+    expect(screen.getByRole("img")).toHaveAccessibleName(/: 3; .*: 1$/);
+  });
+
+  it.each([
+    [1794999000, /last sent its live calls 16 min ago/],
+    [null, /has never sent its live calls/],
+  ])("says it does not know when the voice VM is silent, never zero (%#)", async (reported_at, words) => {
+    serve({ live: { generated_at: 1795000000, reported_at, calls: null, by_type: [], records: [] } });
+    open("/network?tab=live");
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(screen.queryByText("Calls now")).toBeNull();
+    expect(screen.queryByText("Nobody is on a call.")).toBeNull();
+  });
+
+  it("says nobody is on a call when that is what the voice VM says", async () => {
+    serve({ live: { ...live, calls: 0, by_type: live.by_type.map((t) => ({ ...t, calls: 0 })), records: [] } });
+    open("/network?tab=live");
+    expect(await screen.findByText("Nobody is on a call.")).toBeInTheDocument();
+    expect(within(figure("Calls now")).getByText("0")).toBeInTheDocument();
+  });
+
+  it("says how many there are when the list is cut", async () => {
+    serve({ live: { ...live, calls: 205 } });
+    open("/network?tab=live");
+    expect(await screen.findByText("The latest 2 of 205 calls.")).toBeInTheDocument();
+  });
+
+  it("keeps the busiest moments when the live list fails, and asks for the chosen period", async () => {
+    serve({ live: null });
+    open("/network?tab=live");
+    expect(await screen.findByText("The calls going on now could not be loaded.")).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "Last 7 days" }));
+    await waitFor(() => expect(asked().some((u) => u.endsWith("/calls/summary?period=week"))).toBe(true));
+    expect(screen.getByTestId("address")).toHaveTextContent("?tab=live&period=week");
+  });
+
+  it("gives the Network tab the same number, with a link to the list", async () => {
+    serve({ network: { ...network, counters: { ...network.counters, calls_active: 4 } } });
+    open("/network");
+    const link = await screen.findByRole("link", { name: "Calls in progress" });
+    expect(link).toHaveAttribute("href", "/network?tab=live");
+    await waitFor(() => expect(within(link.closest(".figure") as HTMLElement).getByText("2")).toBeInTheDocument());
   });
 });
