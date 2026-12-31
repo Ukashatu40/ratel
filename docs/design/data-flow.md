@@ -171,7 +171,7 @@ flowchart LR
     end
     subgraph bss["bss-app"]
         API(("5.3<br/>Keep<br/>records"))
-        D[("usage_record,<br/>call_record")]
+        D[("usage_record,<br/>call_record,<br/>live_call")]
         BL(("List lines<br/>to stop"))
         LN[("line")]
     end
@@ -266,6 +266,7 @@ flowchart LR
 | NIN check outcomes and KYC decisions | `customer_audit` | agent, admin, auditor | nobody |
 | Phone number, IMSI, ICCID | `line`, `sim`, `number`; RatelLink | roles that read lines | core network; the number also to the carrier on a call to another network |
 | Who called whom, when, how long | `call_record`, MySQL on voice | agent, admin, auditor, on the line page; admin and NOC, every call of the last 7 days | nobody |
+| Who is on a call with whom now | `live_call`, only the last list | admin and NOC | nobody |
 | Data used per interval | `usage_record` | roles that read lines | nobody |
 | Texts we send | `customer_sms` | nobody on screen | the customer |
 | Texts between phones | SMS centre on voice, until delivered, up to 72 hours | nobody | the receiver |

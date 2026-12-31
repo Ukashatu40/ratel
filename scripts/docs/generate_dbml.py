@@ -77,6 +77,8 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
         {
             "usage_record": "PERSONAL DATA. Bytes per IMSI per 300 second interval",
             "call_record": "PERSONAL DATA. Who called whom, when, and how it ended",
+            "live_call": "PERSONAL DATA. Calls going on now, replaced every minute (ADR 0022)",
+            "live_call_report": "One row: when the voice VM last listed the calls going on",
         },
     ),
     "staff": (

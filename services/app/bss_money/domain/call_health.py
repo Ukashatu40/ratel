@@ -22,6 +22,14 @@ ENOUGH_CALLS = 10  # fewer say nothing: two phones that are off would look like 
 FAILING_PERCENT = 50
 
 
+# The voice VM reports the calls going on every minute. Older than this, the page says it does not
+# know, never the old number.
+LIVE_STALE_AFTER = timedelta(minutes=3)
+# The agent gives up on a call with no hang-up after six hours (its CALL_OPEN_MAX_SECONDS), so no
+# call started earlier than this before a moment can still be going on then.
+LONGEST_CALL = timedelta(hours=6, minutes=10)
+
+
 class CallPeriod(StrEnum):
     HOUR = "hour"
     DAY = "day"
@@ -81,6 +89,23 @@ class Totals:
     @property
     def reached(self) -> int:
         return self.calls - self.not_reached
+
+
+@dataclass(frozen=True)
+class MostAtOnce:
+    """The most calls being talked on at the same moment. A call waiting for an answer is not
+    counted, nor is one whose hang-up was never recorded."""
+
+    bars: tuple[int, ...]
+    by_type: dict[CallType, int]
+
+    @property
+    def period(self) -> int:
+        return max(self.bars, default=0)
+
+
+def live_is_stale(received_at: datetime | None, now: datetime) -> bool:
+    return received_at is None or now - received_at > LIVE_STALE_AFTER
 
 
 def totals(counts: Iterable[CallCount]) -> Totals:

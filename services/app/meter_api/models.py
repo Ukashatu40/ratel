@@ -3,6 +3,9 @@
 Table usage_record: primary key id; natural unique constraint (imsi, period_start).
 Table call_record: primary key id; natural unique constraint call_id (the SIP Call-ID).
 
+Tables live_call and live_call_report: the calls going on now, replaced as a whole at every report
+from the voice VM (ADR 0022). They hold no history.
+
 Call records are personal data (who called whom, and when): never logged, never in fixtures.
 """
 
@@ -85,3 +88,27 @@ class CallRecordModel(Base, TimestampMixin):
             "sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)", name="sip_code_valid"
         ),
     )
+
+
+class LiveCallModel(Base):
+    __tablename__ = "live_call"
+
+    call_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    from_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
+    to_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint("answered_at >= started_at", name="answered_after_start"),)
+
+
+class LiveCallReportModel(Base):
+    """One row: when the voice VM last said which calls are going on, even when there were none."""
+
+    __tablename__ = "live_call_report"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)

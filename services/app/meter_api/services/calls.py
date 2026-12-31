@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from datetime import datetime
 
 from common.logging import log_event
 from common.timeutil import from_epoch
 
-from ..domain import NUMBER_PATTERN, CallRecord
+from ..domain import NUMBER_PATTERN, CallRecord, LiveCall
 from ..repositories.ports import CallRepository
 
 log = logging.getLogger("ratel.meter.calls")
@@ -38,6 +39,14 @@ class CallIngestService:
             log, logging.INFO, "meter.calls_ingested", record_count=count, times_adjusted=changed
         )
         return count
+
+    def replace_live(self, calls: Sequence[LiveCall], taken_at: int, now: datetime) -> bool:
+        """Keep the calls going on now (ADR 0022). A report from the future (the voice VM's clock is
+        ahead) counts as taken now, so it cannot hold back the ones after it."""
+        taken = min(from_epoch(min(taken_at, MAX_TIMESTAMP_EPOCH)), now)
+        kept = self._repo.replace_live_calls(calls, taken, now)
+        log_event(log, logging.INFO, "meter.live_calls", record_count=len(calls), kept=kept)
+        return kept
 
 
 class CallQueryService:

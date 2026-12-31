@@ -350,7 +350,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.method == "OPTIONS" and request.url.path == "/v1/network/reports":
             return Response(status_code=200, headers={"Allow": "POST, PUT, OPTIONS"})
         # The two RatelMeter paths that take both a GET and a POST list both in `Allow`.
-        if request.method == "OPTIONS" and request.url.path in ("/v1/usage", "/v1/calls"):
+        if request.method == "OPTIONS" and request.url.path == "/v1/calls":
+            return Response(status_code=200, headers={"Allow": "GET, POST, PUT, OPTIONS"})
+
+        if request.method == "OPTIONS" and request.url.path == "/v1/usage":
             return Response(status_code=200, headers={"Allow": "GET, POST, OPTIONS"})
         return cast(Response, await call_next(request))
 

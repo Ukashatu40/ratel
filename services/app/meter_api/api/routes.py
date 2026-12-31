@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from common.errors import ApiError
 
-from ..domain import CallRecord, UsageRecord
+from ..domain import CallRecord, LiveCall, UsageRecord
 from ..repositories.ports import CallRepository, UsageRepository
 from ..services.calls import CallIngestService, CallQueryService
 from ..services.ingest import IngestService
@@ -16,6 +16,7 @@ from ..services.query import QueryService
 from .dependencies import (
     get_call_repository,
     get_usage_repository,
+    now_utc,
     require_api_key,
     single_valued_query,
 )
@@ -23,6 +24,8 @@ from .schemas import (
     CallBatchRequest,
     CallListResponse,
     CallRecordSchema,
+    LiveCallsKept,
+    LiveCallsRequest,
     UsageBatchRequest,
     UsageListResponse,
     UsageRecordSchema,
@@ -137,6 +140,26 @@ def ingest_calls(
     except ValueError as exc:
         raise ApiError(422, "validation_error", str(exc)) from exc
     return {}
+
+
+@router.put(
+    "/calls",
+    operation_id="meter_replace_live_calls",
+    summary="The calls going on now (ADR 0022).",
+    dependencies=[Depends(require_api_key)],
+    response_model=LiveCallsKept,
+)
+def replace_live_calls(
+    body: LiveCallsRequest,
+    request: Request,
+    repo: Annotated[CallRepository, Depends(get_call_repository)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> LiveCallsKept:
+    if idempotency_key is not None and not idempotency_key.strip():
+        raise ApiError(422, "validation_error", "Idempotency-Key header must not be empty.")
+    calls = [LiveCall(**c.model_dump()) for c in body.calls]
+    kept = CallIngestService(repo).replace_live(calls, body.taken_at, now_utc(request))
+    return LiveCallsKept(kept=kept)
 
 
 @router.get(

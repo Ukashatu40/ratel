@@ -14,18 +14,26 @@ from app.bss_money.domain.call_health import (
     CallPeriod,
     CallType,
     HealthState,
+    MostAtOnce,
     Totals,
     Window,
     health,
+    live_is_stale,
     totals,
     window_for,
 )
 from app.bss_money.domain.voice import national_msisdn
-from app.bss_money.repositories.ports import CallHealthScope, CallSearch, NetworkCallRow
+from app.bss_money.repositories.ports import (
+    CallHealthScope,
+    CallSearch,
+    LiveCallRow,
+    NetworkCallRow,
+)
 from app.bss_money.services.desk_reads import decode_call_cursor, encode_call_cursor
 
 PAGE = 50
 TOP_CODES = 8
+LIVE_SHOWN = 200
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,7 @@ class CallSummary:
     state: HealthState
     recent: Totals
     last_record_at: datetime | None
+    most_at_once: MostAtOnce
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,8 @@ def summary(
         counts = repo.counts(window, now, prefixes)
         recent = totals(repo.counts(Window(now - WATCH, WATCH * 2, 1), now, prefixes))
         last = repo.last_received()
+        fresh = not live_is_stale(repo.live_received(), now)
+        most = repo.most_at_once(window, now, prefixes, with_live=fresh)
     codes: dict[tuple[int | None, str], int] = {}
     for c in counts:
         if c.end_reason in NOT_REACHED:
@@ -76,7 +87,27 @@ def summary(
         state=health(recent),
         recent=recent,
         last_record_at=last,
+        most_at_once=most,
     )
+
+
+@dataclass(frozen=True)
+class LiveCalls:
+    reported_at: datetime | None
+    calls: int | None  # None: not known (the voice VM is silent)
+    by_type: dict[CallType, int]
+    shown: list[LiveCallRow]
+
+
+def live(scope: CallHealthScope, prefixes: tuple[str, ...], now: datetime) -> LiveCalls:
+    """The calls going on now (ADR 0022). From a silent voice VM: unknown, never its last list."""
+    with scope() as repo:
+        reported = repo.live_received()
+        if live_is_stale(reported, now):
+            return LiveCalls(reported, None, {}, [])
+        going = repo.live_calls(prefixes)
+    by_type = {t: sum(1 for c in going if c.type is t) for t in CallType}
+    return LiveCalls(reported, len(going), by_type, going[:LIVE_SHOWN])
 
 
 def calls(

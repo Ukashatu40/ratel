@@ -10,15 +10,15 @@ import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from common.timeutil import from_epoch, to_epoch
 
-from ..domain import CallRecord, UsageRecord
-from ..models import CallRecordModel, UsageRecordModel
+from ..domain import CallRecord, LiveCall, UsageRecord
+from ..models import CallRecordModel, LiveCallModel, LiveCallReportModel, UsageRecordModel
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -245,6 +245,39 @@ class SqlCallRepository:
             )
         )
         return len(values)
+
+    def replace_live_calls(
+        self, calls: Sequence[LiveCall], taken_at: datetime, received_at: datetime
+    ) -> bool:
+        times = {"taken_at": taken_at, "received_at": received_at}
+        dialect_name = (
+            self._session.bind.dialect.name if self._session.bind is not None else "postgresql"
+        )
+        insert = sqlite_insert if dialect_name == "sqlite" else pg_insert
+        # One statement decides and locks: of two reports at once, the second waits here, and an
+        # older one changes no row.
+        report = insert(LiveCallReportModel).values(id=1, **times)
+        kept = self._session.execute(
+            report.on_conflict_do_update(
+                index_elements=["id"], set_=times, where=LiveCallReportModel.taken_at < taken_at
+            ).returning(LiveCallReportModel.id)
+        ).first()
+        if kept is None:
+            return False
+        self._session.execute(delete(LiveCallModel))
+        by_id = {c.call_id: c for c in calls}  # the same call twice: the last one wins
+        self._session.add_all(
+            LiveCallModel(
+                call_id=c.call_id,
+                from_msisdn=c.from_msisdn,
+                to_msisdn=c.to_msisdn,
+                started_at=from_epoch(min(c.started_at, MAX_TIMESTAMP_EPOCH)),
+                answered_at=from_epoch(min(max(c.answered_at, c.started_at), MAX_TIMESTAMP_EPOCH)),
+            )
+            for c in by_id.values()
+        )
+        self._session.flush()
+        return True
 
     def query_calls(
         self,
