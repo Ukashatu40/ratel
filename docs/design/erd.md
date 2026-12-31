@@ -322,6 +322,8 @@ erDiagram
         timestamptz ended_at
         varchar end_reason "one of six"
         smallint sip_code "the network's own code, may be null"
+        varchar route_attempts "carriers tried, in order, with their codes; null on-net"
+        varchar route "the carrier that carried or ended the call; null on-net"
     }
     staff_user {
         int staff_id PK

@@ -68,6 +68,15 @@ class CallRecordSchema(BaseModel):
     sip_code: SipCode | None = Field(
         default=None, description="The network's own code for the outcome."
     )
+    route_attempts: str | None = Field(
+        default=None,
+        max_length=96,
+        pattern=r"^[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?(,[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?){0,5}$",
+        description=(
+            "The carriers the call was offered to, in order, each with its own final code once "
+            "it gave one. The last carried or ended the call. Null for a call that touched none."
+        ),
+    )
 
 
 class CallBatchRequest(BaseModel):

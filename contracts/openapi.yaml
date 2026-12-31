@@ -5350,6 +5350,16 @@ components:
           description: |
             The network's own code for the outcome: 200 when answered, else the code that decided `end_reason`.
             Absent or null when it was not recorded (calls from before 2026-12-30, or an older agent).
+        route_attempts:
+          type: [string, "null"]
+          maxLength: 96
+          pattern: '^[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?(,[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?){0,5}$'
+          description: |
+            The carriers the call was offered to, as the trunk gateway wrote it: names in the order tried, each
+            with the carrier's own final code once it gave one (`ICN=503,MKEL=200`). The last one carried or ended
+            the call. A call that came in has the carrier it came from and no code (`MKEL`). Absent or null for a
+            call that touched no carrier, and when it was not recorded (calls from before 2026-12-31, or an older
+            agent). A call sent again without it keeps the one it had.
       allOf:
         - if:
             required: [end_reason]
