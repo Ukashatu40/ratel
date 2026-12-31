@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FOLDER = ROOT / "network/voice/scscf-acc"
 SQL = (FOLDER / "acc-columns.sql").read_text()
+# The carrier route came later, in its own file (network/voice/call-route).
+ROUTE_SQL = (FOLDER / "acc-route-column.sql").read_text()
 SNIPPETS = (FOLDER / "scscf-acc.cfg.snippets").read_text()
 CHECK = FOLDER / "check-acc.sh"
 
@@ -24,9 +26,9 @@ def test_the_configuration_names_every_column_it_writes() -> None:
     extra = re.search(r'"db_extra", "([^"]+)"', SNIPPETS)
     assert extra is not None
     written = {pair.split("=")[0] for pair in extra.group(1).split(";")}
-    assert written == {"from_user", "to_user", "start_ts"}
+    assert written == {"from_user", "to_user", "start_ts", "route"}
     for column in written:
-        assert f"ADD COLUMN {column}" in SQL
+        assert f"ADD COLUMN {column}" in SQL + ROUTE_SQL
     # The value the column takes is set where the request arrives.
     assert "$avp(acc_start) = $TS;" in SNIPPETS and "start_ts=$avp(acc_start)" in SNIPPETS
 

@@ -55,6 +55,14 @@ Seen on the live network, 28 to 30 December 2026:
 The gateway's log tells the two apart. On the voice VM:
 `docker logs trunk 2>&1 | grep "trunk: ended"`. See `network/voice/interconnect/README.md`.
 
+### Calls to our own numbers
+
+- **480** from our own call server means the number is ours and no phone is registered for it:
+  the phone is off, or VoLTE is not set up on it. A caller on another network hears their own
+  network's "switched off" message. See `network/voice/scscf-absent/README.md`.
+- Until 31 December 2026 the same call ended with a general 500 in the first second, and it was
+  not on this page at all.
+
 ## What the page cannot show
 
 - Calls refused before the call server: no airtime, or the caller's phone not registered.

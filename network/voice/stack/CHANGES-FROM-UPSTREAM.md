@@ -32,6 +32,7 @@ This tree was taken from upstream around **2026-09-05** (nearest upstream commit
 | `pcscf/pcscf.cfg` | the `PCRF_REALM` substitution set to `localdomain` instead of `EPC_DOMAIN` | this page |
 | `dns/named.conf` plus the new `dns/ims_zone_mnc000` | a second IMS zone, for `ims.mnc000.mcc621.3gppnetwork.org` | this page |
 | `scscf/kamailio_scscf.cfg` | `acc` writing call records to MySQL | [`../scscf-acc/`](../scscf-acc/) |
+| `scscf/kamailio_scscf.cfg` | the carrier route of a call goes into its row: `route[RATEL_ROUTE_IN]` and `route[RATEL_ROUTE_SEEN]` read the trunk gateway's `X-Ratel-Route` and remove it, `route[PSTN]` marks calls handed to the trunk, and `acc` `db_extra` gained `route=$avp(ratel_route)` (31 Dec 2026) | [`../call-route/`](../call-route/) |
 | `scscf/kamailio_scscf.cfg` | SMS over IMS routing: the terminating test gained `!is_method("MESSAGE")`, and `route[FINAL_ORIG]` passes `INVITE|MESSAGE` into `PSTN_handling` instead of `INVITE` alone | this page |
 | `scscf/kamailio_scscf.cfg` | originating number normalisation, national and international | [`../scscf-numbering/`](../scscf-numbering/) |
 | `pcscf/kamailio_pcscf.cfg` | `udp_mtu_try_proto` commented out | [`../pcscf-transport/`](../pcscf-transport/) |
@@ -45,6 +46,7 @@ This tree was taken from upstream around **2026-09-05** (nearest upstream commit
 | `pcscf/kamailio_pcscf.cfg`, `pcscf/route/mo.cfg`, new `pcscf/route/ratel_prepaid.cfg`, `smsc/kamailio_smsc.cfg` | prepaid control ("RATEL PREPAID", ADR 0013): the P-CSCF asks bss-app, through the ussd container, before each call, refuses it with 402 or limits it with the dialog timeout, keeps the limit through session refreshes and reports the end; the SMS centre asks before queueing a text and drops a refused one | [`../prepaid/`](../prepaid/) |
 | `ratel-ims.yaml`, `env.example` | ours, no upstream equivalent | [README.md](README.md) |
 | `scscf/kamailio_scscf.cfg` | the terminating test: a registered user reached by `tel:` goes to `route(term)`. The `else` with `403 Forbidden - Domain not served` sat on the inner `term_impu_registered` check, so every inbound call from the trunk was refused (11 Dec 2026) | [`../interconnect/`](../interconnect/) |
+| `scscf/kamailio_scscf.cfg` | a call to one of our numbers whose phone is not registered is answered `480` with `Reason: Q.850;cause=20` (new `route[CALLEE_ABSENT]`, called from `route[UNREG_SAR_REPLY]` and, for calls only, from `route[FINAL_TERM]`). Upstream ended such a call with a general 500 (31 Dec 2026) | [`../scscf-absent/`](../scscf-absent/) |
 | `scscf/dispatcher.list`, `scscf/kamailio_scscf.cfg` | the trunk gateway as dispatcher set 1, and `route[FINAL_ORIG]` sends calls to Nigerian numbers outside our IMS block to it (ADR 0018, 5 Dec 2026) | [`../interconnect/`](../interconnect/) |
 | new `trunk/`, new `rtpengine-trunk/`, two services in `ratel-ims.yaml` | ours: the trunk gateway to the interconnect carrier and its rtpengine with AMR encoding (ADR 0018) | [`../interconnect/`](../interconnect/) |
 

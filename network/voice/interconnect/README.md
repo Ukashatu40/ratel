@@ -57,7 +57,7 @@ our address. Only the first carrier is configured here.
 | `../stack/trunk/trunk_init.sh` | fills the placeholders from `.env`, checks the config with `kamailio -c`, starts it |
 | `../stack/rtpengine-trunk/Dockerfile` | the trunk rtpengine image (`ratel_rtpengine_trunk`) |
 | `../stack/ratel-ims.yaml` | the two services, both on the host's network |
-| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `TRUNK_POLICY_URL`, the audio port range |
+| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `TRUNK_CARRIER_NAME_A` and `_B`, `TRUNK_POLICY_URL`, the audio port range |
 | `../stack/scscf/dispatcher.list` | dispatcher set 1: the trunk gateway |
 | `apply-scscf-offnet.py` | puts the S-CSCF rule (phase B) into `~/docker_open5gs/scscf/kamailio_scscf.cfg`; safe to run again |
 | `trunk-firewall.sh` | the firewall table `inet ratel_trunk`, loaded at boot by `ratel-trunk-nft.service` |
@@ -83,6 +83,8 @@ done off-peak.
 3. Add to `~/docker_open5gs/.env` (real values; `.env` never leaves the VM): `TRUNK_IMS_IP=172.22.0.1`,
    `TRUNK_CARRIER_SIP_A=` (where calls out go) and `TRUNK_CARRIER_SIP_B=` (where the carrier's
    calls in come from; for ICN not the same address),
+   `TRUNK_CARRIER_NAME_A=` and `TRUNK_CARRIER_NAME_B=` (what each is called on call records, see
+   [`../call-route/`](../call-route/)),
    `TRUNK_POLICY_URL=https://<desk-host>/v1/pay/calls/interconnect`,
    `TRUNK_RTP_PORT_MIN=40000`, `TRUNK_RTP_PORT_MAX=40999`.
 4. Firewall: `sudo sh ~/ratel-ussd/network/voice/interconnect/trunk-firewall.sh` (shows the rules and
