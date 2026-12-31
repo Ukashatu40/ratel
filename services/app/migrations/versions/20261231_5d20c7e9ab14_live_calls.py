@@ -1,7 +1,7 @@
 """meter: the calls going on now
 
 Revision ID: 5d20c7e9ab14
-Revises: c3f81a6be042
+Revises: 7a4d1f0c96be
 Create Date: 2026-12-31 12:00:00+00:00
 
 Adds `live_call` (one row per answered call that has not ended) and `live_call_report` (one row: when
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "5d20c7e9ab14"
-down_revision = "c3f81a6be042"
+down_revision = "7a4d1f0c96be"
 branch_labels = None
 depends_on = None
 
