@@ -77,6 +77,22 @@ hour, 24 hours or 7 days ([ADR 0022](../adr/0022-calls-going-on-now.md)).
 - A call that has lasted for hours may be over: its hang-up was never recorded. It goes after six hours.
 - If the number falls to zero in the middle of the day, make a test call at once.
 
+## Which carrier? The Call records page
+
+The Calls tab says whether calls get through now. **Call records** in the menu says through which carrier, and for
+how long back ([ADR 0023](../adr/0023-call-records-with-their-carrier-cost-and-an-export.md)):
+
+- **Carriers compared** puts each carrier's calls, answered share, talk time and most frequent failure side by side for
+  the days chosen. The failure shown is what the carrier itself answered: a carrier's 503 reaches our call server as
+  500, and this page shows the 503.
+- Choose a carrier to see only its calls. A call offered to more than one carrier lists them in the order tried.
+- **No carrier** is a call between two of our own numbers, a misdialled number that never left our network, or a call
+  received before 31 December 2026.
+- **Rated** is what the call costs under the tariff, not money taken. **Charged** stays empty while call charging is
+  off.
+- Only an auditor sees **Export CSV**. It takes the days on the page or one day chosen in the dialog, with the page's
+  filters, and asks for a reason that goes into the audit log.
+
 ## What the page cannot show
 
 - Calls refused before the call server: no airtime, or the caller's phone not registered.

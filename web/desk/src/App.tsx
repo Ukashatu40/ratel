@@ -16,6 +16,7 @@ import StaffScreen from "./screens/staff/StaffScreen";
 import StockScreen from "./screens/stock/StockScreen";
 import WalletScreen from "./screens/wallet/WalletScreen";
 import NetworkScreen from "./screens/network/NetworkScreen";
+import CallRecordsScreen from "./screens/call-records/CallRecordsScreen";
 import { NOT_YET_IN_API, screenOffered } from "./lib/features";
 import type { Permission } from "./lib/permissions";
 import { Home, RequirePermission } from "./components/layout/RequirePermission";
@@ -52,6 +53,7 @@ const router = createBrowserRouter([
           { path: "finance/wallet", element: scoped("read_finance", "Wallet", <WalletScreen />) },
           { path: "finance/reports", element: scoped("read_finance", "Reports", offered("/finance/reports", "Reports", <ReportsScreen />)) },
           { path: "network", element: scoped("view_network", "Network", <NetworkScreen />) },
+          { path: "calls", element: scoped("read_calls", "Call records", <CallRecordsScreen />) },
           { path: "admin/audit", element: scoped("read_staff", "Staff & Audit", <StaffScreen />) },
           { path: "*", element: <PlaceholderScreen title="Page not found" reason="No page has this address. It may have been typed wrongly, or the page may have moved."><p><Link className="btn btn--outline" to="/">Go to the first page</Link></p></PlaceholderScreen> },
         ] }],

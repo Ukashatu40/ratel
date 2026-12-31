@@ -18,4 +18,5 @@ export const NAV: { to: string; label: string; icon: IconName; needs: Permission
   { to: "/finance/reports", label: "Reports", icon: "reports", needs: "read_finance", group: "Money" },
   { to: "/admin/audit", label: "Staff & Audit", icon: "staff", needs: "read_staff", group: "Administration" },
   { to: "/network", label: "Network", icon: "network", needs: "view_network", group: "Administration" },
+  { to: "/calls", label: "Call records", icon: "calls", needs: "read_calls", group: "Administration" },
 ];

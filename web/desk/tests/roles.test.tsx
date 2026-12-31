@@ -21,7 +21,7 @@ const menuFor = (role: AuthUser["role"], permissions?: string[]) => {
 
 describe("the menu", () => {
   it("shows network operations lines, plans and the network only", () => {
-    expect(menuFor("Network Operations")).toEqual(["Lines", "Plans & Bundles", "Network"]);
+    expect(menuFor("Network Operations")).toEqual(["Lines", "Plans & Bundles", "Network", "Call records"]);
   });
 
   it("shows the network to admins but not to customer care or auditors", () => {
@@ -36,6 +36,13 @@ describe("the menu", () => {
     const menu = menuFor("Auditor");
     expect(menu).not.toContain("Sell SIM");
     expect(menu).toEqual(expect.arrayContaining(["Dashboard", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger"]));
+  });
+
+  it("shows Call records to those who may read everyone's calls: not customer care (ADR 0023)", () => {
+    for (const [role, shown] of [["Super Admin", true], ["Auditor", true], ["Network Operations", true], ["Customer Care", false]] as const) {
+      expect(menuFor(role).includes("Call records"), role).toBe(shown);
+      cleanup();
+    }
   });
 
   it("shows Staff & Audit to admins and auditors only", () => {
