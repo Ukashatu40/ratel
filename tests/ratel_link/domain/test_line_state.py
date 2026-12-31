@@ -14,7 +14,7 @@ def _state(**changes: object) -> LineState:
         "status": "active",
         "updated_at": NOW,
         "msisdn": SYNTHETIC_MSISDN,
-        "apns": ("internet", "ims"),
+        "apns": ("ratelplus.net", "ims"),
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 20.0,
@@ -39,6 +39,8 @@ def test_the_document_holds_exactly_the_line_fields_and_no_key() -> None:
         "speed_ul_mbps",
         "speed_dl_mbps",
         "data_mode",
+        "router_mode",
+        "attach_ip",
         "updated_at",
     }
 
@@ -66,5 +68,5 @@ def test_a_provisioned_view_has_no_service_details() -> None:
 
 def test_the_view_has_no_data_mode_or_time() -> None:
     view = LineView.from_state(_state())
-    assert view.status == "active" and view.apns == ("internet", "ims")
+    assert view.status == "active" and view.apns == ("ratelplus.net", "ims")
     assert not hasattr(view, "data_mode") and not hasattr(view, "updated_at")

@@ -89,11 +89,18 @@ class EnbOut(BaseModel):
     last_seen: int | None
 
 
+class VolteDropOut(BaseModel):
+    from_count: int
+    lowest: int
+    since: int
+
+
 class NetworkOut(BaseModel):
     generated_at: int
     hosts: list[HostOut]
     enbs: list[EnbOut]
     counters: dict[str, int | None]
+    volte_drop: VolteDropOut | None = None
 
 
 def _scope(request: Request) -> NetworkScope:
@@ -170,4 +177,11 @@ def get_network(request: Request, _staff: Viewer) -> NetworkOut:
             for e in view.enbs
         ],
         counters=view.counters,
+        volte_drop=None
+        if view.volte_drop is None
+        else VolteDropOut(
+            from_count=view.volte_drop.from_count,
+            lowest=view.volte_drop.lowest,
+            since=to_epoch(view.volte_drop.since),
+        ),
     )

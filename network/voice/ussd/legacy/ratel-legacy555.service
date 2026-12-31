@@ -1,0 +1,33 @@
+[Unit]
+Description=Ratel SMS self-care on the local SGs MSC
+After=network-online.target osmo-msc.service
+StartLimitIntervalSec=90
+StartLimitBurst=8
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/ratel-legacy555
+LoadCredential=bridge:/etc/ratel-legacy555/bridge
+LoadCredential=smpp:/etc/ratel-legacy555/smpp
+Environment=SSL_CERT_FILE=/opt/ratel-legacy555/billing.crt
+EnvironmentFile=/etc/ratel-legacy555/origins
+ExecStart=/opt/python-3.12/bin/python3.12 -EsBu /opt/ratel-legacy555/legacy_555.py
+Restart=always
+RestartSec=4
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+LimitCORE=0
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

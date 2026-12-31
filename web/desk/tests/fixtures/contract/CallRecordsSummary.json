@@ -1,0 +1,17 @@
+{
+  "generated_at": 1798718430,
+  "first_day": "2026-12-25",
+  "last_day": "2026-12-31",
+  "totals": { "calls": 7, "answered": 4, "seconds": 256, "rated_kobo": 1414, "unrated": 1 },
+  "routes": [
+    {
+      "route": "ICN", "calls": 5, "answered": 2, "seconds": 106, "rated_kobo": 814, "unrated": 1,
+      "outcomes": [
+        { "carrier_code": 503, "sip_code": 500, "end_reason": "unavailable", "calls": 2 },
+        { "carrier_code": 486, "sip_code": 486, "end_reason": "declined", "calls": 1 }
+      ]
+    },
+    { "route": "MKEL", "calls": 1, "answered": 1, "seconds": 30, "rated_kobo": 0, "unrated": 0, "outcomes": [] },
+    { "route": null, "calls": 1, "answered": 1, "seconds": 120, "rated_kobo": 600, "unrated": 0, "outcomes": [] }
+  ]
+}

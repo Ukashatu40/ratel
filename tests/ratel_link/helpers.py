@@ -47,6 +47,7 @@ def all_fakes() -> dict[str, Any]:
         "audit": InMemoryAuditLogRepository(),
         "line_states": InMemoryLineStateRepository(),
         "ip_allocations": InMemoryIpAllocationRepository(),
+        "attach_ip_allocations": InMemoryIpAllocationRepository(),
         "subscribers": InMemorySubscriberRepository(),
         "voice_template": InMemoryVoiceTemplate(),
         "store_health": FakeStoreHealth(),

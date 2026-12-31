@@ -19,6 +19,7 @@ make migrate-heads        # offline, no database needed
 - **Never change the schema by hand, in any environment that matters. Not in production, ever.** Schema changes are migrations, in review, applied by the deploy.
 - **Names.** Lowercase `snake_case`, singular table names (`sim`, `line`, `ledger_entry`). Constraint names come from the naming convention in `db.py` (`pk_`, `fk_`, `uq_`, `ix_`, `ck_`); do not override them. Migration files: `YYYYMMDD_<rev>_<slug>.py`.
 - **Autogenerate is a draft.** Read it, edit it, and check it. It misses renames and some constraints.
+- **The database diagram follows the models.** After changing a table run `python scripts/docs/generate_dbml.py` and update [design/erd.md](design/erd.md). A test fails if the diagram is behind.
 - **One concern per migration.** Small and reversible. State the rollback in the file header. If a migration cannot be reversed (dropping data), say so in the PR and take a backup first.
 - **Transactions.** Each migration runs in its own transaction (`transaction_per_migration`). Do not mix data backfills with large locking DDL in one step.
 - **Primary keys** on every table. Use surrogate keys unless a natural key is the Build Plan's key (for example `msisdn`, `iccid`).

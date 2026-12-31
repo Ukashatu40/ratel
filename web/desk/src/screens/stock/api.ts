@@ -1,27 +1,33 @@
 import { apiGet, apiPost, apiPostFile } from "../../lib/api";
-import { batchesFromWire, cardFromWire, type WireBatch, type WireBatches, type WireCard } from "./contract";
 import {
-  mockAdvanceBatch, mockGetNumbers, mockGetSimBatches, mockGetSimSummary, mockGetStockHistory, mockGetVoucherBatches,
+  batchesFromWire, cardFromWire, numbersFromWire, simBatchesFromWire, simSummaryFromWire,
+  type WireBatch, type WireBatches, type WireCard, type WireNumberInventory, type WireSimBatches, type WireSimSummary,
+} from "./contract";
+import {
+  mockAddNumbers, mockAdvanceBatch, mockGetNumbers, mockGetSimBatches, mockGetSimSummary, mockGetStockHistory, mockGetVoucherBatches,
   mockImportSims, mockLockBatch, mockLockCard, mockLookupCard, mockPrintBatch, mockRequestBatch,
 } from "./mock";
-import type { NumbersPage, NumbersQuery, SimBatch, SimImportRow, SimSummary, StockHistoryEntry, VoucherBatches, VoucherCard } from "./types";
+import type { NumbersPage, NumbersQuery, SimBatch, SimImportRow, SimSummary, StockAdded, StockHistoryEntry, VoucherBatches, VoucherCard } from "./types";
 
-// ASSUMED endpoints (confirm with the RatelBSS developers; only this file should change):
-//   GET  /v1/stock/sims/summary            -> { inStock, inUse, retired }
-//   GET  /v1/stock/sims/batches            -> SimBatch[]
-//   POST /v1/stock/sims/import { sims }    -> { imported }      (ICCID, IMSI and batch only: keys go to RatelLink directly)
-//   GET  /v1/stock/numbers?q=&state=&page=&pageSize=  -> { items, total, counts }
+// SIM and number stock are in the contract (desk_sim_stock_summary, desk_list_sim_batches, desk_import_sims,
+// desk_number_inventory, desk_import_numbers): ICCID, IMSI and batch only, never a key; keys go to RatelLink directly.
 // The voucher operations are in the contract (desk_*_voucher*): batches, the one-time printed sheet, lookup and locks.
+// ASSUMED (not in the contract yet, so the History tab is not offered against the real API):
 //   GET  /v1/stock/history                 -> StockHistoryEntry[]
 // The full card number is sent in a request body (never in a URL) and only the last four digits come back.
 const isMock = () => import.meta.env.VITE_USE_MOCK === "true";
 
-export const getSimSummary = (): Promise<SimSummary> => (isMock() ? mockGetSimSummary() : apiGet<SimSummary>("/v1/stock/sims/summary"));
-export const getSimBatches = (): Promise<SimBatch[]> => (isMock() ? mockGetSimBatches() : apiGet<SimBatch[]>("/v1/stock/sims/batches"));
-export const importSims = (sims: SimImportRow[], key: string): Promise<{ imported: number }> => (isMock() ? mockImportSims(sims) : apiPost<{ imported: number }>("/v1/stock/sims/import", { sims }, key));
+export const getSimSummary = async (): Promise<SimSummary> =>
+  isMock() ? mockGetSimSummary() : simSummaryFromWire(await apiGet<WireSimSummary>("/v1/stock/sims/summary"));
+export const getSimBatches = async (): Promise<SimBatch[]> =>
+  isMock() ? mockGetSimBatches() : simBatchesFromWire(await apiGet<WireSimBatches>("/v1/stock/sims/batches"));
+export const importSims = (sims: SimImportRow[], key: string): Promise<StockAdded> =>
+  isMock() ? mockImportSims(sims) : apiPost<StockAdded>("/v1/stock/sims/import", { sims }, key);
 
-export const getNumbers = (q: NumbersQuery): Promise<NumbersPage> =>
-  isMock() ? mockGetNumbers(q) : apiGet<NumbersPage>(`/v1/stock/numbers?${new URLSearchParams({ q: q.q, state: q.tab, page: String(q.page), pageSize: String(q.pageSize) })}`);
+export const getNumbers = async (q: NumbersQuery): Promise<NumbersPage> =>
+  isMock() ? mockGetNumbers(q) : numbersFromWire(await apiGet<WireNumberInventory>(`/v1/stock/numbers/inventory?${new URLSearchParams({ q: q.q, state: q.tab, page: String(q.page), page_size: String(q.pageSize) })}`));
+export const addNumbers = (numbers: string[], key: string): Promise<StockAdded> =>
+  isMock() ? mockAddNumbers(numbers) : apiPost<StockAdded>("/v1/stock/numbers/import", { numbers }, key);
 
 export const getVoucherBatches = async (): Promise<VoucherBatches> =>
   isMock() ? mockGetVoucherBatches() : batchesFromWire(await apiGet<WireBatches>("/v1/voucher-batches"));

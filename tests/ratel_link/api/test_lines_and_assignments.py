@@ -27,7 +27,7 @@ from tests.synthetic import SYNTHETIC_IMSI, SYNTHETIC_IMSI_2, SYNTHETIC_KI_HEX, 
 
 REGISTERED = object()  # sentinel: send the environment's own valid key
 UNAUTHORIZED = {"error": {"code": "unauthorized", "message": "Invalid or missing API key."}}
-LINE_FIELDS = {"status", "msisdn", "apns", "ue_ip", "speed_ul_mbps", "speed_dl_mbps"}
+LINE_FIELDS = {"status", "msisdn", "apns", "ue_ip", "speed_ul_mbps", "speed_dl_mbps", "router_mode"}
 
 
 class Env:
@@ -94,6 +94,7 @@ def test_an_imported_sim_is_provisioned_with_empty_service_fields(env: Env) -> N
         "ue_ip": None,
         "speed_ul_mbps": None,
         "speed_dl_mbps": None,
+        "router_mode": False,
     }
 
 
@@ -104,7 +105,7 @@ def test_a_stored_line_state_is_reported(env: Env) -> None:
             "active",
             datetime(2026, 10, 11, tzinfo=UTC),
             msisdn="2340000000001",
-            apns=("internet", "ims"),
+            apns=("ratelplus.net", "ims"),
             ue_ip="10.45.0.2",
             speed_ul_mbps=5.0,
             speed_dl_mbps=20.0,
@@ -115,10 +116,11 @@ def test_a_stored_line_state_is_reported(env: Env) -> None:
     assert body == {
         "status": "active",
         "msisdn": "2340000000001",
-        "apns": ["internet", "ims"],
+        "apns": ["ratelplus.net", "ims"],
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 20.0,
+        "router_mode": False,
     }
 
 

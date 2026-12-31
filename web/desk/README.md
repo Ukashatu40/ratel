@@ -196,8 +196,10 @@ Adds src/screens/stock/. UPDATES two files from earlier zips: src/App.tsx (route
 - SIMs tab: import samples/sim-batch-ok.csv (works) and samples/sim-batch-with-keys.csv (refused).
 
 ## Assumptions to confirm (also in src/screens/stock/api.ts)
-- Endpoints: GET /v1/stock/sims/summary, /sims/batches, POST /v1/stock/sims/import, GET /v1/stock/numbers (paged), GET and POST /v1/voucher-batches,
-  POST .../{id}/advance, POST /v1/vouchers/lookup, POST /v1/vouchers/{id}/lock, GET /v1/stock/history.
+- In the contract since 2026-12-07: GET /v1/stock/sims/summary, /sims/batches, POST /v1/stock/sims/import, GET /v1/stock/numbers/inventory
+  (paged, searched), POST /v1/stock/numbers/import (one number, a range or a list; admins only, numbers in RATEL_NUMBER_PREFIXES only).
+  Vouchers: GET and POST /v1/voucher-batches, POST .../{id}/advance, POST /v1/vouchers/lookup, POST /v1/vouchers/{id}/lock.
+  Still assumed: GET /v1/stock/history (the History tab is offered on mock data only).
 - How the SIM keys actually reach RatelLink is outside this screen (supplier file to RatelLink); the screen only keeps ICCID, IMSI and batch.
 - The Luhn check shown for a card is reported by the server.
 - Batch-level states stop at "on sale"; cards then become used, expired or locked one by one.
@@ -304,7 +306,7 @@ The lines list, the line page and **Suspend / Reinstate / Terminate** call the A
   by the PRD yet (TODO(PRD)); the tabs are the kinds the code writes (top-ups, plan purchases, VAT, corrections) plus any
   other kind the API reports. A line is picked by its id, and its wallet shows whether the balance equals the sum of its
   ledger. RatelBSS keeps no daily balance history, so the summary cards draw no trend lines.
-- **Screens the API cannot serve yet** (Stock & Vouchers, Reports, Staff & Audit; `src/lib/features.ts`) are offered on mock
+- **Screens the API cannot serve yet** (Stock's History tab, Reports, Staff & Audit; `src/lib/features.ts`) are offered on mock
   data only. Against the real API they are left out of the menu, and their addresses answer with a plain note saying what
   to use instead (`staff_cli`, `voucher_cli` on bss-app). Each entry is removed when its operations land and the screen is
   mapped. Plan editing is read-only in the same way (see Plans above).

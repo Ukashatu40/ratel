@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -95,7 +95,7 @@ def test_the_answer_has_exactly_the_contract_fields(care: TestClient) -> None:
     body = care.post("/v1/customers", json=customer_body()).json()
     assert set(body) == {
         "customer_id", "name", "phone", "email", "id_type", "id_number", "address",
-        "kyc_status", "blocked",
+        "kyc_status", "blocked", "date_of_birth", "state_of_origin", "lga",
     }  # fmt: skip
 
 
@@ -211,6 +211,37 @@ def test_free_sims_and_numbers_only_and_never_a_key(
         {"msisdn": "2348000000001", "state": "available"}
     ]
     assert "ki" not in care.get("/v1/stock/sims").text.lower().replace("kind", "")
+
+
+def test_search_all_free_sims_before_limiting(
+    care: TestClient, factory: sessionmaker[Session]
+) -> None:
+    stock = [
+        dict(
+            iccid=f"8923400000000{i:06d}",
+            imsi=f"6210070000{i + 30000:05d}",
+            batch="b",
+            state="in_stock",
+        )
+        for i in range(10_000)
+    ]
+    stock[0]["state"] = "in_use"
+    stock[1]["state"] = "retired"
+    with factory.begin() as session:
+        session.execute(insert(Sim), stock)
+    url = "/v1/stock/sims"
+    late = stock[7553]
+    assert late not in care.get(url, params={"limit": 5000}).json()["sims"]
+    for suffix in ("37553", "2347000037553", "007553", late["iccid"]):
+        assert care.get(url, params={"limit": 1, "suffix": suffix}).json()["sims"] == [late]
+    assert care.get(url, params={"limit": 2, "suffix": "0"}).json()["sims"] == [
+        stock[10],
+        stock[20],
+    ]
+    for suffix in ("30000", "30001", "999999", "621007000037553"):
+        assert care.get(url, params={"suffix": suffix}).json()["sims"] == []
+    for invalid in ("", "%", "_", "٣", "1" * 21):
+        assert care.get(url, params={"suffix": invalid}).status_code == 422
 
 
 def test_stock_lists_respect_the_limit(care: TestClient, factory: sessionmaker[Session]) -> None:

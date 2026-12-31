@@ -1,4 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { EmptyState } from "../../components/EmptyState";
+import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Badge } from "../../components/ui";
 import { formatCount, formatDayWAT, formatMB, formatTimeWAT } from "../../lib/format";
 import { getUsage } from "./api";
@@ -14,29 +16,27 @@ export function UsageTab({ lineKey }: { lineKey: string }) {
   });
   const items = data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <section className="card ld-table">
-      <h3>Usage: 5-minute intervals</h3>
-      {isError ? <div className="ld-message">Could not load usage. <button type="button" className="btn btn--sm" onClick={() => refetch()}>Try again</button></div> : (
-        <table className="data-table">
-          <thead><tr><th>Interval (WAT)</th><th>Uploaded (MB)</th><th>Downloaded (MB)</th><th>Rated</th></tr></thead>
+    <section className="card card--table" aria-busy={isPending}>
+      <h2 className="ld-h">Usage, in 5-minute intervals</h2>
+      {isError ? <ErrorNote onRetry={() => void refetch()}>The usage could not be loaded.</ErrorNote> : (
+        <div className="table-scroll"><table className="data-table">
+          <thead><tr><th scope="col">Interval (WAT)</th><th scope="col" className="right">Uploaded (MB)</th><th scope="col" className="right">Downloaded (MB)</th><th scope="col">Charged to the allowance</th></tr></thead>
           <tbody>
-            {isPending && <tr><td colSpan={4} className="muted">Loading...</td></tr>}
+            {isPending && <SkeletonRows columns={4} rows={4} />}
             {items.map((r) => (
               <tr key={r.periodStart}>
-                <td>{formatDayWAT(r.periodStart)}, {formatTimeWAT(r.periodStart)} to {formatTimeWAT(r.periodEnd)}</td>
-                <td>{formatMB(r.bytesUp)}</td><td>{formatMB(r.bytesDown)}</td>
+                <td className="num">{formatDayWAT(r.periodStart)}, {formatTimeWAT(r.periodStart)} to {formatTimeWAT(r.periodEnd)}</td>
+                <td className="num right">{formatMB(r.bytesUp)}</td><td className="num right">{formatMB(r.bytesDown)}</td>
                 <td>{r.rated ? <Badge tone="green">Rated</Badge> : <Badge tone="amber">Not yet</Badge>}</td>
               </tr>
             ))}
-            {data && items.length === 0 && <tr><td colSpan={4} className="muted">No usage in the last 24 hours.</td></tr>}
+            {data && items.length === 0 && <tr><td colSpan={4}><EmptyState title="No usage in the last 24 hours.">Data this line uses shows here within about 5 minutes.</EmptyState></td></tr>}
           </tbody>
-        </table>
+        </table></div>
       )}
-      <div className="ld-footer">
-        <span className="muted">{formatCount(items.length)} intervals shown, from the last 24 hours</span>
-        {hasNextPage && (
-          <button type="button" className="chip" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>{isFetchingNextPage ? "Loading..." : "Show older"}</button>
-        )}
+      <div className="pager">
+        <span className="muted num">{formatCount(items.length)} {items.length === 1 ? "interval" : "intervals"} shown, from the last 24 hours</span>
+        {hasNextPage && <button type="button" className="btn btn--outline btn--sm" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>{isFetchingNextPage ? "Loading..." : "Show older"}</button>}
       </div>
     </section>
   );

@@ -10,14 +10,18 @@ import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from app.bss_lines.models.lines import Line
+from app.bss_lines.models.lines import CustomerSms, Line
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.domain.entries import new_posting
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.repositories.ports import PurchaseRepositories
-from app.bss_money.repositories.sql import SqlLedgerRepository, SqlPurchaseRepository
+from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
+    SqlLedgerRepository,
+    SqlPurchaseRepository,
+)
 from app.bss_money.services.ledger import post_entry
 from app.bss_money.services.purchase import (
     InsufficientFunds,
@@ -48,11 +52,15 @@ class Shop:
     @contextmanager
     def scope(self) -> Iterator[PurchaseRepositories]:
         with Session(self.engine) as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), SqlLedgerRepository(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session),
+                SqlLedgerRepository(session),
+                SqlCustomerSmsRepository(session),
+            )
 
-    def seed(self, state: str = "active") -> SeededLine:
+    def seed(self, state: str = "active", *, auto_renew: bool = False) -> SeededLine:
         with Session(self.engine) as session, session.begin():
-            return seed_line(session, state=state)
+            return seed_line(session, state=state, auto_renew=auto_renew)
 
     def fund(self, line: SeededLine, kobo: int, reference: str = "fund-1") -> None:
         with Session(self.engine) as session, session.begin():
@@ -88,6 +96,15 @@ class Shop:
             rows = session.execute(
                 select(LedgerEntry.kind, LedgerEntry.amount_kobo, LedgerEntry.reference).order_by(
                     LedgerEntry.entry_id
+                )
+            )
+            return [tuple(r) for r in rows]  # type: ignore[misc]
+
+    def sms(self) -> list[tuple[str, str, str]]:
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(CustomerSms.kind, CustomerSms.dedupe_key, CustomerSms.text).order_by(
+                    CustomerSms.sms_id
                 )
             )
             return [tuple(r) for r in rows]  # type: ignore[misc]
@@ -296,6 +313,22 @@ def _renew(shop: Shop, line: SeededLine):  # type: ignore[no-untyped-def]
     return renew_plan_if_covered(shop.scope, line_id=line.line_id, now=T0, vat_rate_bps=VAT)
 
 
+def test_new_price_needs_new_consent(shop: Shop, engine: Engine) -> None:
+    line = shop.seed(state="expired", auto_renew=True)
+    shop.fund(line, 200_000)
+    with Session(engine) as session, session.begin():
+        session.get_one(PlanRow, line.plan_id).price_kobo = 130_000
+    assert _renew(shop, line) is None
+    assert shop.balance(line) == 200_000
+
+
+def test_no_automatic_debit_without_consent(shop: Shop) -> None:
+    line = shop.seed(state="expired")
+    shop.fund(line, 120_000)
+    assert _renew(shop, line) is None
+    assert shop.balance(line) == 120_000
+
+
 def _spent(engine: Engine, line: SeededLine) -> None:
     with Session(engine) as session, session.begin():
         add_bucket(session, line, 500, used=500)
@@ -305,7 +338,7 @@ def _spent(engine: Engine, line: SeededLine) -> None:
 def test_a_covered_plan_is_bought_again_for_a_line_that_ran_out(
     shop: Shop, engine: Engine, state: str
 ) -> None:
-    line = shop.seed(state=state)
+    line = shop.seed(auto_renew=True, state=state)
     _spent(engine, line)
     shop.fund(line, 120_000)
 
@@ -321,7 +354,7 @@ def test_a_covered_plan_is_bought_again_for_a_line_that_ran_out(
 def test_renewal_happens_once_because_the_new_bucket_has_allowance(
     shop: Shop, engine: Engine
 ) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 500_000)
 
@@ -332,7 +365,7 @@ def test_renewal_happens_once_because_the_new_bucket_has_allowance(
 
 
 def test_no_renewal_when_the_wallet_falls_short(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 99_999)
     assert _renew(shop, line) is None
@@ -341,14 +374,14 @@ def test_no_renewal_when_the_wallet_falls_short(shop: Shop, engine: Engine) -> N
 
 @pytest.mark.parametrize("state", ["active", "awaiting_activation", "suspended", "terminated"])
 def test_only_a_line_that_ran_out_is_renewed(shop: Shop, engine: Engine, state: str) -> None:
-    line = shop.seed(state=state)
+    line = shop.seed(auto_renew=True, state=state)
     _spent(engine, line)
     shop.fund(line, 500_000)
     assert _renew(shop, line) is None
 
 
 def test_no_renewal_while_allowance_is_left_or_on_its_way(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     with Session(engine) as session, session.begin():
         add_bucket(session, line, 500, used=500)
         add_bucket(
@@ -359,7 +392,7 @@ def test_no_renewal_while_allowance_is_left_or_on_its_way(shop: Shop, engine: En
 
 
 def test_no_renewal_of_a_retired_plan(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     shop.fund(line, 500_000)
     with Session(engine) as session, session.begin():
@@ -368,9 +401,38 @@ def test_no_renewal_of_a_retired_plan(shop: Shop, engine: Engine) -> None:
 
 
 def test_no_renewal_for_a_line_with_no_wallet_or_no_line(shop: Shop, engine: Engine) -> None:
-    line = shop.seed(state="out_of_data")
+    line = shop.seed(auto_renew=True, state="out_of_data")
     _spent(engine, line)
     assert _renew(shop, line) is None
     assert renew_plan_if_covered(shop.scope, line_id=999, now=T0, vat_rate_bps=VAT) is None
     with Session(engine) as session:
         assert session.scalar(select(func.count(LedgerEntry.entry_id))) == 0
+
+
+def test_a_purchase_texts_the_customer_once_in_the_same_transaction(
+    shop: Shop, engine: Engine
+) -> None:
+    line = shop.seed()
+    with Session(engine) as session, session.begin():
+        bundle_id = add_bundle(session, price_kobo=30_000, data_bytes=2_000_000_000, days=7)
+    shop.fund(line, 50_000)
+
+    shop.buy(line, kind=OfferKind.BUNDLE, offer_id=bundle_id)
+    shop.buy(line, kind=OfferKind.BUNDLE, offer_id=bundle_id)  # the same reference: a replay
+
+    [bucket] = shop.buckets()
+    assert shop.sms() == [
+        (
+            "purchase",
+            f"purchase:{bucket.bucket_id}",
+            "Test bundle is active: 2GB until 9 Nov. Balance N200. Text MENU to 555.",
+        )
+    ]
+
+
+def test_a_refused_purchase_texts_nothing(shop: Shop) -> None:
+    line = shop.seed()
+    shop.fund(line, 1_000)
+    with pytest.raises(InsufficientFunds):
+        shop.buy(line)
+    assert shop.sms() == []

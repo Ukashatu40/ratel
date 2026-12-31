@@ -40,6 +40,8 @@ def wire(n: int, *, frm: str = A, to: str = B, **changes: object) -> dict[str, o
         "answered_at": start + 5,
         "ended_at": start + 60,
         "end_reason": "completed",
+        "sip_code": 200,
+        "route_attempts": None,  # an on-net call: no carrier
     }
     return {**body, **changes}
 
@@ -74,6 +76,61 @@ def test_posting_a_call_again_overwrites_it(client: TestClient) -> None:
     post(client, wire(1))
     records = get(client).json()["records"]
     assert records == [wire(1)]
+
+
+def test_an_agent_that_sends_no_code_is_still_accepted_and_does_not_erase_one(
+    client: TestClient,
+) -> None:
+    old = wire(1)
+    del old["sip_code"]
+    assert post(client, old).status_code == 200
+    assert get(client).json()["records"] == [wire(1, sip_code=None)]
+    post(client, wire(1))
+    post(client, old)  # the same outcome again, without its code: the code stays
+    assert get(client).json()["records"] == [wire(1)]
+    changed = {**old, "answered_at": None, "end_reason": "failed"}
+    post(client, changed)  # another outcome: the old code would be wrong
+    assert get(client).json()["records"] == [{**changed, "sip_code": None}]
+
+
+def test_the_route_is_kept_and_a_resend_without_it_does_not_erase_it(client: TestClient) -> None:
+    assert post(client, wire(1, route_attempts="ICN=503,MKEL=200")).status_code == 200
+    assert get(client).json()["records"] == [wire(1, route_attempts="ICN=503,MKEL=200")]
+    old = wire(1)
+    del old["route_attempts"]
+    post(client, old)  # an agent from before the route sends the call again
+    post(client, wire(1))  # or sends it with none
+    assert get(client).json()["records"] == [wire(1, route_attempts="ICN=503,MKEL=200")]
+    post(client, wire(1, route_attempts="MKEL=200"))  # a newer word replaces it
+    assert get(client).json()["records"] == [wire(1, route_attempts="MKEL=200")]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "ICN=",
+        "ICN=99",
+        "ICN=700",
+        "=200",
+        "ICN,",
+        "IC N",
+        "ICN;DROP",
+        "ABCDEFGHIJKLM",  # thirteen characters
+        ",".join(["A=200"] * 7),  # seven carriers
+        123,
+    ],
+)
+def test_a_route_that_is_not_carriers_with_their_codes_is_refused(
+    client: TestClient, bad: object
+) -> None:
+    assert post(client, wire(1, route_attempts=bad)).status_code == 422
+    assert get(client).json()["records"] == []
+
+
+@pytest.mark.parametrize("code", [99, 700, -1, "408", True, 408.5])
+def test_a_code_that_is_not_one_is_refused(client: TestClient, code: object) -> None:
+    assert post(client, wire(1, sip_code=code)).status_code == 422
 
 
 def test_one_bad_record_rejects_the_whole_batch(client: TestClient) -> None:
@@ -152,3 +209,22 @@ def test_times_out_of_order_are_stored_in_order_and_the_rest_of_the_batch_is_kep
     records = get(client).json()["records"]
     assert [r["call_id"] for r in records] == ["call-001", "call-002"]
     assert records[1]["ended_at"] == records[1]["started_at"]  # raised to the start
+
+
+@pytest.mark.parametrize("path", ["/v1/calls", "/v1/usage"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from=0&from=1&to=2",
+        "from=0&to=1&to=2",
+        "from=%5B%5D&from=0.0&from=0.0&to=0&cursor=0",
+        "from=0&to=1&cursor=a&cursor=b",
+    ],
+)
+def test_a_query_parameter_given_twice_is_refused(
+    client: TestClient, path: str, query: str
+) -> None:
+    # FastAPI would quietly keep the last value. Schemathesis found it on 2026-12-05.
+    res = client.get(f"{path}?{query}", headers=AUTH)
+    assert res.status_code == 422
+    assert "more than once" in res.json()["error"]["message"]

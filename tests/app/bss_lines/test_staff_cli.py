@@ -126,3 +126,30 @@ def test_set_role_refuses_an_unknown_account_or_role(
     assert run(monkeypatch, "set-role", "--email", "x@example.test", "--role", "noc") == 1
     with pytest.raises(SystemExit):
         run(monkeypatch, "set-role", "--email", "x@example.test", "--role", "root")
+
+
+def test_every_change_is_in_the_history_and_a_reset_drops_a_setup_code(
+    database: sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who = ("--email", "h@example.test")
+    run(monkeypatch, "create", *who, "--name", "H", "--role", "agent", "--password-stdin")
+    with database() as session, session.begin():
+        session.execute(text("UPDATE staff_user SET setup_code_hash = 'x'"))
+    run(monkeypatch, "set-role", *who, "--role", "agent")  # already so: not a change
+    run(monkeypatch, "set-role", *who, "--role", "noc")
+    run(monkeypatch, "enable", *who)  # already so
+    run(monkeypatch, "disable", *who)
+    run(monkeypatch, "enable", *who)
+    run(monkeypatch, "reset-password", *who, "--password-stdin")
+    with database() as session:
+        rows = session.execute(text("SELECT action, detail, actor FROM desk_audit ORDER BY id"))
+        history = [tuple(r) for r in rows]
+        code = session.execute(text("SELECT setup_code_hash FROM staff_user")).scalar_one()
+    assert history == [
+        ("account_created", "agent", "staff_cli"),
+        ("role_changed", "agent to noc", "staff_cli"),
+        ("account_disabled", "", "staff_cli"),
+        ("account_enabled", "", "staff_cli"),
+        ("password_reset", "", "staff_cli"),
+    ]
+    assert code is None

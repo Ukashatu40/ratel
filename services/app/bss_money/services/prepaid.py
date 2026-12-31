@@ -36,8 +36,9 @@ from app.bss_money.domain.prepaid import (
 from app.bss_money.domain.purchase import split_vat
 from app.bss_money.domain.voice import national_msisdn
 from app.bss_money.repositories.ports import PrepaidRepositories, PrepaidScope
-from app.bss_money.services.catalogue import settings_or_default
+from app.bss_money.services.catalogue import settings_or_default, voice_settings
 from common.logging import log_event
+from common.timeutil import to_epoch
 
 log = logging.getLogger("ratel.bss.money.prepaid")
 
@@ -73,7 +74,9 @@ def authorize_call(
     charge_from: datetime | None,
     now: datetime,
     own_prefixes: tuple[str, ...] = (),
+    unbilled_offnet: frozenset[str] = frozenset(),
 ) -> CallDecision:
+    """`unbilled_offnet`: test SIMs with no line that may still call other networks (234 forms)."""
     if is_free_number(dialled, free_numbers):
         return _logged(CallDecision(True, 0, CallReason.FREE_NUMBER), None)
     caller_msisdn = national_msisdn(digits(caller))
@@ -82,7 +85,13 @@ def authorize_call(
         if not _charging(charge_from, now):
             return _logged(CallDecision(True, 0, CallReason.CHARGING_OFF), None)
         if line is None:
-            return _logged(CallDecision(True, 0, CallReason.NOT_BILLED), None)
+            # Nobody pays for a call from a SIM with no line. To one of ours that costs nothing;
+            # to another network the carrier bills Ratelplus, so only named test SIMs may.
+            if caller_msisdn in unbilled_offnet or _on_net(
+                repositories, digits(dialled), own_prefixes
+            ):
+                return _logged(CallDecision(True, 0, CallReason.NOT_BILLED), None)
+            return _logged(CallDecision(False, 0, CallReason.OFF_NET_NOT_BILLED), None)
         if line.state not in _CAN_SPEND:
             return _logged(CallDecision(False, 0, CallReason.LINE_NOT_IN_SERVICE), line.line_id)
         existing = repositories.prepaid.reservation(call_id)
@@ -90,7 +99,7 @@ def authorize_call(
             return _logged(
                 CallDecision(True, existing.max_seconds, CallReason.LIMITED), line.line_id
             )
-        settings = settings_or_default(repositories.catalogue)
+        settings = voice_settings(repositories.catalogue, to_epoch(now))
         on_net = _on_net(repositories, digits(dialled), own_prefixes)
         rate = settings.voice_onnet_kobo_per_min if on_net else settings.voice_offnet_kobo_per_min
         decision, reserve = limited_call(_available(repositories, line.line_id, now), rate)
@@ -99,6 +108,7 @@ def authorize_call(
                 call_id=call_id,
                 line_id=line.line_id,
                 rate_kobo_per_min=rate,
+                on_net=on_net,
                 max_seconds=decision.max_seconds,
                 reserved_kobo=reserve,
                 expires_at=now

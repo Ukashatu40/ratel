@@ -1,6 +1,6 @@
 import { ApiError } from "../../lib/api";
 import { formatNaira } from "../../lib/format";
-import { mockAddLine, mockFindLine, mockNextLineId, mockSetLineState } from "../lines/mock";
+import { mockAddLine, mockFindLine, mockNextLineId, mockRouterLines, mockSetLineState } from "../lines/mock";
 import type { CreatedLine, CreateLineRequest, Customer, FreeSim, NewCustomer, Plan, Purchase, Wallet } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,13 +27,16 @@ export async function mockCreateCustomer(input: NewCustomer): Promise<Customer> 
   return c;
 }
 
-export const mockSims: FreeSim[] = [0, 1, 2, 3, 4, 5].map((i) => ({ iccid: `89234000000000${12345 + i}`, imsi: `6210000000001${50 + i}`, batch: "SIM-2026-007" }));
+// Each SIM's IMSI ends in its number's ten digits (pairing.ts). The last one's number, ...0155, is in use in the stock mock.
+export const mockSims: FreeSim[] = [0, 1, 2, 3, 4, 5].map((i) => ({ iccid: `892340007000000${150 + i}`, imsi: `621007000000${150 + i}`, batch: "SIM-2026-007" }));
 export const mockNumbers = ["2347000000150", "2347000000151", "2347000000152", "2347000000153", "2347000000154"]; // the stored form: digits, international, no plus
 
+export const mockWelcomePlan: Plan = { planId: "6", name: "Ratel Week", priceKobo: 70_000, validityDays: 7, dataBytes: 3_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "stop", slowUlMbps: 0, slowDlMbps: 0 };
 export const mockPlans: Plan[] = [
   { planId: "1", name: "Weekly 2GB", priceKobo: 120_000, validityDays: 7, dataBytes: 2_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "slow", slowUlMbps: 0.5, slowDlMbps: 1 },
   { planId: "2", name: "Starter 5GB", priceKobo: 350_000, validityDays: 30, dataBytes: 5_000_000_000, speedUlMbps: 10, speedDlMbps: 20, onExhaustion: "slow", slowUlMbps: 0.5, slowDlMbps: 1 },
   { planId: "3", name: "Family 20GB", priceKobo: 980_000, validityDays: 30, dataBytes: 20_000_000_000, speedUlMbps: 20, speedDlMbps: 40, onExhaustion: "stop", slowUlMbps: 0, slowDlMbps: 0 },
+  mockWelcomePlan,
 ];
 
 // ---- the sale: wallets in memory, and the lines themselves in the lines mock, so the whole journey runs without a backend ----
@@ -53,6 +56,7 @@ export async function mockCreateLine(req: CreateLineRequest): Promise<CreatedLin
   const sim = mockSims.find((s) => s.iccid === req.iccid);
   const customer = mockCustomers.find((c) => c.id === req.customerId);
   const lineId = mockNextLineId();
+  if (req.routerDevice) mockRouterLines.add(lineId);
   const imsi = sim?.imsi ?? "621000000000150";
   mockAddLine({
     lineId, planId: req.planId, imsi, iccid: req.iccid, msisdn: req.msisdn, customerName: customer?.name ?? "Customer",
@@ -87,10 +91,29 @@ export async function mockBuyPlan(lineId: number, planId: string): Promise<Purch
   return { priceKobo: plan.priceKobo, netKobo: net, vatKobo: plan.priceKobo - net, balanceKobo: w.balanceKobo, validTo: Math.floor(Date.now() / 1000) + plan.validityDays * 86400, replayed: false };
 }
 
-export async function mockActivateLine(lineId: number): Promise<CreatedLine> {
+// A later purchase (renewal or bundle). The key is the purchase's identity, as in the API: a repeat debits nothing more.
+const paid = new Map<string, Purchase>();
+export async function mockBuyOffer(lineId: number, offer: { priceKobo: number; validityDays: number }, key: string): Promise<Purchase> {
+  await wait(400);
+  const w = walletOf(lineId);
+  const earlier = paid.get(`${lineId}:${key}`);
+  if (earlier) return { ...earlier, balanceKobo: w.balanceKobo, replayed: true };
+  if (w.balanceKobo < offer.priceKobo) throw new ApiError(409, "insufficient_funds", `The wallet is short by ${formatNaira(offer.priceKobo - w.balanceKobo)}`);
+  w.balanceKobo -= offer.priceKobo;
+  const net = Math.round((offer.priceKobo * 1000) / 1075); // 7.5% VAT inside the price
+  const done: Purchase = { priceKobo: offer.priceKobo, netKobo: net, vatKobo: offer.priceKobo - net, balanceKobo: w.balanceKobo, validTo: Math.floor(Date.now() / 1000) + offer.validityDays * 86400, replayed: false };
+  paid.set(`${lineId}:${key}`, done);
+  return done;
+}
+
+export async function mockActivateLine(lineId: number, welcome = false): Promise<CreatedLine> {
   await wait(700);
   const w = walletOf(lineId);
   const line = mockFindLine(lineId)!;
+  if (welcome && line.state === "awaiting_activation" && line.planId === mockWelcomePlan.planId && !w.bought) {
+    w.balanceKobo += 50_000;
+    w.bought = true;
+  }
   if (!w.bought) throw new ApiError(409, "conflict", "The line has no paid-for allowance yet");
   const expiresAt = Math.floor(Date.now() / 1000) + planOf(line.planId).validityDays * 86400;
   mockSetLineState(lineId, "active", expiresAt);
@@ -99,3 +122,8 @@ export async function mockActivateLine(lineId: number): Promise<CreatedLine> {
 
 // A plan by id, whatever its state: the line page needs the price of the plan a line is waiting on.
 export const mockGetPlan = async (planId: string): Promise<Plan | null> => mockPlans.find((p) => p.planId === planId) ?? null;
+
+export function mockFirstPlanStatus(lineId: number) {
+  if (mockFindLine(lineId)?.state === "active") return "active";
+  return walletOf(lineId).bought ? "paid" : "unpaid";
+}

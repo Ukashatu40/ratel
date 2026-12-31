@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from app.network_watch.domain.registrations import RegistrationWatch
 from app.network_watch.domain.reports import EnbState, Host, Report
 
 
@@ -15,12 +16,16 @@ from app.network_watch.domain.reports import EnbState, Host, Report
 class StoredReport:
     report: Report
     received_at: datetime
+    # voice only: the registrations watch kept with its report (domain/registrations.py)
+    watch: RegistrationWatch | None = None
 
 
 class NetworkRepository(Protocol):
     def report_of(self, host: Host, lock: bool = False) -> StoredReport | None: ...
 
-    def save_report(self, report: Report, received_at: datetime) -> None: ...
+    def save_report(
+        self, report: Report, received_at: datetime, watch: RegistrationWatch | None = None
+    ) -> None: ...
 
     def reports(self) -> Sequence[StoredReport]: ...
 

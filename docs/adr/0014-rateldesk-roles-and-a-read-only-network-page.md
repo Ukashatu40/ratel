@@ -1,6 +1,6 @@
 # ADR 0014: RatelDesk is scoped by role, and the network is shown read-only
 
-- **Status:** Accepted (project lead, 2026-11-28)
+- **Status:** Accepted (project lead, 2026-11-28). [ADR 0021](0021-the-noc-sees-every-call.md) lets `noc` see calls, since 2026-12-30.
 - **Date:** 2026-11-28
 - **Deciders:** the project lead
 - **Related:** [PRODUCT_RULES.md](../PRODUCT_RULES.md) (staff access), [SECURITY_AND_PRIVACY.md](../SECURITY_AND_PRIVACY.md), [runbooks/rateldesk.md](../runbooks/rateldesk.md), [runbooks/bss-app.md](../runbooks/bss-app.md)
@@ -30,7 +30,7 @@ and `view_device_location` (which cell site a phone is on, with its IMEI). The t
 | --- | --- | --- | --- | --- |
 | Read customers, lines, plans, stock, money | yes | yes | lines and plans only | yes |
 | Sell, register, activate, suspend | yes | yes | no | no |
-| KYC decisions, terminate, catalogue, vouchers | no | yes | no | no |
+| KYC decisions, terminate, catalogue, vouchers, adding SIMs and numbers to stock (`manage_stock`, 2026-12-07) | no | yes | no | no |
 | Network page, where a phone is | no | yes | yes | no |
 
 `GET /v1/auth/me` returns the person's permissions. RatelDesk draws its menu, its pages and every

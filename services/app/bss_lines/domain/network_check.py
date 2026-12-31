@@ -10,13 +10,15 @@ What each RatelBSS state expects of RatelLink (PRODUCT_RULES.md, line lifecycle)
   has never heard of the IMSI).
 - active: in service, the line's number, the ims APN, the internet APN at the plan's speeds.
 - out_of_data: in service with the ims APN; the internet APN at the plan's slow speeds when the plan
-  slows, or no internet APN when it stops.
-- expired: in service with the ims APN and no internet APN (decided 2026-11-30). A line that expired
-  before that was deactivated, so it shows `not_in_service` until it is renewed.
+  slows, or the retained data APN when the gate stops it.
+- expired: both APNs stay provisioned. The separate data gate blocks internet (ADR 0016).
 
 Speeds are compared only where the internet APN is expected: RatelLink keeps the last speeds it
 wrote when the internet is turned off. RatelLink reports what it last wrote, not what the phone
 has now: a change reaches the phone at its next attach (CHG-6).
+
+"The internet APN" here is the data APN. It was named `internet` until 2026-12-04 and is now
+`ratelplus.net` (ADR 0017); RatelLink may report either name while the rename is under way.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from enum import StrEnum
 
 from app.bss_lines.domain.state_machine import LineState
 
-INTERNET = "internet"
+DATA_APNS = ("ratelplus.net", "internet")  # the data APN, new name first (ADR 0017)
 IMS = "ims"
 
 
@@ -85,7 +87,7 @@ def differences(
     if IMS not in view.apns:
         found.append(Difference.NO_CALLS)
 
-    speeds: tuple[float | None, float | None] | None  # None: no internet APN expected
+    speeds: tuple[float | None, float | None] | None  # None: data gated, ignore nominal speeds
     if state is LineState.ACTIVE:
         speeds = (plan.speed_ul_mbps, plan.speed_dl_mbps)
     elif state is LineState.OUT_OF_DATA and plan.on_exhaustion == "slow":
@@ -93,12 +95,11 @@ def differences(
     else:  # out of data on a plan that stops, or expired
         speeds = None
 
-    has_internet = INTERNET in view.apns
-    if speeds is None:
-        if has_internet:
-            found.append(Difference.INTERNET_ON)
-    elif not has_internet:
+    has_internet = any(apn in DATA_APNS for apn in view.apns)
+    if not has_internet:
         found.append(Difference.INTERNET_OFF)
-    elif not (_same(view.speed_ul_mbps, speeds[0]) and _same(view.speed_dl_mbps, speeds[1])):
+    elif speeds is not None and not (
+        _same(view.speed_ul_mbps, speeds[0]) and _same(view.speed_dl_mbps, speeds[1])
+    ):
         found.append(Difference.SPEEDS)
     return found

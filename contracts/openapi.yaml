@@ -153,6 +153,46 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{imsi}/router-mode:
+    post:
+      tags: [RatelLink]
+      operationId: link_set_router_mode
+      summary: Give the line an attach-only session first, for fixed wireless routers (ADR 0019).
+      description: |
+        Some fixed wireless routers (desk phones with WiFi) attach without naming an APN, then ask
+        for the data APN again for their WiFi; the core refuses a second session on one APN, so
+        the WiFi never gets internet. On a router line the subscriber document starts with an
+        `attach` session (its own address from RATEL_LINK_ATTACH_POOL, no internet: core-up drops
+        its traffic), so the router's request opens the data session on the line's usual address.
+        Metering and the data gate are unchanged. Activation, data changes and deactivation keep
+        the setting. On an active line the change reaches the phone at its next attach; on a
+        provisioned line only the setting is recorded. Repeating a request changes nothing. 404
+        for an unknown IMSI, 409 when RatelLink records the line as active but the network has no
+        record for it, 503 when no attach pool is configured or no address is free.
+      parameters:
+        - $ref: "#/components/parameters/Imsi"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouterModeRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/OkEmpty"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{imsi}/deactivate:
     post:
       tags: [RatelLink]
@@ -209,7 +249,7 @@ paths:
               example:
                 status: active
                 msisdn: "2340000000001"
-                apns: [internet, ims]
+                apns: [ratelplus.net, ims]
                 ue_ip: "10.45.0.2"
                 speed_ul_mbps: 5
                 speed_dl_mbps: 10
@@ -298,6 +338,43 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/data-blocks:
+    get:
+      tags: [RatelMeter]
+      operationId: meter_get_data_blocks
+      summary: The lines whose internet core-up must stop.
+      description: |
+        The IMSIs of every line whose data is stopped (ADR 0016): the plan ended (`expired`), or the
+        allowance is used up on a plan that stops data (`out_of_data`, `on_exhaustion` `stop`). The
+        RatelMeter agent on core-up reads it every 30 seconds and after purchase notifications, turns the IMSIs into
+        addresses with `link_list_assignments`, and drops those addresses' internet traffic, except
+        DNS and HTTPS to the RatelPay page. Calls and texts are never affected. `version` changes
+        exactly when the list does. Sorted, each IMSI once. Same key as `meter_ingest_usage`; the
+        proxy lets only core-up and the office reach it. Not cached (`Cache-Control: no-store`).
+        With watch, wait up to 15 seconds for a different purchase cursor. A 204 response is
+        only a hint to fetch the full list again. It never authorizes internet access.
+      parameters:
+        - name: watch
+          in: query
+          required: false
+          description: Pass start to initialize, then the last X-Ratel-Gate-Cursor.
+          schema: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        "200":
+          description: The lines whose data is stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataBlockList"
+        "204":
+          description: Current purchase cursor, unchanged on timeout. No subscriber data.
+          headers:
+            X-Ratel-Gate-Cursor:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/calls:
     post:
       tags: [RatelMeter]
@@ -321,6 +398,37 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/OkEmpty"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    put:
+      tags: [RatelMeter]
+      operationId: meter_replace_live_calls
+      summary: The calls going on now (ADR 0022). Every minute.
+      description: |
+        Sent by the meter agent's call mode on the voice VM: every answered call that has not ended. The list
+        replaces the one before it, so a call that is not in it is over; an empty list means nobody is talking.
+        No history is kept. A list older than the one kept is ignored (`kept: false`), so a repeat or a late one
+        changes nothing. `taken_at` in the future counts as now. A `call_id` given twice: the last one counts.
+        Personal data: the numbers and the Call-ID are never logged.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveCallReport"
+      responses:
+        "200":
+          description: Kept, or ignored as older than the list kept.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkReportKept"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -430,6 +538,258 @@ paths:
                 $ref: "#/components/schemas/StaffMe"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/auth/password:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_staff_set_password
+      security: []
+      summary: Choose a password with a one-time setup code.
+      description: |
+        For a new account, or one whose password an admin reset. The person types their email, the
+        setup code their admin gave them and a password only they know. On success the code is used
+        up and they sign in as usual (`bss_staff_login`); this does not sign them in.
+        Every refusal about the account or the code (unknown email, wrong, used or expired code,
+        disabled account) is the same `401`. A password that breaks the policy (12 to 256
+        characters, not a few repeated ones) is `422` and does not use up the code. Open by
+        definition, like sign-in; the proxy limits its rate per address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffSetPasswordRequest"
+      responses:
+        "204":
+          description: The password is set.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_staff
+      security:
+        - StaffSession: []
+      summary: Every RatelDesk account, by name.
+      description: |
+        Needs `read_staff` (admin and auditor). Disabled accounts are included. Not paged: the team
+        is small. Never holds a password, a hash or a setup code.
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_create_staff
+      security:
+        - StaffSession: []
+      summary: Add a staff account. Admin action.
+      description: |
+        Needs `manage_staff`. The admin never chooses or sees the person's password: the answer
+        holds a one-time `setup_code`, valid for 24 hours, which the admin gives to that person
+        (`bss_staff_set_password`). The account cannot sign in until then.
+        The code is stored only as a hash, so repeating the call with the same key returns the
+        account with `setup_code` null; if the code was lost, use `bss_reset_staff_password`.
+        `409` when an account with that email exists. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffCreateRequest"
+      responses:
+        "201":
+          description: The account, and its setup code once.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffWithSetupCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff/{staff_id}/access:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_staff_access
+      security:
+        - StaffSession: []
+      summary: Change an account's role, or disable or enable it. Admin action.
+      description: |
+        Needs `manage_staff`. Send only what changes, so one admin's old page cannot undo what
+        another just did. A change of role, or disabling, ends that person's sessions at once.
+        Asking for what is already so changes nothing and writes nothing.
+        `409` for the admin's own account, and for a change that would leave no active admin.
+        Accounts are never deleted: the audit log names them. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/StaffId"
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffAccessRequest"
+      responses:
+        "200":
+          description: The account, with the change applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffMember"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/staff/{staff_id}/password-reset:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_reset_staff_password
+      security:
+        - StaffSession: []
+      summary: Replace an account's password with a new setup code. Admin action.
+      description: |
+        Needs `manage_staff`. The old password and any earlier setup code stop working, a lockout is
+        cleared and every session of that account ends. The answer holds a new `setup_code` under
+        the same rules as `bss_create_staff`: valid for 24 hours, null when the call is repeated.
+        `409` for the admin's own account and for a disabled one. Written to the audit log.
+      parameters:
+        - $ref: "#/components/parameters/StaffId"
+        - $ref: "#/components/parameters/RequiredStaffIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffPasswordResetRequest"
+      responses:
+        "200":
+          description: The account, and its new setup code once.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffWithSetupCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/audit:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_audit
+      security:
+        - StaffSession: []
+      summary: Who changed what, across RatelDesk, newest first. Read-only.
+      description: |
+        Needs `read_staff` (admin and auditor). One list over the histories RatelBSS already keeps
+        (customers, lines, catalogue, vouchers), the staff account changes above, stock imports and
+        report downloads. Nothing here edits or removes an entry.
+        A target is a type and an id, never a customer's name, phone number or card number: the
+        page links to the record, which checks its own permission. `reason` is what staff typed and
+        may hold personal data, so it is not searchable here.
+        There is no total, because counting every history on each page is slow.
+        SIM and number imports and NCC report downloads are in it from the release that added this
+        operation: counts and the month only, never an identifier or what a report holds.
+      parameters:
+        - name: area
+          in: query
+          required: false
+          description: Only this kind of record. Absent means all.
+          schema:
+            $ref: "#/components/schemas/AuditArea"
+        - name: actor_kind
+          in: query
+          required: false
+          description: Only changes made by staff, by the system's own jobs, or by customers (self-care).
+          schema:
+            $ref: "#/components/schemas/AuditActorKind"
+        - name: staff_id
+          in: query
+          required: false
+          description: Only changes made by this staff member.
+          schema:
+            type: integer
+            minimum: 1
+        - name: from
+          in: query
+          required: false
+          description: Unix epoch seconds, UTC, included.
+          schema:
+            type: integer
+            minimum: 0
+        - name: to
+          in: query
+          required: false
+          description: Unix epoch seconds, UTC, not included.
+          schema:
+            type: integer
+            minimum: 0
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: One page of the audit log.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
   /v1/customers:
@@ -582,6 +942,84 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/customers/{customer_id}/nin-check:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_check_nin
+      security:
+        - StaffSession: []
+      summary: Check the customer's NIN with BIA; verify KYC automatically on a match.
+      description: |
+        Decided 2026-12-14: a match of name and date of birth against the NIMC record verifies a
+        `pending` customer, with `bia` as the actor in the history. A mismatch changes nothing: an
+        admin decides with `bss_decide_kyc`. Each lookup is charged to the BIA wallet, so no lookup
+        is made for a customer without a date of birth (`no_dob`), without an 11-digit NIN
+        (`not_a_nin`), or checked in the last ten minutes (`too_soon`). Staff who may register
+        customers may ask. `503` when BIA_API_KEY is not set on the server. A repeat within ten
+        minutes, with or without the same Idempotency-Key, answers `too_soon` and is not charged.
+      parameters:
+        - $ref: "#/components/parameters/CustomerId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NinCheck"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/reports/ncc-kyc:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_ncc_kyc_report
+      security:
+        - StaffSession: []
+      summary: The NCC monthly KYC report for one month, as an Excel file. Admin only.
+      description: |
+        Decided 2026-12-14. One row per NIN of a customer whose KYC is verified, whose NIN matched
+        NIMC through BIA in the month (Africa/Lagos), and who has at least one number not
+        terminated. Several numbers of one NIN share a cell. Columns, in order: S/NO, RATEL NUMBER,
+        NIN, VERIFICATION STATUS (always Match), NIMC FIRST NAME, NIMC LAST NAME, NIMC MIDDLE NAME,
+        GENDER, DATE OF BIRTH, STATE OF ORIGIN, LGA, CONTACT PHONE NUMBER (typed at registration),
+        ADDRESS (from NIMC), REGISTRATION STATUS (Completed once a line was activated, else
+        Pending), REGISTRATION MODE (Agent: every registration is made in RatelDesk), VERIFIED AT,
+        COMPLETED AT (the first activation). Times are WAT. Every cell is text, so leading zeros
+        stay. Personal data: each download is in the audit log (`bss_list_audit`) with who and which
+        month, never the content.
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/customers/{customer_id}/history:
     get:
       tags: [RatelBSS]
@@ -590,8 +1028,8 @@ paths:
         - StaffSession: []
       summary: What was done to a customer's record, and by whom (ACC-3).
       description: |
-        Newest first. Read-only. `action` is `registered`, `kyc_verified` or `kyc_rejected`.
-        `actor` is `staff:<staff_id>`. TODO(contract): whether RatelDesk is to see the staff
+        Newest first. Read-only. `action` is `registered`, `kyc_verified`, `kyc_rejected` or
+        `nin_checked`. `actor` is `staff:<staff_id>`, or `bia` for a verification by the NIN check. TODO(contract): whether RatelDesk is to see the staff
         member's name instead of the id (see `bss_get_line_history`).
       parameters:
         - $ref: "#/components/parameters/CustomerId"
@@ -648,10 +1086,19 @@ paths:
         Returns SIMs in state `in_stock`. Never returns Ki or OPc: SIM stock in RatelBSS holds
         ICCID, IMSI and batch only (PRODUCT_RULES.md, SIMs).
       parameters:
+        - name: suffix
+          in: query
+          required: false
+          description: Last digits of the ICCID or paired number (234 and the last ten IMSI digits). Applied across all free SIMs before the limit.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 20
+            pattern: "^[0-9]+$"
         - name: limit
           in: query
           required: false
-          description: TODO(contract) - page size for stock lists, and the cursor to use.
+          description: Maximum matching SIMs to return, ordered by ICCID.
           schema:
             type: integer
             minimum: 1
@@ -702,6 +1149,184 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/stock/sims/summary:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_sim_stock_summary
+      security:
+        - StaffSession: []
+      summary: How many SIMs are in stock, in use and retired.
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimStockSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/stock/sims/batches:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_list_sim_batches
+      security:
+        - StaffSession: []
+      summary: SIM batches, newest first, with how many of each are in stock and in use.
+      description: |
+        A batch is the name given when its SIMs were added. `first_added_at` is when its first SIM
+        came in. At most 50 batches.
+      responses:
+        "200":
+          description: The batches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimBatchList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/stock/sims/import:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_import_sims
+      security:
+        - StaffSession: []
+      summary: Put SIMs into stock (ICCID, IMSI and batch only). Admins only.
+      description: |
+        Never a key: a SIM's Ki and OPc go to RatelLink (`POST /v1/sims`), and a body with any field
+        but `iccid`, `imsi` and `batch` is refused (`422`). All or nothing: a repeated ICCID or IMSI
+        in the list (`422`) or a SIM that clashes with one in stock, the same ICCID with another
+        IMSI or the reverse (`409`), adds nothing. A SIM already in stock exactly as given is
+        skipped, so the same list sent again changes nothing; `Idempotency-Key` is accepted and not
+        needed. New SIMs are `in_stock`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportSimsRequest"
+      responses:
+        "200":
+          description: How many were added and how many were in stock already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockAdded"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/stock/numbers/inventory:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_number_inventory
+      security:
+        - StaffSession: []
+      summary: Every number in stock, searched and filtered by state, one page at a time.
+      description: |
+        `q` is matched against the stored form (234 and ten digits) as digits: what a person types
+        works, `0806...` included. `counts` are the matching numbers per state, so the tabs can show
+        them; `total` is the number in the state asked for.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 20
+            default: ""
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, available, in_use, quarantined]
+            default: all
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        "200":
+          description: One page of numbers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NumberInventory"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/stock/numbers/import:
+    post:
+      tags: [RatelBSS]
+      operationId: desk_import_numbers
+      security:
+        - StaffSession: []
+      summary: Put numbers into stock. Admins only.
+      description: |
+        Each number in the stored form, 234 and ten digits, and in one of Ratelplus's own ranges
+        (the setting `RATEL_NUMBER_PREFIXES` on bss-app): a number outside them would be sold as a
+        line whose calls go off-net as someone else's (ADR 0018). All or nothing: a repeated number
+        or one outside the ranges (`422`) adds nothing; with no ranges set, nothing can be added
+        (`409`). A number already in stock is skipped, so the same list sent again changes
+        nothing; `Idempotency-Key` is accepted and not needed. New numbers are `available`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportNumbersRequest"
+      responses:
+        "200":
+          description: How many were added and how many were in stock already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockAdded"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ValidationError"
         default:
@@ -758,6 +1383,8 @@ paths:
         `q` matches part of the MSISDN, the ICCID or the customer's name; an exact IMSI also
         matches. TODO(contract): the fields `q` searches. Staff type personal data into `q`: the
         reverse proxy's access log must not record query strings.
+        A role without `read_customers` (network operations, ADR 0014) gets `customer_name` null,
+        and `q` does not match on names for it.
         `counts` is for the current `q`, ignoring `state`: one number per tab.
       parameters:
         - $ref: "#/components/parameters/SearchText"
@@ -818,7 +1445,7 @@ paths:
       operationId: bss_activate_line
       security:
         - StaffSession: []
-      summary: Activate a line. First plan paid for and KYC verified.
+      summary: Activate a verified, unblocked line with an included package or existing allowance.
       description: |
         Calls RatelLink's `/activate` with the plan's speeds and voice true (PRODUCT_RULES.md,
         Line lifecycle). Only the state machine calls RatelLink; each transition writes an audit
@@ -827,9 +1454,11 @@ paths:
         `Idempotency-Key` (PRODUCT_RULES.md, failure in the middle of a transition).
         A line whose `kyc_status` is not `verified`, or that is not in `awaiting_activation`,
         answers `409` (the line is in a state where it cannot be activated).
-        A line with no paid-for allowance answers `409` too: it must hold an allowance with data
-        left that has not expired (one that starts later counts). A plan is bought with
-        `bss_buy_offer`. TODO(PRD): how the first plan is paid for at the counter.
+        When welcome is true, the line must use the configured on-sale 3 GB / 7 day profile
+        and have no allowance history. First activation includes 3 GB for 7 days and 50000 kobo
+        of prepaid airtime once, with no purchase, VAT or wallet debit. Otherwise an existing
+        usable allowance is required. Ineligible requests return 409. Retrying a successful
+        activation with the original key never grants further benefits.
       parameters:
         - $ref: "#/components/parameters/LineId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -842,6 +1471,209 @@ paths:
       responses:
         "200":
           description: Activated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/router-mode:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_line_router_mode
+      security:
+        - StaffSession: []
+      summary: Mark a line as a desk phone with WiFi, or not (ADR 0019).
+      description: |
+        Calls RatelLink's `link_set_router_mode` first; if it refuses, nothing changes (`502`, like
+        activation).
+        Anyone who can sell lines may do it, to fix a wrong choice at the counter (decided
+        2026-12-19). The phone picks it up at its next attach (power it off and on). A real change
+        is in the line's history; a repeat changes nothing. A terminated line answers `409`.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RouterModeLineRequest"
+      responses:
+        "200":
+          description: The line, with the new setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Line"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/interconnect:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_interconnect
+      security: [{StaffSession: []}]
+      summary: Read outgoing interconnect permission, including eligibility.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: Current interconnect choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Interconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_line_interconnect
+      security: [{StaffSession: []}]
+      summary: Admin only. Set outgoing voice access for subsequent calls to other networks.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InterconnectChange"
+      responses:
+        "200":
+          description: Current interconnect choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Interconnect"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/renewal:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_desk_renewal
+      security: [{StaffSession: []}]
+      summary: Get automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_desk_renewal
+      security: [{StaffSession: []}]
+      summary: Set automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenewalChange"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/plan:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_change_line_plan
+      security:
+        - StaffSession: []
+      summary: Move a line to another plan on sale.
+      description: |
+        Changes which plan the line is on: the plan "Renew plan" and automatic renewal buy, the
+        line's speeds, and what happens when its data runs out. It moves no money and gives no
+        data; buying the new plan is `bss_buy_offer` afterwards.
+        Calls RatelLink's `/data` with the new plan's speeds first when the line's state has speeds
+        of its own (`active`, or `out_of_data` on a plan that slows); if RatelLink refuses, nothing
+        changes (`502`, like activation). In the other states nothing is sent: bringing the line
+        back already sends the plan's speeds. The phone picks new speeds up at its next attach.
+        Anyone who can sell a plan may do it (decided 2026-12-20). Only a plan on sale can be
+        chosen (`409` for a retired plan, `404` for none). A real change is in the line's history;
+        a line already on the plan, and a repeat, change nothing. A terminated line answers `409`.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeLinePlanRequest"
+      responses:
+        "200":
+          description: The line, on the plan asked for.
           content:
             application/json:
               schema:
@@ -1065,7 +1897,8 @@ paths:
         Newest first by `started_at`, with `next_cursor` for the rest (500 records per response).
         `from` and `to` are both inclusive and filter on `started_at`. `next_cursor` is opaque; send
         it back unchanged.
-        Call records are personal data: same access rules as customer records.
+        Call records are personal data: same access rules as customer records, so the role needs
+        `read_customers` (403 otherwise).
         The fields RatelDesk's call tab used to show beyond the record (`qci1Bearer`) are not in
         the record and are not added here.
       parameters:
@@ -1100,6 +1933,7 @@ paths:
       description: |
         The two numbers are equal while the books are right (ADR 0009); showing both is how a
         mismatch is seen. A line that exists but has no wallet yet answers zero for both.
+        The role needs `read_finance` (403 otherwise).
       parameters:
         - $ref: "#/components/parameters/LineId"
       responses:
@@ -1109,6 +1943,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/LineWallet"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/receipts:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_line_receipts
+      security:
+        - StaffSession: []
+      summary: Posted recharges, plan and bundle purchases, renewals and welcome credits.
+      description: |
+        Staff with read_finance only. Newest posting first. Each purchase includes its own
+        VAT once. Balances include all other ledger movements, even outside the filter.
+        Each new purchase and welcome credit links to its exact allowance. Older receipts
+        without a link omit the offer details. References are safe Desk identifiers.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - in: query
+          name: kind
+          description: Purchase includes automatic renewals. Renewal selects those alone.
+          schema: {type: string, enum: [all, top_up, purchase, renewal, welcome], default: all}
+        - in: query
+          name: start
+          description: Inclusive UTC epoch second.
+          schema: {type: integer, minimum: 0, maximum: 253402300799}
+        - in: query
+          name: end
+          description: Exclusive UTC epoch second.
+          schema: {type: integer, minimum: 0, maximum: 253402300799}
+        - in: query
+          name: q
+          description: Match the offer name, channel or Desk receipt number.
+          schema: {type: string, maxLength: 80}
+        - in: query
+          name: before
+          description: Use next_before for the next page. Omit for the newest page.
+          schema: {type: integer, minimum: 1, maximum: 9223372036854775807}
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+      responses:
+        "200":
+          description: One page of this line's receipts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LineReceiptPage"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1194,6 +2082,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/lines/{line_id}/complimentary-bundles:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_grant_data
+      security: [{StaffSession: []}]
+      summary: Grant an on-sale data bundle once as Super Admin without debiting airtime.
+      description: |
+        Requires grant_data and the staff CSRF header. The confirmed bundle terms must
+        still match the catalogue. No plan, renewal, welcome clock or ledger changes.
+        A retry with the same key, operator, line and terms returns the original expiry.
+      parameters:
+        - $ref: "#/components/parameters/LineId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ComplimentaryGrantIn"
+      responses:
+        "200":
+          description: The recorded allowance or its original receipt on replay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComplimentaryGrantOut"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Ineligible line, unavailable or changed offer, or a conflicting retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
   /v1/lines/{line_id}/purchases:
@@ -1363,17 +2296,74 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/catalogue/voice-tariffs:
+    get:
+      tags: [RatelBSS]
+      operationId: desk_get_voice_tariffs
+      security:
+        - StaffSession: []
+      summary: Current voice pricing, charging status and the last 50 changes.
+      responses:
+        "200":
+          description: Prices in whole kobo per minute, including VAT. Newest entry first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTariffs"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+    put:
+      tags: [RatelBSS]
+      operationId: desk_change_voice_tariffs
+      security:
+        - StaffSession: []
+      summary: Draft, approve or withdraw a voice tariff. Admins only.
+      description: |
+        A conditional write against the latest revision (0 for the first). Replaying the same
+        write cannot add a second revision. Draft requires onnet and offnet. Approve uses the
+        exact draft, requires approval_ref and takes effect now unless a future effective_at
+        is supplied. Withdraw only cancels a pending draft or scheduled approval. No action
+        enables charging. Timestamps are UTC epoch seconds.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceTariffChange"
+      responses:
+        "200":
+          description: Current prices and updated history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTariffs"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
   /v1/catalogue/settings:
     put:
       tags: [RatelBSS]
       operationId: desk_update_catalogue_settings
       security:
         - StaffSession: []
-      summary: Save the airtime limits and the call rates. Admins only.
+      summary: Save airtime and SMS settings. Admins only.
       description: |
         The card limits must stay inside the deployment's gateway limits (`gateway` in
         `desk_get_catalogue`). Airtime amounts are whole kobo, different, smallest first, and inside
-        the card limits. Call rates are kobo per minute, charged per second after a call ends.
+        the card limits. The two voice fields must echo current rates. To edit, use voice-tariffs.
         Saving the same values changes nothing. Audited with the reason given.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1844,7 +2834,7 @@ paths:
     get:
       tags: [RatelBSS]
       operationId: bss_list_bundles
-      summary: Bundles on sale, for RatelPay.
+      summary: Bundles on sale and optional phone plans.
       description: |
         Every bundle in the `on_sale` state. Retired bundles are never listed. Not paged: the list
         of bundles on sale is short. RatelPay cannot buy a bundle yet: buying needs the purchase
@@ -1853,10 +2843,15 @@ paths:
       x-todo:
         - Exposing this path publicly at the proxy, and its rate limit, come with the RatelPay page (M-19).
       parameters:
+        - name: include_plans
+          in: query
+          required: false
+          description: Include on-sale plans for the specified SMS or USSD channel.
+          schema: {type: boolean, default: false}
         - name: channel
           in: query
           required: false
-          description: Only bundles sold on this channel (docs/catalogue.md).
+          description: Only offers sold on this channel (docs/catalogue.md).
           schema:
             type: string
             enum: [desk, pay, sms, ussd]
@@ -1902,6 +2897,13 @@ paths:
         `data_valid_to` is the latest end among them, or null.
       parameters:
         - $ref: "#/components/parameters/PayMsisdn"
+        - name: include_bundles
+          in: query
+          description: Include each usable allowance with its own expiry, earliest expiry first.
+          schema: {type: boolean, default: false}
+        - name: include_renewal
+          in: query
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: The balance.
@@ -1917,14 +2919,48 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+    post:
+      tags: [RatelBSS]
+      operationId: bss_set_phone_renewal
+      summary: Set automatic renewal for the current plan without a purchase.
+      parameters:
+        - $ref: "#/components/parameters/PayMsisdn"
+        - $ref: "#/components/parameters/RequiredIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhoneRenewalChange"
+      responses:
+        "200":
+          description: Current renewal choice and version. Refresh before retrying a stale choice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Renewal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
   /v1/pay/lines/{msisdn}/purchases:
     post:
       tags: [RatelBSS]
       operationId: bss_buy_bundle_by_number
-      summary: Buy a bundle from a line's airtime, by phone number, for SMS 555 and USSD.
+      summary: Buy a plan or bundle from a line's airtime through SMS 555 or USSD.
       description: |
         The same purchase as RatelDesk's (`bss_buy_offer`): the wallet is debited, VAT is its own
-        entry, and the line gets an allowance bucket. The bundle must be on sale and list the
+        entry, and the line gets an allowance bucket. A confirmed purchase of a different plan
+        also changes the base plan for future renewals and records the channel in line history.
+        Existing allowances keep their expiries. Bundles and replays never change the base plan.
+        A required speed update that fails rejects the sale with 409. A plan requires the displayed
+        price in kobo. The server verifies it against the catalogue. The offer must be on sale and list the
         `channel` it is bought from. `Idempotency-Key` is required: a repeat returns the first
         purchase (`replayed` true). A wallet that does not cover the price answers `409` with code
         `insufficient_funds`. Not public: voice VM only, through the reverse proxy.
@@ -1936,7 +2972,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BuyBundleByNumber"
+              oneOf:
+                - $ref: "#/components/schemas/BuyBundleByNumber"
+                - $ref: "#/components/schemas/BuyPlanByNumber"
       responses:
         "200":
           description: Bought, or the first purchase for this key.
@@ -1960,8 +2998,8 @@ paths:
       operationId: bss_list_customer_sms
       summary: SMS to customers not sent yet, with their text, for the voice VM.
       description: |
-        Queued by the app in the same transaction as what each reports: the welcome after an
-        activation, the summary after each charged call (docs/customer-sms.md). Only lines in
+        Welcome, charged call summaries, data alerts, renewal warnings and receipts.
+        Renewal warnings are rechecked before dispatch (docs/customer-sms.md). Only lines in
         service, oldest first. The voice VM sends each from 555 once the number is registered on
         the IMS, then marks it sent. Not public: voice VM only, through the reverse proxy, which
         adds the key.
@@ -2020,6 +3058,35 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/calls/interconnect:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_check_interconnect
+      summary: Voice trunk only. Check a new outgoing call without rating or reserving airtime.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [caller]
+              additionalProperties: false
+              properties:
+                caller: {type: string, pattern: '^234206473[0-9]{4}$'}
+      responses:
+        "200":
+          description: Only an explicit allow permits a call.
+          content:
+            text/plain:
+              schema: {type: string, enum: [allow, deny]}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "default":
+          $ref: "#/components/responses/UnexpectedError"
   /v1/pay/calls/authorize:
     post:
       tags: [RatelBSS]
@@ -2031,10 +3098,12 @@ paths:
         other calls hold), at most three hours, and that money is held until the call ends. Less
         than ten seconds of airtime refuses the call (`insufficient_balance`). Calls to the free
         numbers (FREE_CALL_NUMBERS: emergency 112, 199, customer care) are never refused or
-        limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor callers that are
-        not a line in RatelBSS (`not_billed`). An expired line calls from its airtime like an
-        active one; only a suspended line is refused (`line_not_in_service`) (PRODUCT_RULES.md,
-        decided 2026-12-01). `max_seconds` 0 means no limit. Asked again with
+        limited; nor are calls before CALL_CHARGING_FROM (`charging_off`), nor calls to a
+        Ratelplus number from callers that are not a line in RatelBSS (`not_billed`). Such a caller
+        calling another network is refused (`off_net_not_billed`), unless it is a named test SIM
+        (OFFNET_UNBILLED_CALLERS), as nobody would pay the carrier. An expired line calls from its
+        airtime like an active one; only a suspended line is refused (`line_not_in_service`)
+        (PRODUCT_RULES.md, decided 2026-12-01). `max_seconds` 0 means no limit. Asked again with
         the same `call_id`, the answer is the same and nothing more is held, so no
         `Idempotency-Key` is needed (one is accepted). Not public: voice VM only, through the
         reverse proxy, which adds the key.
@@ -2130,6 +3199,132 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/pay/lte/offers:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_lte_offers
+      summary: List current public LTE products in the pay channel and supported methods.
+      responses:
+        "200":
+          description: Sales catalogue, in bytes, days and kobo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers, minimum, maximum, transfer, banks]
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, offer_id, name, amount_kobo, data_bytes, days]
+                      properties:
+                        kind: {type: string, enum: [plan, bundle]}
+                        offer_id: {type: integer}
+                        name: {type: string}
+                        amount_kobo: {type: integer}
+                        data_bytes: {type: integer}
+                        days: {type: integer}
+                  minimum: {type: integer}
+                  maximum: {type: integer}
+                  transfer: {type: boolean}
+                  banks: {type: object, additionalProperties: {type: string}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/lte/orders:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_lte_checkout
+      summary: Start an OPay LTE order with a price checked against the live catalogue.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{24,80}$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [msisdn, kind, amount_kobo]
+              properties:
+                msisdn: {type: string, pattern: "^234206473[0-9]{4}$"}
+                kind: {type: string, enum: [airtime, plan, bundle]}
+                method: {type: string, enum: [checkout, transfer, ussd]}
+                amount_kobo: {type: integer, minimum: 1}
+                offer_id: {type: [integer, "null"], minimum: 1}
+                bank: {type: [string, "null"], pattern: "^[0-9]{3,6}$"}
+      responses:
+        "200":
+          description: The new order or the matching earlier one.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "202":
+          description: Order saved. Query status before attempting another payment.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "400": {$ref: "#/components/responses/PaymentRefused"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/lte/orders/{payment_id}:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_lte_order_status
+      summary: Check delivery and reconcile an outstanding OPay order.
+      parameters:
+        - name: payment_id
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[A-Za-z0-9_-]{32}$"}
+      responses:
+        "200":
+          description: Status by opaque receipt id.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LteOrder"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
+  /v1/pay/webhooks/opay:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_opay_webhook
+      summary: Authenticate an OPay notification and re-query the original order.
+      description: The signed reference provides idempotency even without the optional header.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, payload, sha512]
+              properties:
+                type: {type: string, enum: [transaction-status]}
+                payload: {type: object}
+                sha512: {type: string}
+      responses:
+        "200":
+          description: Notification processed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "503": {$ref: "#/components/responses/PaymentsUnavailable"}
+        default: {$ref: "#/components/responses/UnexpectedError"}
   /v1/pay/payments:
     post:
       tags: [RatelBSS]
@@ -2255,6 +3450,31 @@ paths:
         default:
           $ref: "#/components/responses/UnexpectedError"
   /v1/network/reports:
+    put:
+      tags: [RatelMeter]
+      operationId: network_confirm_connections
+      summary: Record successful LTE attaches using the dedicated connection collector key.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionReport"
+      responses:
+        "200":
+          description: Number received including retries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionAcknowledgement"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
     post:
       tags: [RatelMeter]
       operationId: network_post_report
@@ -2313,6 +3533,229 @@ paths:
           $ref: "#/components/responses/Forbidden"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls/summary:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_network_calls_summary
+      summary: Are calls going through? The Calls page's figures. Read-only (ADR 0021).
+      description: |
+        Needs `read_calls` (admins, network operations, auditors). Counts finished calls by when they started, so a call
+        is in it a minute or two after it ends. `reached`: the network connected the call to the other phone
+        (`completed`, `cancelled`, `declined`, `not_answered`); `not_reached`: `unavailable` or `failed`.
+        It does not know calls refused before the call server, such as one with no airtime: they leave no record.
+        `last_record_at` is when the newest record reached RatelBSS. An old one means the agent on the voice VM
+        may have stopped, not that nobody is calling.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallPeriod"
+      responses:
+        "200":
+          description: The figures for the period.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkCallsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls/live:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_live_calls
+      summary: The calls going on now. Read-only (ADR 0022).
+      description: |
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who is on a call with whom at this moment.
+        Answered calls only, as the voice VM last listed them, so up to about a minute old. When it has not
+        reported for 3 minutes `calls` is null and the lists are empty: not known, never the old list. A call whose
+        hang-up was never recorded stays for up to six hours. The numbers are never logged.
+      security:
+        - StaffSession: []
+      responses:
+        "200":
+          description: The calls going on now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkLiveCalls"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/calls:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_network_calls
+      summary: Everyone's finished calls, newest first. Read-only (ADR 0021).
+      description: |
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who called whom, and when. At most the last
+        7 days, 50 calls a page, no export and no total. The numbers are never logged.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallPeriod"
+        - name: end_reason
+          in: query
+          required: false
+          description: Only calls that ended this way. Repeat it for several.
+          schema:
+            type: array
+            maxItems: 6
+            items:
+              type: string
+              enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/NetworkCallType"
+        - name: number
+          in: query
+          required: false
+          description: |
+            Digits only. A whole Nigerian number (`0` or `234` form) finds the calls it made or received; anything
+            else finds numbers that end with it.
+          schema:
+            type: string
+            pattern: "^[0-9]{4,15}$"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of calls.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetworkCallPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_call_records
+      summary: Every finished call with its carrier and cost, newest first. Read-only (ADR 0023).
+      description: |
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who called whom, and when. Whole
+        days by the Lagos calendar, at most 92 in one request; with no days given, today and the 6 before it. 50
+        calls a page and no total. `rated_kobo` is what the call costs under the voice tariff in force when it
+        started; it takes no money and is null for about a minute after a call arrives. `charged_kobo` is the
+        money taken, null while call charging is off. The numbers are never logged.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallRecordsFirstDay"
+        - $ref: "#/components/parameters/CallRecordsLastDay"
+        - $ref: "#/components/parameters/CallRecordsEndReason"
+        - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallRecordsRoute"
+        - $ref: "#/components/parameters/CallRecordsNumber"
+        - $ref: "#/components/parameters/CallRecordsPrefix"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of calls.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallRecordPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records/summary:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_call_records_summary
+      summary: The calls of a search, added up for each carrier. Read-only (ADR 0023).
+      description: |
+        Needs `read_calls`. The same days and filters as `bss_list_call_records`. One entry for each carrier that
+        carried or ended a call, then one with `route` null for the calls with no carrier (on-net, and calls from
+        before the route was kept). `seconds` is answered time. `rated_kobo` leaves out the `unrated` calls. Our
+        seconds are counted from the call server's records and will not equal a carrier's billed seconds exactly.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallRecordsFirstDay"
+        - $ref: "#/components/parameters/CallRecordsLastDay"
+        - $ref: "#/components/parameters/CallRecordsEndReason"
+        - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallRecordsRoute"
+        - $ref: "#/components/parameters/CallRecordsNumber"
+        - $ref: "#/components/parameters/CallRecordsPrefix"
+      responses:
+        "200":
+          description: The figures for the search.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallRecordsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records/export:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_export_call_records
+      summary: The calls of a search as one CSV file, with a reason. Auditors only (ADR 0023).
+      description: |
+        Needs `export_calls`, which only the auditor role holds: not an admin, not network operations. Call
+        records are never exported without a logged reason, so `reason` is required. The same days and filters as
+        `bss_list_call_records`, oldest call first. Columns, in order: started_at, answered_at, ended_at, from,
+        to, direction, route, attempts, result, sip_code, seconds, rate_kobo_per_min, rated_kobo,
+        tariff_revision, charged_kobo, call_id. Times are Lagos time with the offset written out
+        (`2026-12-31T12:45:07+01:00`); money is whole kobo; empty means not known. A cell that a spreadsheet
+        would run as a formula starts with an apostrophe. The last line is `#rows` and the number of calls above
+        it. The file is complete or the request fails: it is finished, and its line written to the audit log
+        (`bss_list_audit`: who, why, which days and filters, how many calls, the file's SHA-256, never a number),
+        before the first byte is sent. `X-Ratel-Rows` and `X-Ratel-Sha256` repeat the count and the checksum.
+        More than 200000 calls is refused with 422: ask for fewer days. A repeat makes a second file and a second
+        audit line: every file handed over is recorded, so the Idempotency-Key is accepted and not used.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallRecordsExportRequest"
+      responses:
+        "200":
+          description: The file.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -2334,6 +3777,83 @@ components:
         names the signed-in staff member (`staff:<id>`), never a name sent in the request.
         Roles: `agent` and `admin` (TODO(PRD, decision 11)).
   parameters:
+    CallRecordsFirstDay:
+      name: first_day
+      in: query
+      required: false
+      description: |
+        The first day, by the Lagos calendar. Left out: 6 days before `last_day`. From 2020-01-01 to 2100-12-31.
+      schema:
+        type: string
+        format: date
+    CallRecordsLastDay:
+      name: last_day
+      in: query
+      required: false
+      description: |
+        The last day, included. Left out: today, or 6 days after `first_day` when that is given. At most 92 days
+        from the first to the last.
+      schema:
+        type: string
+        format: date
+    CallRecordsEndReason:
+      name: end_reason
+      in: query
+      required: false
+      description: Only calls that ended this way. Repeat it for several.
+      schema:
+        type: array
+        maxItems: 6
+        items:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+    CallRecordsType:
+      name: type
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/NetworkCallType"
+    CallRecordsRoute:
+      name: route
+      in: query
+      required: false
+      description: |
+        Only calls this carrier carried or ended, by the name the trunk gateway gives it (`ICN`). `none`: only
+        calls with no carrier.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9]{1,12}$"
+    CallRecordsNumber:
+      name: number
+      in: query
+      required: false
+      description: |
+        Digits only. A whole Nigerian number (`0` or `234` form) finds the calls it made or received; anything
+        else finds numbers that end with it. Not together with `prefix`.
+      schema:
+        type: string
+        pattern: "^[0-9]{4,15}$"
+    CallRecordsPrefix:
+      name: prefix
+      in: query
+      required: false
+      description: |
+        The first digits of a number, in the `0` or `234` form (`0803` and `234803` are the same): calls made or
+        received by numbers that begin with it. Not together with `number`.
+      schema:
+        type: string
+        pattern: "^(0|234)[0-9]{1,10}$"
+    CallPeriod:
+      name: period
+      in: query
+      required: false
+      description: |
+        `hour`: 12 parts of 5 minutes. `day`: 24 parts of an hour. `week`: today and the 6 days before it, by the
+        Lagos calendar. Each ends now.
+      schema:
+        type: string
+        enum: [hour, day, week]
+        default: hour
     PayMsisdn:
       name: msisdn
       in: path
@@ -2397,6 +3917,24 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/Imsi"
+    StaffId:
+      name: staff_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    RequiredStaffIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Required here: a retry after a lost reply must not add an account or issue a code twice. 1 to
+        100 characters. The same key for a different account or change is `409`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
     CustomerId:
       name: customer_id
       in: path
@@ -2612,6 +4150,51 @@ components:
           type: integer
         card_max_kobo:
           type: integer
+    Interconnect:
+      type: object
+      required: [enabled, can_enable, version]
+      additionalProperties: false
+      properties:
+        enabled: {type: boolean, description: Saved permission for this line.}
+        can_enable: {type: boolean, description: Only in-service lines within the voice range.}
+        version: {type: integer, minimum: 0}
+    InterconnectChange:
+      type: object
+      required: [enabled, version]
+      additionalProperties: false
+      properties:
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+    Renewal:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version, name, can_enable]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+        name: {type: string}
+        can_enable: {type: boolean}
+    RenewalChange:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+    PhoneRenewalChange:
+      type: object
+      additionalProperties: false
+      required: [plan_id, price_kobo, enabled, version, channel]
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        price_kobo: {type: integer, minimum: 0}
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 0}
+        channel: {type: string, enum: [sms, ussd]}
     LineBalance:
       type: object
       required: [balance_kobo, data_bytes_left, data_valid_to]
@@ -2619,12 +4202,24 @@ components:
       properties:
         balance_kobo:
           type: integer
+        renewal:
+          $ref: "#/components/schemas/Renewal"
         data_bytes_left:
           type: integer
           minimum: 0
         data_valid_to:
           type: [integer, "null"]
-          description: Epoch seconds, UTC.
+          description: Latest expiry in UTC epoch seconds. Individual allowances may end earlier.
+        bundles:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, data_bytes_left, valid_to]
+            properties:
+              name: {type: string}
+              data_bytes_left: {type: integer, minimum: 1}
+              valid_to: {type: integer, description: UTC epoch seconds.}
     CustomerSmsList:
       type: object
       required: [items]
@@ -2648,7 +4243,7 @@ components:
           pattern: "^234[0-9]{10}$"
         kind:
           type: string
-          enum: [welcome, call]
+          enum: [welcome, call, data_low, data_finished, plan_ending, plan_ended, top_up, purchase, renew_low, renew_ending, renew_short]
         text:
           type: string
           maxLength: 160
@@ -2695,7 +4290,7 @@ components:
           description: The longest the call may last once answered; 0 means no limit.
         reason:
           type: string
-          enum: [charging_off, free_number, not_billed, limited, insufficient_balance, line_not_in_service]
+          enum: [charging_off, free_number, not_billed, off_net_not_billed, limited, insufficient_balance, line_not_in_service]
     CallEndRequest:
       type: object
       required: [call_id, seconds]
@@ -2749,6 +4344,15 @@ components:
           type: integer
           minimum: 0
           description: VAT inclusive; 0 when not charged.
+    BuyPlanByNumber:
+      type: object
+      required: [plan_id, expected_price_kobo, channel]
+      additionalProperties: false
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        expected_price_kobo: {type: integer, minimum: 1}
+        auto_renew: {type: boolean, default: false}
+        channel: {type: string, enum: [sms, ussd]}
     BuyBundleByNumber:
       type: object
       required: [bundle_id, channel]
@@ -2809,6 +4413,51 @@ components:
           type: [number, "null"]
         slow_ul_mbps:
           type: [number, "null"]
+    VoiceTariffChange:
+      type: object
+      additionalProperties: false
+      required: [action, reason, revision]
+      properties:
+        revision: {type: integer, minimum: 0, maximum: 2147483646}
+        action: {type: string, enum: [draft, approve, withdraw]}
+        reason: {type: string, minLength: 1, maxLength: 200}
+        onnet: {type: [integer, "null"], minimum: 1, maximum: 2147483647}
+        offnet: {type: [integer, "null"], minimum: 1, maximum: 2147483647}
+        effective_at: {type: [integer, "null"], minimum: 1, maximum: 253402300799}
+        approval_ref: {type: [string, "null"], minLength: 1, maxLength: 120}
+    VoiceTariffEvent:
+      type: object
+      additionalProperties: false
+      required: [revision, action, onnet, offnet, effective_at, approval_ref, actor, reason, recorded_at]
+      properties:
+        revision: {type: integer, minimum: 1}
+        action: {type: string, enum: [draft, approve, withdraw]}
+        onnet: {type: integer, minimum: 1}
+        offnet: {type: integer, minimum: 1}
+        effective_at: {type: [integer, "null"]}
+        approval_ref: {type: [string, "null"]}
+        actor: {type: string}
+        reason: {type: string}
+        recorded_at: {type: integer}
+    VoiceTariffs:
+      type: object
+      additionalProperties: false
+      required: [onnet, offnet, vat_bps, charging_from, server_time, active, history]
+      properties:
+        onnet: {type: integer, minimum: 0}
+        offnet: {type: integer, minimum: 0}
+        vat_bps: {type: integer, minimum: 0, maximum: 10000}
+        charging_from: {type: [integer, "null"], description: Deployment setting. Null means off.}
+        server_time: {type: integer}
+        active:
+          anyOf:
+            - $ref: "#/components/schemas/VoiceTariffEvent"
+            - type: "null"
+        history:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/VoiceTariffEvent"
     CatalogueSettings:
       type: object
       required: [airtime_min_kobo, card_min_kobo, card_max_kobo, airtime_presets_kobo, voice_onnet_kobo_per_min, voice_offnet_kobo_per_min, sms_onnet_kobo, voucher_values_kobo]
@@ -3130,6 +4779,33 @@ components:
           maxLength: 32
           pattern: "^[A-Za-z0-9 ._()-]+$"
           description: As the VM reports it, for example active, failed, running, exited.
+    ConnectionReport:
+      type: object
+      additionalProperties: false
+      required: [connections]
+      properties:
+        connections:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            required: [imsi, at_us]
+            additionalProperties: false
+            properties:
+              imsi:
+                type: string
+                pattern: "^62100[0-9]{10}$"
+              at_us:
+                type: integer
+                minimum: 1
+                maximum: 4102444800000000
+    ConnectionAcknowledgement:
+      type: object
+      additionalProperties: false
+      required: [received]
+      properties:
+        received:
+          type: integer
     NetworkReportIn:
       type: object
       required: [taken_at]
@@ -3200,6 +4876,301 @@ components:
           description: When it last came up or went down, epoch seconds.
         last_seen:
           type: [integer, "null"]
+    NetworkCallType:
+      type: string
+      enum: [on_net, outgoing, incoming, other]
+      description: |
+        `on_net`: between two Ratelplus numbers. `outgoing`: to another network. `incoming`: from another network.
+        `other`: a short code, or neither number is known to be Ratelplus's. A number is Ratelplus's when it is in
+        RATEL_NUMBER_PREFIXES or belongs to a live line now.
+    NetworkCallTotals:
+      type: object
+      required: [calls, answered, reached, not_reached]
+      properties:
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        reached: { type: integer, minimum: 0, description: "`calls` less `not_reached`; includes the answered ones." }
+        not_reached: { type: integer, minimum: 0 }
+    NetworkCallsSummary:
+      type: object
+      required: [generated_at, period, start, totals, bars, by_type, codes, health, last_record_at, most_at_once]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        period: { type: string, enum: [hour, day, week] }
+        start: { type: integer, minimum: 0, description: The first second counted. }
+        totals:
+          $ref: "#/components/schemas/NetworkCallTotals"
+        bars:
+          type: array
+          description: Equal parts of the period, oldest first. The last is still filling.
+          items:
+            type: object
+            required: [start, reached, not_reached, most_at_once]
+            additionalProperties: false
+            properties:
+              start: { type: integer, minimum: 0 }
+              reached: { type: integer, minimum: 0 }
+              not_reached: { type: integer, minimum: 0 }
+              most_at_once: { type: integer, minimum: 0 }
+        by_type:
+          type: array
+          description: One entry per type, always all four.
+          items:
+            allOf:
+              - $ref: "#/components/schemas/NetworkCallTotals"
+              - type: object
+                required: [type, most_at_once]
+                properties:
+                  type:
+                    $ref: "#/components/schemas/NetworkCallType"
+                  most_at_once: { type: integer, minimum: 0 }
+        codes:
+          type: array
+          maxItems: 8
+          description: The codes of the calls that did not get through, most frequent first.
+          items:
+            type: object
+            required: [sip_code, end_reason, calls]
+            additionalProperties: false
+            properties:
+              sip_code: { type: [integer, "null"], description: Null when it was not recorded. }
+              end_reason: { type: string, enum: [unavailable, failed] }
+              calls: { type: integer, minimum: 1 }
+        health:
+          type: object
+          required: [state, minutes, calls, not_reached]
+          additionalProperties: false
+          description: |
+            The last `minutes`, whatever the period. `failing`: at least 10 calls and half or more did not get
+            through. `too_few`: under 10 calls, so nothing can be said.
+          x-todo: The network lead confirms the 10 calls, the half and the 30 minutes.
+          properties:
+            state: { type: string, enum: [ok, failing, too_few] }
+            minutes: { type: integer, minimum: 1 }
+            calls: { type: integer, minimum: 0 }
+            not_reached: { type: integer, minimum: 0 }
+        last_record_at:
+          type: [integer, "null"]
+          description: When the newest call record reached RatelBSS. Null when none ever has.
+        most_at_once:
+          type: integer
+          minimum: 0
+          description: |
+            The most calls being talked on at one moment in the period, those still going on included. In `bars` and
+            `by_type`, the same for that part. Ringing is not counted. The types reach theirs at different moments,
+            so they do not add up to this.
+    NetworkLiveCalls:
+      type: object
+      required: [generated_at, reported_at, calls, by_type, records]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        reported_at:
+          type: [integer, "null"]
+          description: When the voice VM's last list arrived. Null when none ever has.
+        calls:
+          type: [integer, "null"]
+          minimum: 0
+          description: How many calls are going on. Null when it is not known.
+        by_type:
+          type: array
+          description: One entry per type, or empty when it is not known.
+          items:
+            type: object
+            required: [type, calls]
+            additionalProperties: false
+            properties:
+              type:
+                $ref: "#/components/schemas/NetworkCallType"
+              calls: { type: integer, minimum: 0 }
+        records:
+          type: array
+          maxItems: 200
+          description: The latest answered first. `calls` counts them all, also those past the 200.
+          items:
+            type: object
+            required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at]
+            additionalProperties: false
+            properties:
+              call_id: { type: string }
+              from_msisdn: { type: string }
+              to_msisdn: { type: string }
+              type:
+                $ref: "#/components/schemas/NetworkCallType"
+              started_at: { type: integer, minimum: 0 }
+              answered_at: { type: integer, minimum: 0 }
+    NetworkCall:
+      type: object
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code]
+      additionalProperties: false
+      description: One finished call. Fields as in `CallRecord`.
+      properties:
+        call_id: { type: string }
+        from_msisdn: { type: string }
+        to_msisdn: { type: string }
+        type:
+          $ref: "#/components/schemas/NetworkCallType"
+        started_at: { type: integer, minimum: 0 }
+        answered_at: { type: [integer, "null"], minimum: 0 }
+        ended_at: { type: integer, minimum: 0 }
+        end_reason:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+    NetworkCallPage:
+      type: object
+      required: [records, next_cursor]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/NetworkCall"
+        next_cursor:
+          type: [string, "null"]
+    CallRecordsExportRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      description: The days and filters of `bss_list_call_records`, each with the same meaning, and why the file is wanted.
+      properties:
+        first_day: { type: [string, "null"], format: date }
+        last_day: { type: [string, "null"], format: date }
+        end_reason:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NetworkCallType"
+        route: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,12}$" }
+        number: { type: [string, "null"], pattern: "^[0-9]{4,15}$" }
+        prefix: { type: [string, "null"], pattern: "^(0|234)[0-9]{1,10}$" }
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          pattern: "\\S"
+          description: Why the file is wanted, as it will read in the audit log. At least 3 characters once extra spaces are removed.
+    CallRecordAttempt:
+      type: object
+      required: [carrier, sip_code]
+      additionalProperties: false
+      description: One carrier a call was offered to, and that carrier's own final code once it gave one.
+      properties:
+        carrier: { type: string, pattern: "^[A-Za-z0-9]{1,12}$" }
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+    CallRecordLine:
+      type: object
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code,
+                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo]
+      additionalProperties: false
+      description: |
+        One finished call. The first nine fields are as in `NetworkCall`. `route`: the carrier that carried or
+        ended it, null when there was none or it was not kept. `attempts`: the carriers it was offered to, in
+        order; the last is `route`. A carrier's own code can differ from `sip_code`: a carrier's 503 reaches the
+        call server as 500. `seconds`: answered time, rounded up. `rate_kobo_per_min`, `rated_kobo` and
+        `tariff_revision`: the call's cost at the voice tariff of its start, all null until the call job has
+        rated it; the rate is 0 when nobody pays (a call from another network, a free number), and
+        `tariff_revision` is the tariff in force when the call started, or the first ever approved for a call made
+        before it; null when nobody pays or no tariff has ever been approved.
+        `charged_kobo`: the money taken, VAT included, null while the charging job has not handled the call.
+      properties:
+        call_id: { type: string }
+        from_msisdn: { type: string }
+        to_msisdn: { type: string }
+        type:
+          $ref: "#/components/schemas/NetworkCallType"
+        started_at: { type: integer, minimum: 0 }
+        answered_at: { type: [integer, "null"], minimum: 0 }
+        ended_at: { type: integer, minimum: 0 }
+        end_reason:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        route: { type: [string, "null"] }
+        attempts:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/CallRecordAttempt"
+        seconds: { type: integer, minimum: 0 }
+        rate_kobo_per_min: { type: [integer, "null"], minimum: 0 }
+        rated_kobo: { type: [integer, "null"], minimum: 0 }
+        tariff_revision: { type: [integer, "null"], minimum: 1 }
+        charged_kobo: { type: [integer, "null"], minimum: 0 }
+    CallRecordPage:
+      type: object
+      required: [records, next_cursor]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CallRecordLine"
+        next_cursor:
+          type: [string, "null"]
+    CallRecordsOutcome:
+      type: object
+      required: [carrier_code, sip_code, end_reason, calls]
+      additionalProperties: false
+      description: |
+        How calls that were not answered ended. `carrier_code`: the carrier's own code where the trunk gateway
+        kept it, else null.
+      properties:
+        carrier_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        end_reason:
+          type: string
+          enum: [cancelled, declined, not_answered, unavailable, failed]
+        calls: { type: integer, minimum: 1 }
+    CallRecordsTotals:
+      type: object
+      required: [calls, answered, seconds, rated_kobo, unrated]
+      additionalProperties: false
+      properties:
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        seconds: { type: integer, minimum: 0 }
+        rated_kobo: { type: integer, minimum: 0 }
+        unrated: { type: integer, minimum: 0 }
+    CallRecordsRoute:
+      type: object
+      required: [route, calls, answered, seconds, rated_kobo, unrated, outcomes]
+      additionalProperties: false
+      properties:
+        route: { type: [string, "null"] }
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        seconds: { type: integer, minimum: 0 }
+        rated_kobo: { type: integer, minimum: 0 }
+        unrated: { type: integer, minimum: 0 }
+        outcomes:
+          type: array
+          maxItems: 3
+          description: The most frequent first.
+          items:
+            $ref: "#/components/schemas/CallRecordsOutcome"
+    CallRecordsSummary:
+      type: object
+      required: [generated_at, first_day, last_day, totals, routes]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        first_day: { type: string, format: date }
+        last_day: { type: string, format: date }
+        totals:
+          $ref: "#/components/schemas/CallRecordsTotals"
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallRecordsRoute"
     NetworkView:
       type: object
       required: [generated_at, hosts, enbs, counters]
@@ -3219,6 +5190,28 @@ components:
           type: object
           additionalProperties:
             type: [integer, "null"]
+        volte_drop:
+          description: |
+            Phones lost their registration for calls: the voice VM's volte_registered fell to half
+            or less of the last hour's highest, by at least 3 phones. Null when there is no drop or
+            the voice VM is silent. Ends when the count is back to four fifths, or after 6 hours.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NetworkVolteDrop"
+    NetworkVolteDrop:
+      type: object
+      required: [from_count, lowest, since]
+      additionalProperties: false
+      properties:
+        from_count:
+          type: integer
+          description: The last hour's highest count, before the drop.
+        lowest:
+          type: integer
+          description: The lowest count since the drop began.
+        since:
+          type: integer
+          description: When the drop began, epoch seconds.
     StaffMe:
       type: object
       required: [staff_id, email, name, role, permissions]
@@ -3249,11 +5242,15 @@ components:
               - create_customer
               - create_line
               - manage_catalogue
+              - manage_stock
+              - manage_interconnect
+              - manage_staff
               - manage_vouchers
               - read_catalogue
               - read_customers
               - read_finance
               - read_lines
+              - read_staff
               - read_stock
               - sell_offer
               - suspend_line
@@ -3261,6 +5258,247 @@ components:
               - verify_kyc
               - view_device_location
               - view_network
+              - read_calls
+              - export_calls
+    StaffRole:
+      type: string
+      enum: [agent, admin, noc, auditor]
+      description: ADR 0014. RatelDesk shows agent as Customer Care and admin as Super Admin.
+    StaffMember:
+      type: object
+      required: [staff_id, email, name, role, active, setup_pending, locked_until, last_sign_in_at, created_at]
+      additionalProperties: false
+      properties:
+        staff_id:
+          type: integer
+          minimum: 1
+        email:
+          type: string
+          maxLength: 120
+          description: The sign-in name. Fixed once the account exists.
+        name:
+          type: string
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        active:
+          type: boolean
+          description: False means disabled. The account cannot sign in.
+        setup_pending:
+          type: boolean
+          description: True while the person has not yet chosen a password with their setup code.
+        locked_until:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. Set while too many wrong passwords lock the account.
+        last_sign_in_at:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. Null when never, or not since this was first recorded.
+        created_at:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+    StaffList:
+      type: object
+      required: [staff]
+      additionalProperties: false
+      properties:
+        staff:
+          type: array
+          items:
+            $ref: "#/components/schemas/StaffMember"
+    StaffWithSetupCode:
+      type: object
+      required: [staff, setup_code, setup_code_expires_at]
+      additionalProperties: false
+      properties:
+        staff:
+          $ref: "#/components/schemas/StaffMember"
+        setup_code:
+          type: [string, "null"]
+          minLength: 32
+          maxLength: 64
+          description: |
+            Random, for one use, shown once. Null when the call is a repeat. Never logged, and never
+            in the audit log.
+        setup_code_expires_at:
+          type: [integer, "null"]
+          minimum: 0
+          description: Epoch seconds, UTC. 24 hours after the code was made.
+    StaffCreateRequest:
+      type: object
+      required: [email, name, role, current_password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+          description: Kept in lower case.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
+    StaffAccessRequest:
+      type: object
+      required: [reason, current_password]
+      additionalProperties: false
+      properties:
+        role:
+          $ref: "#/components/schemas/StaffRole"
+        active:
+          type: boolean
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Why, for the audit log. Never a password or a setup code.
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
+      anyOf:
+        - required: [role]
+        - required: [active]
+    StaffPasswordResetRequest:
+      type: object
+      required: [reason, current_password]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          description: Why, for the audit log. Never a password or a setup code.
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: |
+            The signed-in admin's own password, so a stolen or unattended session cannot hand out
+            access. A wrong one is `403` (code `wrong_password`) and counts towards the lockout, like
+            a failed sign-in.
+    StaffSetPasswordRequest:
+      type: object
+      required: [email, setup_code, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          minLength: 3
+          maxLength: 120
+        setup_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          writeOnly: true
+        password:
+          type: string
+          minLength: 12
+          maxLength: 256
+          writeOnly: true
+    AuditArea:
+      type: string
+      enum: [staff, customer, line, catalogue, voucher, stock, report]
+    AuditActorKind:
+      type: string
+      enum: [staff, system, customer]
+    AuditEntry:
+      type: object
+      required: [entry_id, at, area, action, actor, target, reason, detail]
+      additionalProperties: false
+      properties:
+        entry_id:
+          type: string
+          description: Unique in the whole log, for example `line-1042`.
+        at:
+          type: integer
+          minimum: 0
+          description: Unix epoch seconds, UTC.
+        area:
+          $ref: "#/components/schemas/AuditArea"
+        action:
+          type: string
+          maxLength: 30
+          description: |
+            What happened, as that history records it, for example `kyc_verified`. A line's entry is
+            `state_changed`, with the two states in `detail`, or `line_changed` when its state stayed
+            the same (a plan change, renewal or interconnect; `reason` says which). Staff entries are
+            `account_created`, `role_changed`, `account_disabled`, `account_enabled`,
+            `password_reset` and `password_set`. Stock entries are `sims_added` and
+            `numbers_added`; a report's is `ncc_kyc_downloaded`, or `call_records_exported` with the
+            auditor's reason in `reason`.
+        actor:
+          $ref: "#/components/schemas/AuditActor"
+        target:
+          $ref: "#/components/schemas/AuditTarget"
+        reason:
+          type: string
+          maxLength: 200
+        detail:
+          type: [string, "null"]
+          maxLength: 500
+          description: What changed, for example `agent to admin`.
+    AuditActor:
+      type: object
+      required: [kind, staff_id, name]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/AuditActorKind"
+        staff_id:
+          type: [integer, "null"]
+          minimum: 1
+          description: Set when the actor is a staff account RatelBSS can still match.
+        name:
+          type: string
+          maxLength: 254
+          description: |
+            The staff member's name, or what the history recorded when there is no account to match
+            (a job, a self-care channel, or a change made with a command on bss-app).
+    AuditTarget:
+      type: object
+      required: [type, id]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [staff, customer, line, plan, bundle, settings, voucher_batch, voucher, stock, report]
+        id:
+          type: [integer, "null"]
+          minimum: 1
+          description: Null for settings, which are one record, and for stock and report.
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        next_cursor:
+          type: [string, "null"]
+          description: Pass as `cursor` for the next page. Null on the last page.
     Error:
       type: object
       required: [error]
@@ -3378,8 +5616,8 @@ components:
           type: array
           items:
             type: string
-          examples: [[internet, ims]]
-          x-todo: Item shape is not specified. Strings (`internet`, `ims`) are a placeholder.
+          examples: [[ratelplus.net, ims]]
+          x-todo: Item shape is not specified. Strings (`ratelplus.net`, `ims`) are a placeholder.
         ue_ip:
           type: [string, "null"]
           description: Fixed IPv4 address from the 10.45.0.0/16 pool.
@@ -3390,6 +5628,19 @@ components:
         speed_dl_mbps:
           type: [number, "null"]
           examples: [10]
+        router_mode:
+          type: boolean
+          description: |
+            A router line (ADR 0019): its subscriber document starts with an attach-only session.
+            Then `apns` starts with `attach`, and `ue_ip` is still the data address.
+          examples: [false]
+    RouterModeRequest:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
     Assignment:
       type: object
       required: [ue_ip, imsi]
@@ -3456,6 +5707,23 @@ components:
               period_end: 1791821100
               bytes_up: 1048576
               bytes_down: 5242880
+    DataBlockList:
+      type: object
+      required: [version, count, imsis]
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+          pattern: "^[0-9a-f]{16}$"
+          description: A fingerprint of the list. The same list always has the same version.
+        count:
+          type: integer
+          minimum: 0
+        imsis:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Imsi"
     UsageList:
       type: object
       required: [records, next_cursor]
@@ -3504,6 +5772,23 @@ components:
             busy, or rang without an answer (a phone may refuse with the busy code). `unavailable`: the callee
             could not be reached. `failed`: any other failure.
           x-todo: These values are the proposal in docs/call-record-agreement.md, section 11. PRD decision 8 is open; the network lead's sign-off settles them.
+        sip_code:
+          type: [integer, "null"]
+          minimum: 100
+          maximum: 699
+          description: |
+            The network's own code for the outcome: 200 when answered, else the code that decided `end_reason`.
+            Absent or null when it was not recorded (calls from before 2026-12-30, or an older agent).
+        route_attempts:
+          type: [string, "null"]
+          maxLength: 96
+          pattern: '^[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?(,[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?){0,5}$'
+          description: |
+            The carriers the call was offered to, as the trunk gateway wrote it: names in the order tried, each
+            with the carrier's own final code once it gave one (`ICN=503,MKEL=200`). The last one carried or ended
+            the call. A call that came in has the carrier it came from and no code (`MKEL`). Absent or null for a
+            call that touched no carrier, and when it was not recorded (calls from before 2026-12-31, or an older
+            agent). A call sent again without it keeps the one it had.
       allOf:
         - if:
             required: [end_reason]
@@ -3537,6 +5822,32 @@ components:
           maxItems: 5000
           items:
             $ref: "#/components/schemas/CallRecord"
+    LiveCallReport:
+      type: object
+      required: [taken_at, calls]
+      additionalProperties: false
+      properties:
+        taken_at: { type: integer, minimum: 0, description: When the list was made. }
+        calls:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required: [call_id, from_msisdn, to_msisdn, started_at, answered_at]
+            additionalProperties: false
+            description: One answered call that has not ended. Fields as in `CallRecord`.
+            properties:
+              call_id:
+                type: string
+                pattern: "^[!-~]{1,128}$"
+              from_msisdn:
+                type: string
+                pattern: "^[!-~]{1,32}$"
+              to_msisdn:
+                type: string
+                pattern: "^[!-~]{1,32}$"
+              started_at: { type: integer, minimum: 0 }
+              answered_at: { type: integer, minimum: 0 }
     CallList:
       type: object
       required: [records, next_cursor]
@@ -3592,6 +5903,18 @@ components:
           enum: [pending, verified, rejected]
         blocked:
           type: boolean
+        date_of_birth:
+          type: [string, "null"]
+          format: date
+          description: For the NIN check (`bss_check_nin`). Personal data. Null when not recorded.
+        state_of_origin:
+          type: [string, "null"]
+          maxLength: 60
+          description: For the NCC monthly KYC report. Personal data. Null when not recorded.
+        lga:
+          type: [string, "null"]
+          maxLength: 80
+          description: Local government area, for the NCC monthly KYC report. Personal data.
     CreateCustomerRequest:
       type: object
       required: [name, phone, email, id_type, id_number, address, kyc_status]
@@ -3624,6 +5947,39 @@ components:
         kyc_status:
           type: string
           enum: [pending, verified, rejected]
+        date_of_birth:
+          type: [string, "null"]
+          format: date
+          description: |
+            Optional. Needed for the NIN check (`bss_check_nin`), which matches name and date of
+            birth. Personal data, never logged.
+        state_of_origin:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 60
+          description: Optional. For the NCC monthly KYC report (BIA does not return it).
+        lga:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+          description: Optional. Local government area, for the NCC monthly KYC report.
+    NinCheck:
+      type: object
+      required: [outcome, kyc_status, checked]
+      additionalProperties: false
+      description: |
+        What the NIN check found. No NIMC data is returned or kept: only the outcome, which is also
+        written to the customer's history as `nin_checked`.
+      properties:
+        outcome:
+          type: string
+          enum: [matched, name_mismatch, dob_mismatch, name_and_dob_mismatch, dob_unreadable, not_found, no_dob, not_a_nin, provider_error, too_soon]
+        kyc_status:
+          type: string
+          enum: [pending, verified, rejected]
+        checked:
+          type: boolean
+          description: Whether BIA was asked (and charged). False for no_dob, not_a_nin and too_soon.
     Plan:
       type: object
       required: [plan_id, name, price_kobo, validity_days, data_bytes, speed_ul_mbps, speed_dl_mbps, slow_ul_mbps, slow_dl_mbps, channels, on_exhaustion, state]
@@ -3668,6 +6024,18 @@ components:
       required: [plans]
       additionalProperties: false
       properties:
+        welcome:
+          description: Included registration package. Omitted when disabled and null if misconfigured.
+          type: [object, "null"]
+          additionalProperties: false
+          required: [plan_id, airtime_kobo]
+          properties:
+            plan_id:
+              type: integer
+              minimum: 1
+            airtime_kobo:
+              type: integer
+              const: 50000
         plans:
           type: array
           items:
@@ -3718,6 +6086,134 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PhoneNumber"
+    SimStockSummary:
+      type: object
+      required: [in_stock, in_use, retired]
+      additionalProperties: false
+      properties:
+        in_stock:
+          type: integer
+          minimum: 0
+        in_use:
+          type: integer
+          minimum: 0
+        retired:
+          type: integer
+          minimum: 0
+    SimBatch:
+      type: object
+      required: [batch, first_added_at, total, in_stock, in_use]
+      additionalProperties: false
+      properties:
+        batch:
+          type: string
+          maxLength: 40
+        first_added_at:
+          type: integer
+          description: Unix seconds, when the batch's first SIM came in.
+        total:
+          type: integer
+          minimum: 0
+        in_stock:
+          type: integer
+          minimum: 0
+        in_use:
+          type: integer
+          minimum: 0
+    SimBatchList:
+      type: object
+      required: [batches]
+      additionalProperties: false
+      properties:
+        batches:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/SimBatch"
+    NumberCounts:
+      type: object
+      required: [all, available, in_use, quarantined]
+      additionalProperties: false
+      properties:
+        all:
+          type: integer
+          minimum: 0
+        available:
+          type: integer
+          minimum: 0
+        in_use:
+          type: integer
+          minimum: 0
+        quarantined:
+          type: integer
+          minimum: 0
+    NumberInventory:
+      type: object
+      required: [items, total, counts]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/PhoneNumber"
+        total:
+          type: integer
+          minimum: 0
+        counts:
+          $ref: "#/components/schemas/NumberCounts"
+    StockSimImport:
+      type: object
+      required: [iccid, imsi, batch]
+      additionalProperties: false
+      description: A SIM to put into stock. Never a key (PRODUCT_RULES.md, SIMs).
+      properties:
+        iccid:
+          type: string
+          pattern: "^[0-9]{18,20}$"
+        imsi:
+          type: string
+          pattern: "^[0-9]{15}$"
+        batch:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: "^[ -~]+$"
+    ImportSimsRequest:
+      type: object
+      required: [sims]
+      additionalProperties: false
+      properties:
+        sims:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items:
+            $ref: "#/components/schemas/StockSimImport"
+    ImportNumbersRequest:
+      type: object
+      required: [numbers]
+      additionalProperties: false
+      properties:
+        numbers:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          items:
+            type: string
+            pattern: "^234[0-9]{10}$"
+    StockAdded:
+      type: object
+      required: [added, skipped]
+      additionalProperties: false
+      properties:
+        added:
+          type: integer
+          minimum: 0
+        skipped:
+          type: integer
+          minimum: 0
+          description: Already in stock exactly as given.
     CreateLineRequest:
       type: object
       required: [customer_id, iccid, msisdn, plan_id]
@@ -3735,10 +6231,36 @@ components:
         plan_id:
           type: integer
           minimum: 1
+        router_device:
+          type: boolean
+          default: false
+          description: |
+            A desk phone with WiFi (RatelLink router mode, ADR 0019). Leave out for a handset: a
+            handset on a router line has no internet.
+    RouterModeLineRequest:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+    ChangeLinePlanRequest:
+      type: object
+      required: [plan_id]
+      additionalProperties: false
+      properties:
+        plan_id:
+          type: integer
+          minimum: 1
+          description: A plan on sale (`bss_list_plans`).
     ActivateLineRequest:
       type: object
       additionalProperties: false
       properties:
+        welcome:
+          type: boolean
+          default: false
+          description: Request the server-defined first activation package.
         speed_ul_mbps:
           $ref: "#/components/schemas/SpeedMbps"
         speed_dl_mbps:
@@ -3830,6 +6352,16 @@ components:
         validity_days:
           type: integer
           minimum: 1
+    PhonePlan:
+      type: object
+      required: [plan_id, name, price_kobo, data_bytes, validity_days]
+      additionalProperties: false
+      properties:
+        plan_id: {type: integer, minimum: 1}
+        name: {type: string, minLength: 1}
+        price_kobo: {type: integer, minimum: 1}
+        data_bytes: {type: integer, minimum: 1}
+        validity_days: {type: integer, minimum: 1}
     BundleList:
       type: object
       required: [bundles]
@@ -3838,6 +6370,10 @@ components:
         The example bundles are made up for the mock (make mock). They are not product values:
         the real bundles, names and prices are TODO(PRD).
       properties:
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/PhonePlan"
         bundles:
           type: array
           items:
@@ -3891,6 +6427,16 @@ components:
           type: integer
           minimum: 1
           description: Whole kobo, never a decimal.
+    LteOrder:
+      type: object
+      required: [payment_id, status, amount_kobo, kind]
+      properties:
+        payment_id: {type: string}
+        status: {type: string, enum: [pending, succeeded, failed]}
+        amount_kobo: {type: integer}
+        kind: {type: string, enum: [airtime, plan, bundle]}
+        checkout_url: {type: [string, "null"]}
+        action: {type: [object, "null"]}
     Payment:
       allOf:
         - $ref: "#/components/schemas/PaymentStatus"
@@ -3910,6 +6456,10 @@ components:
         A line. `state_before_suspension` is set only while `suspended`, and records the state the
         line was in when it was suspended (PRODUCT_RULES.md, Line lifecycle).
       properties:
+        pending_welcome_bytes:
+          type: integer
+          minimum: 0
+          description: Welcome data waiting for first LTE attach. Zero otherwise.
         line_id:
           type: integer
           minimum: 1
@@ -3937,6 +6487,9 @@ components:
           type: [integer, "null"]
           minimum: 0
           description: Unix epoch seconds, UTC.
+        router_device:
+          type: boolean
+          description: A desk phone with WiFi (router mode, ADR 0019).
     TerminateLineRequest:
       type: object
       required: [reason]
@@ -4007,6 +6560,10 @@ components:
       required: [line_id, customer_id, customer_name, iccid, imsi, msisdn, plan_id, plan_name, state, expires_at]
       additionalProperties: false
       properties:
+        pending_welcome_bytes:
+          type: integer
+          minimum: 0
+          description: Welcome data waiting for first LTE attach. Zero otherwise.
         line_id:
           type: integer
           minimum: 1
@@ -4014,7 +6571,8 @@ components:
           type: integer
           minimum: 1
         customer_name:
-          type: string
+          type: [string, "null"]
+          description: Null for a role without `read_customers`.
         iccid:
           type: string
           maxLength: 20
@@ -4249,6 +6807,36 @@ components:
           type: integer
           minimum: 0
           description: Unix epoch seconds, UTC.
+    LineReceiptPage:
+      type: object
+      additionalProperties: false
+      required: [records, next_before]
+      properties:
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineReceipt"
+        next_before:
+          type: [integer, "null"]
+    LineReceipt:
+      type: object
+      additionalProperties: false
+      required: [reference, kind, channel, created_at, amount_kobo, vat_kobo, balance_before_kobo, balance_after_kobo, offer_name, source_kind, data_bytes, valid_from, valid_to, status]
+      properties:
+        reference: {type: string, pattern: "^RD-[0-9]+$"}
+        kind: {type: string, enum: [purchase, top_up, welcome]}
+        channel: {type: string}
+        created_at: {type: integer}
+        amount_kobo: {type: integer, description: Signed change including any VAT.}
+        vat_kobo: {type: integer, description: VAT included in the charge.}
+        balance_before_kobo: {type: integer}
+        balance_after_kobo: {type: integer}
+        offer_name: {type: [string, "null"]}
+        source_kind: {type: [string, "null"]}
+        data_bytes: {type: [integer, "null"]}
+        valid_from: {type: [integer, "null"]}
+        valid_to: {type: [integer, "null"]}
+        status: {type: string}
     LedgerEntry:
       type: object
       required: [entry_id, line_id, msisdn, amount_kobo, kind, reference, created_at]
@@ -4269,7 +6857,7 @@ components:
         kind:
           type: string
           maxLength: 30
-          x-todo: The entry kinds are not fixed (PRODUCT_RULES.md). The code has top_up, purchase, vat, correction and call (a voice call paid from airtime); RatelDesk's mock names others.
+          x-todo: The entry kinds are not fixed (PRODUCT_RULES.md). The code has welcome (promotional airtime), top_up, purchase, vat, correction and call (a voice call paid from airtime); RatelDesk's mock names others.
         reference:
           type: string
           maxLength: 120
@@ -4391,6 +6979,25 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/AttentionItem"
+    ComplimentaryGrantIn:
+      type: object
+      additionalProperties: false
+      required: [bundle_id, reason, expected_name, expected_data_bytes, expected_validity_days]
+      properties:
+        bundle_id: {type: integer, minimum: 1, maximum: 2147483647}
+        reason: {type: string, enum: [goodwill, service_recovery, promotion, testing]}
+        expected_name: {type: string, minLength: 1, maxLength: 80}
+        expected_data_bytes: {type: integer, minimum: 1}
+        expected_validity_days: {type: integer, minimum: 1}
+    ComplimentaryGrantOut:
+      type: object
+      required: [bucket_id, name, data_bytes, valid_to, replayed]
+      properties:
+        bucket_id: {type: integer}
+        name: {type: string}
+        data_bytes: {type: integer}
+        valid_to: {type: integer, description: Expiry in Unix seconds.}
+        replayed: {type: boolean}
     PurchaseRequest:
       type: object
       required: [offer_kind, offer_id]
@@ -4449,7 +7056,7 @@ components:
           description: Unix epoch seconds, UTC.
         action:
           type: string
-          enum: [registered, kyc_verified, kyc_rejected]
+          enum: [registered, kyc_verified, kyc_rejected, nin_checked]
         actor:
           type: string
           maxLength: 120

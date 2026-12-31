@@ -330,3 +330,69 @@ def test_a_call_to_a_number_in_ratelplus_s_own_range_is_on_net_without_a_line(
         third = s.scalars(select(CallCharge).where(CallCharge.call_record_id == 3)).one()
     assert third.on_net is True
     assert third.rate_kobo_per_min == DEFAULT_SETTINGS.voice_onnet_kobo_per_min
+
+
+def test_settle_at_reserved_rate_or_start_time_even_after_a_price_change(
+    factory: sessionmaker[Session],
+) -> None:
+    from app.bss_money.domain.voice_tariffs import TariffEvent
+
+    _top_up(factory, 100_000)
+    _call(factory, "held", FRIEND, 60)
+    _call(factory, "old", OUTSIDE, 60)
+    _call(factory, "missed", FRIEND, None)
+    with factory() as s, s.begin():
+        repo = SqlCatalogueRepository(s)
+        # The first record has a hold. The second arrived late, without a reservation.
+        for rev, when, price in ((1, -10, 500), (2, 30, 900)):
+            repo.append_tariff(
+                TariffEvent(
+                    rev,
+                    "approve",
+                    price,
+                    price * 2,
+                    int(T0.timestamp()) + when,
+                    "trial",
+                    "admin",
+                    "synthetic",
+                    int(T0.timestamp()) - 20,
+                )
+            )
+        s.add(
+            CallReservation(
+                call_id="held",
+                line_id=1,
+                rate_kobo_per_min=720,
+                on_net=True,
+                max_seconds=600,
+                reserved_kobo=720,
+                used_seconds=60,
+                state="ended",
+                expires_at=T0 + timedelta(hours=1),
+            )
+        )
+    result = charge_calls(_scope(factory), vat_rate_bps=VAT_BPS, charge_from=LAUNCH)
+    assert (result.failed, result.charged, result.kobo) == (0, 2, 1720)
+    assert charge_calls(_scope(factory), vat_rate_bps=VAT_BPS, charge_from=LAUNCH).handled == 0
+    with factory() as s:
+        assert list(
+            s.scalars(select(CallCharge.charged_kobo).order_by(CallCharge.call_record_id))
+        ) == [720, 1000, 0]
+        assert s.scalar(select(CallReservation.state)) == "settled"
+
+
+def test_answered_free_destinations_never_fall_through_to_offnet(
+    factory: sessionmaker[Session],
+) -> None:
+    _top_up(factory, 100_000)
+    _call(factory, "sos", "112", 60)
+    _call(factory, "care", "555", 45)
+    run = charge_calls(
+        _scope(factory),
+        vat_rate_bps=VAT_BPS,
+        charge_from=LAUNCH,
+        free_numbers=frozenset({"112", "555"}),
+    )
+    assert (run.handled, run.failed, run.charged, run.before_start) == (2, 0, 0, 0)
+    assert _balance(factory) == 100_000
+    assert _sms(factory) == []

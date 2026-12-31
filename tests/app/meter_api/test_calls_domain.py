@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.meter_api.domain import END_REASONS, CallRecord
+from app.meter_api.domain import END_REASONS, CallRecord, parse_route_attempts
 
 T = 1_794_700_000
 
@@ -103,3 +103,33 @@ def test_times_out_of_order_are_put_in_order_not_refused(
     assert (fixed.call_id, fixed.from_msisdn, fixed.to_msisdn, fixed.end_reason) == (
         record.call_id, record.from_msisdn, record.to_msisdn, record.end_reason,
     )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("text", "attempts", "route"),
+    [
+        (None, [], None),  # an on-net call
+        ("MKEL", [("MKEL", None)], "MKEL"),  # a call that came in: the outcome is ours
+        ("ICN=486", [("ICN", 486)], "ICN"),
+        ("ICN=503,MKEL=200", [("ICN", 503), ("MKEL", 200)], "MKEL"),  # the last one carried it
+    ],
+)
+def test_the_route_is_the_last_carrier_tried(
+    text: str | None, attempts: list[tuple[str, int | None]], route: str | None
+) -> None:
+    record = call(route_attempts=text)
+    record.validate()
+    assert parse_route_attempts(text) == attempts and record.route == route
+
+
+@pytest.mark.parametrize(
+    "bad", ["", "ICN=", "ICN=99", "ICN=700", "=200", "ICN,", "IC N", "A" * 13, ",".join(["A"] * 7)]
+)
+def test_a_route_that_is_not_carriers_with_their_codes_is_refused(bad: str) -> None:
+    with pytest.raises(ValueError, match="route_attempts"):
+        call(route_attempts=bad).validate()
+
+
+def test_putting_the_times_in_order_keeps_the_route() -> None:
+    fixed = call(ended_at=T - 5, route_attempts="ICN=200").normalised()
+    assert fixed.ended_at == T and fixed.route_attempts == "ICN=200"

@@ -17,6 +17,10 @@
           "actions": ["find", "insert", "update", "createIndex", "listIndexes"]
         },
         {
+          "resource": { "db": "{{RATEL_DB}}", "collection": "attach_ip_allocation" },
+          "actions": ["find", "insert", "update", "createIndex", "listIndexes"]
+        },
+        {
           "resource": { "db": "{{RATEL_DB}}", "collection": "line_state" },
           "actions": ["find", "insert", "update", "createIndex", "listIndexes"]
         },

@@ -8,6 +8,7 @@ import NetworkScreen from "../src/screens/network/NetworkScreen";
 import { formatAgo as ago } from "../src/lib/format";
 import { networkFromWire, type WireNetwork } from "../src/screens/network/contract";
 import view from "./fixtures/contract/NetworkView.demo.json";
+import dropView from "./fixtures/contract/NetworkView.volte-drop.json";
 import { asStaff } from "./staff";
 
 const fetchMock = vi.fn();
@@ -34,7 +35,7 @@ describe("network mapping", () => {
 });
 
 describe("the Network page on the real API", () => {
-  it("shows eNBs by state, silent VMs, unknown numbers as a dash, and no button that changes anything", async () => {
+  it("shows eNBs by state, silent VMs, unknown numbers as Not known, and no button that changes anything", async () => {
     realMode();
     fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(view), { status: 200, headers: { "Content-Type": "application/json" } })));
     wrap();
@@ -44,9 +45,22 @@ describe("the Network page on the real API", () => {
     expect(within(down).getByText("Down")).toBeInTheDocument();
     expect(within(screen.getByText("198.51.100.8").closest("tr") as HTMLElement).getByText("Never connected")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/voice has not reported since/);
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2); // VoLTE and calls unknown
+    expect(screen.getAllByText("Not known").length).toBeGreaterThanOrEqual(2); // VoLTE and calls unknown
     expect(screen.getByText("failed")).toBeInTheDocument(); // a failed service is shown as it is
     expect(screen.queryAllByRole("button")).toEqual([]); // read only
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/v1\/network$/);
+    expect(screen.queryByText(/lost their registration for calls/)).toBeNull(); // no drop in this view
+  });
+
+  it("shows in red when phones lost their registration for calls, with from, to, when and now", async () => {
+    realMode();
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(dropView), { status: 200, headers: { "Content-Type": "application/json" } })));
+    wrap();
+    const alert = await screen.findByText(/lost their registration for calls/);
+    const box = alert.closest("[role=alert]") as HTMLElement;
+    expect(box).toHaveTextContent(/fell from 8 to 0 at/);
+    expect(box).toHaveTextContent(/\(10 min ago\)/);
+    expect(box).toHaveTextContent(/2 now/);
+    expect(box).toHaveTextContent(/airplane-mode toggle/);
   });
 });

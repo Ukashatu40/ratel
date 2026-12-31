@@ -31,6 +31,12 @@ unmetered until it is counted. A check on a real phone is still pending.
 | `ratel-interface-totals.sh` | Read-only: the kernel's own byte counters on `ogstun` (a snapshot, and the bytes between two). No privilege needed. For checking the agent's totals against something it does not count |
 | `ratel-window.sh` | Read-only, run with `sudo` access: the interface, the counting table and the agent's unmapped bytes for one window, taken together, with the commands to paste on bss-app. See `docs/runbooks/demo-act-6.md` |
 | `ratel-meter.env.example` | The agent's settings, with placeholders |
+| `ratel-gate.nft` | The data gate (ADR 0016): drops the internet traffic of the addresses in its `blocked` set, except DNS and HTTPS to the RatelPay host. Never touches calls |
+| `ratel-gate-nft.service` | Loads that table at boot with empty sets, removes it on stop (runs as root, does only that) |
+| `ratel-gate.service` | The agent in gate mode: keeps `blocked` equal to bss-app's `GET /v1/data-blocks`, every 30 seconds |
+| `ratel-attach.nft` | Router lines (ADR 0019): drops everything to or from the attach-only pool (`RATEL_LINK_ATTACH_POOL`), so that session never reaches the internet. Never touches any other address |
+| `ratel-attach-nft.service` | Loads that table at boot, removes it on stop (runs as root, does only that) |
+| `ratel-gate-lab.sh` | Proves the gate table and agent in throwaway namespaces on a test machine, never on core-up |
 
 ## Layout on core-up
 
@@ -39,6 +45,8 @@ unmetered until it is counted. A check on a real phone is still pending.
 /opt/ratel-meter/current               a link to the active release (the unit runs from here)
 /etc/ratel-meter/ratel-meter.env       settings and the two API keys (mode 0600)
 /etc/ratel-meter/ratel-meter.nft       the counting table
+/etc/ratel-meter/ratel-gate.nft        the data gate table (ADR 0016)
+/etc/ratel-meter/ratel-attach.nft      no internet for router lines' attach-only sessions (ADR 0019)
 /var/spool/ratel-meter/                usage waiting to be sent (service user only, mode 0700)
 /var/spool/ratel-meter/readings/       the previous counter reading of every address, so a restart loses nothing
 ```
@@ -151,6 +159,46 @@ unmetered until it is counted. A check on a real phone is still pending.
    sudo systemctl enable ratel-meter-nft.service ratel-meter.service
    ```
 
+## The data gate (ADR 0016)
+
+Stops the internet of lines whose data is stopped (plan ended, or allowance used up on a plan that
+stops data), keeping calls and texts. Same release and env file as the metering agent; its own table
+and service. Install after the release that contains it, and after bss-app has `GET /v1/data-blocks`
+and its nginx rule.
+
+1. **Copy the files** from your machine (the release is already installed by `install-release.sh`):
+   ```bash
+   scp deploy/core-up/ratel-gate.nft deploy/core-up/ratel-gate-nft.service deploy/core-up/ratel-gate.service <core-up>:/tmp/
+   ```
+2. **Install them and check** (on core-up):
+   ```bash
+   sudo install -m 0644 -o root -g root /tmp/ratel-gate.nft /etc/ratel-meter/ratel-gate.nft
+   sudo nft -c -f /etc/ratel-meter/ratel-gate.nft && echo SYNTAX OK
+   sudo cp /tmp/ratel-gate-nft.service /tmp/ratel-gate.service /etc/systemd/system/ && sudo systemctl daemon-reload
+   sudo systemd-analyze verify /etc/systemd/system/ratel-gate-nft.service /etc/systemd/system/ratel-gate.service
+   ```
+3. **Add the gate settings** to `/etc/ratel-meter/ratel-meter.env` (from `ratel-meter.env.example`):
+   `METER_AGENT_GATE_MODE=report` and `METER_AGENT_GATE_ALLOW_ADDRESSES=<bss-app's public address>`.
+4. **Load the table, run one pass by hand, then start it:**
+   ```bash
+   sudo systemctl start ratel-gate-nft.service && sudo nft list table inet ratel_gate | head -5
+   sudo systemd-run --wait --pipe -p User=ratelmeter -p EnvironmentFile=/etc/ratel-meter/ratel-meter.env \
+     -p AmbientCapabilities=CAP_NET_ADMIN -p CapabilityBoundingSet=CAP_NET_ADMIN \
+     -p Environment=PYTHONPATH=/opt/ratel-meter/current/services \
+     /opt/ratel-meter/current/venv/bin/python -m meter_agent.main --mode gate --once; echo "exit status: $?"
+   sudo systemctl enable --now ratel-gate-nft.service ratel-gate.service
+   ```
+   Exit status 0 and a `meter.gate.applied` line with `blocked: 0` in report mode.
+   `journalctl -u ratel-gate.service` shows `meter.gate.report` with `would_block` every 30 seconds.
+5. **Enforce** only after a day of report and the lab test on site (ADR 0016, Rollout): set
+   `METER_AGENT_GATE_MODE=enforce`, then `sudo systemctl restart ratel-gate.service`.
+
+**Turn it off at once:** set `METER_AGENT_GATE_MODE=off` and restart `ratel-gate.service` (the set is
+emptied on the next pass), or stop `ratel-gate.service` and then `ratel-gate-nft.service`, which
+removes the table. A flush by hand lasts only until the agent's next pass, within 30 seconds.
+**Check:** `sudo nft list set inet ratel_gate blocked` (the blocked addresses) and
+`sudo nft list chain inet ratel_gate gate` (the drop counters).
+
 ## Upgrade and rollback
 
 Routine upgrades: `scripts/deploy/deploy.sh meter` (docs/runbooks/deploying.md). By hand: build a new release (step 2), run `install-release.sh` (step 3), then
@@ -170,3 +218,42 @@ The last command needs the capability the unit grants, so run under the unit, no
 reports "Operation not permitted". `journalctl` must not show `meter.counters.nft_failed`.
 
 Refer to [docs/runbooks/ratel-meter.md](../../docs/runbooks/ratel-meter.md) for diagnostics and troubleshooting.
+
+## Router lines: no internet for the attach-only session (ADR 0019)
+
+Install this before setting `RATEL_LINK_ATTACH_POOL` on core-cp. Keep the pool in
+`ratel-attach.nft` equal to that setting. On core-up:
+
+```bash
+# from the Mac
+scp deploy/core-up/ratel-attach.nft deploy/core-up/ratel-attach-nft.service <core-up>:/tmp/
+# on core-up
+sudo install -m 0644 -o root -g root /tmp/ratel-attach.nft /etc/ratel-meter/ratel-attach.nft
+sudo nft -c -f /etc/ratel-meter/ratel-attach.nft && echo SYNTAX OK
+sudo cp /tmp/ratel-attach-nft.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemd-analyze verify /etc/systemd/system/ratel-attach-nft.service
+sudo systemctl enable --now ratel-attach-nft.service && sudo nft list table inet ratel_attach
+```
+
+The reload replaces a table of the same name loaded by hand, so a hand-made `ratel_attach` table
+is taken over. Check: `sudo nft list table inet ratel_attach` shows the pool and counters that stay
+at 0. Undo: `sudo systemctl disable --now ratel-attach-nft.service`.
+
+### Immediate data restoration after a purchase
+
+With enforcement enabled, the gate keeps an authenticated long poll open to the existing
+`GET /v1/data-blocks` endpoint. A new purchase wakes the gate after billing finishes the restore
+attempt. The gate reads the full list and current assignments again. Only this reconciliation
+can change the blocked set. Repeated confirmations and declined purchases send no notification.
+
+The gate still reconciles every 30 seconds by default, even during notification failures.
+The cursor is local to the billing process. Restarts or a rolling switch can trigger an
+extra read. Keep the single Uvicorn worker in the supplied unit. A missed notification
+across workers is repaired by the regular poll. No new port, API key or database migration
+is needed.
+
+Deploy billing first. Verify an authenticated `?watch=start` returns 204 and an
+`X-Ratel-Gate-Cursor` header. Then update the meter release and restart only
+`ratel-gate.service`. Existing kernel rules remain loaded. Check the journal for
+`meter.gate.refresh_requested` and `meter.gate.watch_unavailable`. If necessary, point
+`current` back to the previous meter release and restart the gate to resume polling alone.

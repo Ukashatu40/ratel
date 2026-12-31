@@ -14,8 +14,10 @@ def plans_on_sale(catalog: CatalogRepository) -> Sequence[PlanRecord]:
     return catalog.plans_on_sale()
 
 
-def free_sims(catalog: CatalogRepository, limit: int) -> Sequence[SimRecord]:
-    return catalog.free_sims(limit)
+def free_sims(
+    catalog: CatalogRepository, limit: int, suffix: str | None = None
+) -> Sequence[SimRecord]:
+    return catalog.free_sims(limit, suffix)
 
 
 def free_numbers(catalog: CatalogRepository, limit: int) -> Sequence[str]:

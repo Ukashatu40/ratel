@@ -52,6 +52,14 @@ class HttpMeterPoster:
             )
             return False
 
+        return self._send("POST", payload, record_count)
+
+    def replace(self, payload: dict[str, Any], record_count: int) -> bool:
+        """PUT what is true now, replacing what was sent before (the calls going on, ADR 0022).
+        Returns True only on success."""
+        return self._send("PUT", payload, record_count)
+
+    def _send(self, method: str, payload: dict[str, Any], record_count: int) -> bool:
         url = f"{self._base_url}{self._path}"
         headers = {
             "Authorization": f"Bearer {self._api_key.get_secret_value()}",
@@ -61,18 +69,19 @@ class HttpMeterPoster:
 
         try:
             if self._client is not None:
-                response = self._client.post(
-                    url, json=payload, headers=headers, timeout=self._timeout
+                response = self._client.request(
+                    method, url, json=payload, headers=headers, timeout=self._timeout
                 )
             else:
                 with httpx.Client(timeout=self._timeout) as client:
-                    response = client.post(url, json=payload, headers=headers)
+                    response = client.request(method, url, json=payload, headers=headers)
 
             if response.status_code in (200, 204):
                 log_event(
                     log,
                     logging.INFO,
                     "meter.poster.success",
+                    method=method,
                     record_count=record_count,
                 )
                 return True
@@ -81,6 +90,7 @@ class HttpMeterPoster:
                 log,
                 logging.WARNING,
                 "meter.poster.rejected",
+                method=method,
                 status_code=response.status_code,
                 record_count=record_count,
             )
@@ -91,6 +101,7 @@ class HttpMeterPoster:
                 log,
                 logging.WARNING,
                 "meter.poster.error",
+                method=method,
                 error_type=type(exc).__name__,
                 record_count=record_count,
             )

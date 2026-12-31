@@ -44,6 +44,8 @@ class NewLine:
     iccid: str
     msisdn: str
     plan_id: int
+    # A desk phone with WiFi (ADR 0019). Activation tells RatelLink first.
+    router_device: bool = False
 
 
 def create_line(
@@ -80,6 +82,7 @@ def create_line(
         imsi=sim.imsi,
         msisdn=data.msisdn,
         plan_id=data.plan_id,
+        router_device=data.router_device,
     )
     if idempotency_key is not None:
         replay.remember(SCOPE, idempotency_key, line.line_id)
@@ -96,6 +99,7 @@ def _earlier(
     same = existing is not None and (
         (existing.customer_id, existing.iccid, existing.msisdn, existing.plan_id)
         == (data.customer_id, data.iccid, data.msisdn, data.plan_id)
+        and existing.router_device == data.router_device
     )
     if not same:
         raise IdempotencyMismatch

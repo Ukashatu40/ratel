@@ -171,3 +171,35 @@ def test_taken_at_must_be_a_json_integer(app: FastAPI, taken_at: object) -> None
 def test_a_typo_in_the_sites_setting_stops_the_app() -> None:
     with pytest.raises(ValueError, match="NETWORK_SITES"):
         create_app(Settings(network_sites="Main=10.0.0"))
+
+
+def _voice(app: FastAPI, clock: Clock, registered: int) -> None:
+    body = {"taken_at": _epoch(clock), "counters": {"volte_registered": registered}}
+    assert _push(app, "voice-test-key", body).json() == {"kept": True}
+    clock.now += timedelta(seconds=30)
+
+
+def test_a_drop_in_call_registrations_shows_on_the_page_until_phones_come_back(
+    app: FastAPI, factory: sessionmaker[Session], clock: Clock
+) -> None:
+    viewer = signed_in(app, add_staff(factory, "noc"))
+    _voice(app, clock, 8)
+    assert viewer.get("/v1/network").json()["volte_drop"] is None
+    began = _epoch(clock)
+    _voice(app, clock, 1)  # the S-CSCF restarted: most phones lost their registration
+    drop = viewer.get("/v1/network").json()["volte_drop"]
+    assert drop == {"from_count": 8, "lowest": 1, "since": began}
+    _voice(app, clock, 4)
+    assert viewer.get("/v1/network").json()["volte_drop"]["lowest"] == 1  # still a drop
+    _voice(app, clock, 7)  # back to four fifths of 8
+    assert viewer.get("/v1/network").json()["volte_drop"] is None
+
+
+def test_a_drop_is_not_shown_while_the_voice_vm_is_silent(
+    app: FastAPI, factory: sessionmaker[Session], clock: Clock
+) -> None:
+    _voice(app, clock, 6)
+    _voice(app, clock, 0)
+    clock.now += timedelta(minutes=5)
+    page = signed_in(app, add_staff(factory, "admin")).get("/v1/network").json()
+    assert page["volte_drop"] is None  # the page shows the voice VM silent instead

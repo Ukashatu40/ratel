@@ -1,0 +1,90 @@
+{
+  "items": [
+    {
+      "entry_id": "staff-9",
+      "at": 1798000000,
+      "area": "staff",
+      "action": "role_changed",
+      "actor": {
+        "kind": "staff",
+        "staff_id": 1,
+        "name": "Ada Admin"
+      },
+      "target": {
+        "type": "staff",
+        "id": 2
+      },
+      "reason": "Moved team",
+      "detail": "agent to noc"
+    },
+    {
+      "entry_id": "line-8",
+      "at": 1798000000,
+      "area": "line",
+      "action": "state_changed",
+      "actor": {
+        "kind": "system",
+        "staff_id": null,
+        "name": "system:rating-job"
+      },
+      "target": {
+        "type": "line",
+        "id": 5
+      },
+      "reason": "Plan ended",
+      "detail": "active to expired"
+    },
+    {
+      "entry_id": "line-7",
+      "at": 1798000000,
+      "area": "line",
+      "action": "line_changed",
+      "actor": {
+        "kind": "customer",
+        "staff_id": null,
+        "name": "selfcare:ussd"
+      },
+      "target": {
+        "type": "line",
+        "id": 5
+      },
+      "reason": "Renewal turned on",
+      "detail": null
+    },
+    {
+      "entry_id": "catalogue-2",
+      "at": 1798000000,
+      "area": "catalogue",
+      "action": "retire_plan",
+      "actor": {
+        "kind": "staff",
+        "staff_id": null,
+        "name": "left@example.test"
+      },
+      "target": {
+        "type": "plan",
+        "id": 3
+      },
+      "reason": "Ended",
+      "detail": null
+    },
+    {
+      "entry_id": "report-1",
+      "at": 1798000000,
+      "area": "report",
+      "action": "ncc_kyc_downloaded",
+      "actor": {
+        "kind": "staff",
+        "staff_id": 1,
+        "name": "Ada Admin"
+      },
+      "target": {
+        "type": "report",
+        "id": null
+      },
+      "reason": "",
+      "detail": "2026-11, 42 rows"
+    }
+  ],
+  "next_cursor": "1798000000000000.report.1"
+}

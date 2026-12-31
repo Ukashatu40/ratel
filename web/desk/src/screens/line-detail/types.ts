@@ -1,3 +1,4 @@
+import type { EndReason } from "../../lib/callResults";
 import type { LineState } from "../dashboard/types";
 
 // One allowance bucket (a plan period or a bundle), valid now or still to come.
@@ -10,6 +11,7 @@ export interface LineDetail {
   iccid: string;
   msisdn: string;
   state: LineState;
+  pendingWelcomeBytes?: number;
   customerId: string;
   customerName: string;
   planName: string;
@@ -21,6 +23,7 @@ export interface LineDetail {
   buckets: AllowanceBucket[];         // valid now or still to come, soonest end first
   speedUlMbps: number;                // the plan's speeds, as sold
   speedDlMbps: number;
+  routerDevice: boolean;              // a desk phone with WiFi (router mode, ADR 0019)
   dailyUsage: { date: string; bytes: number }[];       // last 7 days, oldest first, date as YYYY-MM-DD
 }
 
@@ -44,10 +47,6 @@ export interface UsageRecord { periodStart: number; periodEnd: number; bytesUp: 
 // Newest first. nextCursor is opaque: send it back unchanged to get the older records.
 export interface UsagePage { items: UsageRecord[]; nextCursor: string | null }
 
-// How a call ended. The set is the call record agreement's proposal (docs/call-record-agreement.md, section 11).
-// TODO(PRD): decision 8 may change it; the labels are in CallsTab.tsx.
-export type EndReason = "completed" | "cancelled" | "declined" | "not_answered" | "unavailable" | "failed";
-
 export interface CallRecord {
   callId: string;
   direction: "outgoing" | "incoming";  // from the line's own number: it is the caller or the callee
@@ -61,3 +60,7 @@ export interface CallRecord {
 export interface CallsPage { items: CallRecord[]; nextCursor: string | null }
 
 export interface HistoryEntry { at: number; from: LineState | null; to: LineState; actor: string; reason: string }
+
+export type GrantReason = "goodwill" | "service_recovery" | "promotion" | "testing";
+export interface GrantChoice { bundleId: string; name: string; dataBytes: number; validityDays: number; reason: GrantReason }
+export interface GrantReceipt { bucket_id: number; name: string; data_bytes: number; valid_to: number; replayed: boolean }

@@ -21,6 +21,13 @@ If your RatelDesk shows a screen or a button this runbook does not, tell your su
 
 ## 1. Signing in and out
 
+### Your first sign-in, or after a password reset
+
+1. An admin gives you a setup code. It works once, within 24 hours.
+2. On the sign-in page, click **Use your setup code**.
+3. Enter your email, the code and a password of at least 12 characters that only you know.
+4. Sign in as usual. If the code is refused, ask the admin for a new one.
+
 ### Sign in
 1. Open the RatelDesk URL in Chrome, Edge, or Firefox.
 2. Enter your Ratelplus staff email and password.
@@ -35,7 +42,7 @@ Click your name in the top-right corner of any screen, then click **Sign out**.
 ### Four roles
 - **Agent** (shown as "Customer Care"): can register customers, sell SIMs, view customers, lines, plans, stock, the wallet and ledger, and suspend or reinstate a line. An agent **cannot** decide a customer's KYC, terminate a line, change the catalogue or make vouchers.
 - **Admin** (shown as "Super Admin"): everything an agent can do, plus **KYC decisions** (approve or reject), **terminating** a line, the **catalogue** and **vouchers**.
-- **Network Operations** (`noc`): sees **Network**, **Lines** and **Plans & Bundles**, and changes nothing. Starts on the Network page. The line page shows the line without its customer's name.
+- **Network Operations** (`noc`): sees **Network** (with every call on its **Calls** and **Live calls** tabs), **Lines** and **Plans & Bundles**, and changes nothing. Starts on the Network page. The line page shows the line without its customer's name.
 - **Auditor**: sees every page an agent sees, and changes nothing. There is no **Sell SIM**.
 
 You only see the pages and buttons your role allows. A page your role does not include says so if you type its address. Roles are set by an admin on bss-app (ADR 0014), not by you; if yours is not what you expect, ask your supervisor.
@@ -49,9 +56,11 @@ You only see the pages and buttons your role allows. A page your role does not i
 - **eNBs up**: how many eNBs have an S1 connection, of all the eNBs ever seen or named in a site. The table shows each eNB's site, **Up**, **Down** (with when it dropped) or **Never connected**.
 - **Phones attached**: phones with a data session; underneath, how many are on the radio right now (the rest are idle, which is normal).
 - **VoLTE registered**: phones that can make and receive VoLTE calls. Fewer than attached shows amber: some phones are on data but cannot call.
-- **Calls in progress**: VoLTE calls up right now.
+- **Calls in progress**: answered calls that have not ended, up to a minute old. It leads to the **Live calls** tab.
 - One card per VM with its services (**active**/**running** green, **failed**/**inactive**/**exited** red). **PCRF Rx links** at 0 is red: calls will not get a voice bearer.
 - A red banner names a VM that has not reported for 90 seconds; its numbers show as a dash (unknown), never as old numbers. The collector there may be stopped, or the VM down.
+
+The **Calls** tab shows whether calls are getting through. The **Live calls** tab shows who is on a call now and the most calls at once. How to read them: [noc-calls.md](noc-calls.md).
 
 If an eNB is down, tell the network team with the time the page shows. If a VM is silent, check the VM before the page.
 
@@ -61,7 +70,18 @@ If an eNB is down, tell the network team with the time the page shows. If a VM i
 
 The PRD (PRODUCT_RULES.md) names four demo journeys. This section is written in the order a customer care agent would follow them.
 
-### 2.1 Buy and activate a new line
+### 2.1 Register and activate a SIM
+
+When the welcome package is enabled, use **Sell SIM** and follow these steps.
+
+1. Find or register the customer. Only verified, unblocked customers may proceed.
+2. Choose the SIM and confirm its number and device. The summary shows **3 GB for 7 days** and **₦500 airtime**. No initial recharge, voucher or plan purchase is needed.
+3. Select **Register and activate** once. Confirm **Line activated**, check data and a call, and hand over the SIM. The welcome SMS lists both benefits. Data expires after seven days. The airtime carries over.
+4. For a reserved SIM, open **Lines**, find the existing line and select **Activate SIM**. If the reply is lost, use **Retry activation** on that line. Never create a replacement sale for a timeout. Already paid lines retain their purchase.
+
+**Rollout.** Deploy the app and Desk together. Set `WELCOME_PLAN_ID` on the app to the ID of the on-sale Ratel Week profile (3,000,000,000 bytes and seven days). Confirm the plan ID in the target catalogue. Keep automatic renewal disabled unless authorised. Refresh Desk and verify an included registration and a retry in staging. A positive ID with the wrong terms stops new registrations. Set the value to 0 and restart the app to restore the previous flow. Existing grants remain valid.
+
+#### Paid registration when the welcome package is disabled
 
 *Use when a customer walks in to buy a new SIM.*
 
@@ -113,7 +133,7 @@ Read the customer the relevant tab. The **Overview** is usually enough.
 *Use when a customer asks about their balance or wants to see recent transactions. Top-ups themselves are done by the customer on RatelPay, not by you in RatelDesk.*
 
 1. Open the line (see 2.2).
-2. Click **Top-Up** in the header. You are taken to the **Wallet** screen with this line pre-selected.
+2. Select **More** and **View airtime and ledger**. You are taken to the **Airtime & ledger** screen with this line pre-selected.
 3. The customer's **balance** in Naira is shown at the top of the wallet card. Below it, a badge says whether the balance **matches the ledger** (it always should — if it does not, see "When something goes wrong").
 4. The **ledger** below the cards lists every entry for this line: top-ups (a card payment or a voucher), plan purchases, VAT, and corrections. Each row shows the entry ID, the line, the amount in both kobo and Naira (credits green, debits red), the entry type, a reference, and the time in WAT.
 5. Use the tabs to filter the ledger.
@@ -195,12 +215,12 @@ Only an admin sees the **Terminate** button. If you are an agent and a line must
 - If they still have allowance, check the **Usage** tab. If recent intervals are not "rated," the rating job hasn't processed them yet (it runs every 5 minutes). Ask them to try again in a few minutes.
 
 ### The customer says their balance does not match their ledger
-- Open the line's **Wallet** (see 2.3). The badge under the balance says **"Matches the ledger"** (green) or **"Does not match the ledger"** (red).
+- Open the line's **Airtime & ledger** (see 2.3). The badge under the balance says **"Matches the ledger"** (green) or **"Does not match the ledger"** (red).
 - If it says "Does not match the ledger": **do not attempt to fix it yourself.** Take a screenshot, note the entry IDs involved, and escalate to finance. The nightly reconciliation job will flag the same mismatch automatically, but you are seeing it first.
 
 ### The customer says they were not charged correctly
 - Open the line, look at **History**. Every change is audited.
-- For billing questions, look at **Wallet** for the line: the balance and the ledger. Every entry has a timestamp, amount, and reference.
+- For billing questions, look at **Airtime & ledger** for the line: the balance and the ledger. Every entry has a timestamp, amount, and reference.
 - If the ledger looks wrong, escalate to finance with the entry IDs. Do not adjust anything.
 
 ### A voucher will not redeem on RatelPay
@@ -260,3 +280,24 @@ This runbook was first followed end-to-end on ____ by ____ in the ____ environme
 - (list)
 
 If you have followed the runbook and it needs correction, edit this file and open a pull request. The module owner will review.
+
+## Complimentary data
+
+A Super Admin opens **Lines → select line → Grant complimentary data**, chooses an on-sale
+data bundle and a reason, then checks the number, volume and duration before confirming.
+The customer pays ₦0. The allowance starts immediately and expires separately. An existing plan,
+auto-renewal choice, remaining data and pending welcome period stay intact. An active, expired or
+out-of-data line can receive a grant. Suspended, terminated and unactivated lines cannot.
+
+Each confirmed grant queues one free SMS from 555 with the amount and expiry in Nigerian time.
+The SMS waits for IMS registration if the phone is offline. A retry with the same request key
+will not issue a second bundle or notice. Queued means pending handoff, not confirmed delivery.
+
+Look in **Overview** for the allowance and **History** for the operator, reason, expiry and
+reference. No payment or recharge receipt is created. After a network error retry in the same
+dialog to reuse the request key. If the dialog has been closed, check History before starting
+another grant. A separate confirmed grant adds a separate allowance.
+
+Deploy migration `41a76d8f315e` and the matching billing app before publishing Desk. The existing
+gate refresh and periodic reconciliation apply. On rollback hide the action first and preserve
+the grant records and allowance buckets. The migration refuses to drop a populated audit table.

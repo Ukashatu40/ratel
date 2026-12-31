@@ -12,17 +12,19 @@ which is what we want for a surrogate key.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -42,9 +44,14 @@ class Customer(Base, TimestampMixin):
     id_number: Mapped[str] = mapped_column(String(20))  # NIN
     # TODO(PRD, decision 3): address format. Demo value: free text.
     address: Mapped[str] = mapped_column(String(500))
+    # For the NIN check (matched on name and date of birth, 2026-12-14). Personal data.
+    date_of_birth: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # For the NCC monthly KYC report (2026-12-14): typed at registration, BIA does not return them.
+    state_of_origin: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    lga: Mapped[str | None] = mapped_column(String(80), nullable=True)
     # pending | verified | rejected
     kyc_status: Mapped[str] = mapped_column(String(20))
-    blocked: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    blocked: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     lines: Mapped[list[Line]] = relationship(back_populates="customer")
 
@@ -113,19 +120,62 @@ class Line(Base, TimestampMixin):
     imsi: Mapped[str] = mapped_column(String(15))
     msisdn: Mapped[str] = mapped_column(ForeignKey("number.msisdn", ondelete="RESTRICT"))
     plan_id: Mapped[int] = mapped_column(ForeignKey("plan.plan_id", ondelete="RESTRICT"))
+    # NULL means one-time. Consent never carries over to a different plan or price.
+    renewal_price_kobo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    renewal_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     # a LineState value from domain.py
     state: Mapped[str] = mapped_column(String(30))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     state_before_suspension: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # A desk phone with WiFi (ADR 0019): RatelLink gives it an attach-only session first, so its
+    # router can open the data session. Set at sale, switchable later. Not for handsets.
+    router_device: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     customer: Mapped[Customer] = relationship(back_populates="lines")
     plan: Mapped[Plan] = relationship()
+    welcome: Mapped[WelcomeWindow | None] = relationship()
+
+
+class InterconnectAccess(Base):
+    """Per-line voice entitlement. NULL line_id is reserved for imported, network-only SIMs."""
+
+    __tablename__ = "interconnect_access"
+    msisdn: Mapped[str] = mapped_column(String(15), primary_key=True)
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("line.line_id"), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class WelcomeWindow(Base):
+    """One entitlement per line. No expiring allowance exists until a confirmed attach."""
+
+    __tablename__ = "welcome_window"
+    __table_args__ = (
+        CheckConstraint("data_bytes > 0 AND validity_days > 0", name="positive_welcome"),
+        CheckConstraint("started_at IS NULL OR started_at >= armed_at", name="ordered_welcome"),
+    )
+    line_id: Mapped[int] = mapped_column(ForeignKey("line.line_id"), primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.plan_id"), nullable=False)
+    offer_name: Mapped[str] = mapped_column(String(80))
+    data_bytes: Mapped[int] = mapped_column(BigInteger)
+    validity_days: Mapped[int] = mapped_column(Integer)
+    # NULL for a data-only replacement. Never create another airtime entry on attach.
+    entry_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    paid_before_attach: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    armed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bucket_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+
+    @property
+    def pending(self) -> int:
+        return self.data_bytes if self.started_at is None else 0
 
 
 class LineAudit(Base, TimestampMixin):
     """Every state change goes here: who did it, why, from and to."""
 
     __tablename__ = "line_audit"
+    __table_args__ = (Index("ix_line_audit_created_at", "created_at"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     line_id: Mapped[int] = mapped_column(ForeignKey("line.line_id", ondelete="RESTRICT"))
@@ -155,6 +205,30 @@ class CustomerSms(Base, TimestampMixin):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class CustomerNimcRecord(Base, TimestampMixin):
+    """NIMC's record for a customer, from BIA, kept for the NCC monthly KYC report (2026-12-14).
+
+    Written only when the NIN check matched this customer on name and date of birth; a later match
+    replaces it. Personal data: never logged, never in fixtures, never sent to RatelLink.
+    """
+
+    __tablename__ = "customer_nimc_record"
+
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customer.customer_id", ondelete="RESTRICT"), primary_key=True
+    )
+    first_name: Mapped[str] = mapped_column(String(120))
+    middle_name: Mapped[str] = mapped_column(String(120))
+    last_name: Mapped[str] = mapped_column(String(120))
+    date_of_birth: Mapped[date] = mapped_column(Date)
+    gender: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str] = mapped_column(String(20))
+    address: Mapped[str] = mapped_column(String(500))
+    photo: Mapped[str] = mapped_column(Text)  # base64, as BIA sent it; empty when none
+    source: Mapped[str] = mapped_column(String(20))  # bia
+    matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CustomerAudit(Base, TimestampMixin):
     """Every change to who a customer is on record as: registered, verified, rejected.
 
@@ -163,13 +237,16 @@ class CustomerAudit(Base, TimestampMixin):
     """
 
     __tablename__ = "customer_audit"
-    __table_args__ = (Index("ix_customer_audit_customer_id", "customer_id"),)
+    __table_args__ = (
+        Index("ix_customer_audit_customer_id", "customer_id"),
+        Index("ix_customer_audit_created_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     customer_id: Mapped[int] = mapped_column(
         ForeignKey("customer.customer_id", ondelete="RESTRICT")
     )
-    # registered | kyc_verified | kyc_rejected
+    # registered | kyc_verified | kyc_rejected | nin_checked
     action: Mapped[str] = mapped_column(String(30))
     actor: Mapped[str] = mapped_column(String(120))
     reason: Mapped[str] = mapped_column(String(200))

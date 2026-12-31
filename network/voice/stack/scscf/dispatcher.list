@@ -1,1 +1,3 @@
 # ng-voice Interconnect
+# Ratelplus trunk gateway (ADR 0018): the trunk container's IMS side on the host
+1 sip:172.22.0.1:5070 0 0

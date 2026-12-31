@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 from app.bss_money.domain.entries import new_posting
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import PurchaseRepositories
-from app.bss_money.repositories.sql import SqlLedgerRepository, SqlPurchaseRepository
+from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
+    SqlLedgerRepository,
+    SqlPurchaseRepository,
+)
 from app.bss_money.services.ledger import post_entry
 from app.bss_money.services.purchase import InsufficientFunds, buy_offer
 from tests.app.bss_money.postgres import Database
@@ -38,7 +42,9 @@ def _scope(db: Database, ledger: type[SqlLedgerRepository] = SqlLedgerRepository
     @contextmanager
     def scope() -> Iterator[PurchaseRepositories]:
         with Session(db.engine) as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), ledger(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session), ledger(session), SqlCustomerSmsRepository(session)
+            )
 
     return scope
 

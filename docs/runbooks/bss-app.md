@@ -102,6 +102,8 @@ with the same `sudo -u ratelbss ... bash -c 'set -a; . /etc/ratel-app/ratel-app.
 rating job. **The password is never an argument.** It is typed twice at a prompt (or one line on standard
 input with `--password-stdin`).
 
+The `bss` helper and every tool's arguments are in [commands.md](commands.md).
+
 | Task | Command (after `staff_cli`) |
 | ---- | --------------------------- |
 | First admin | `create --email E --name NAME --role admin` |

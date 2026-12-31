@@ -12,8 +12,8 @@ A, B = "2348000000001", "08000000002"  # as dialled
 
 
 def row(table: str, row_id: int, method: str, code: int, call: str, *, time: int, start: int = 0,
-        frm: str = A, to: str = B) -> CallRow:  # fmt: skip
-    return CallRow(table, row_id, method, code, call, "tag", frm, to, time, start)
+        frm: str = A, to: str = B, route: str = "") -> CallRow:  # fmt: skip
+    return CallRow(table, row_id, method, code, call, "tag", frm, to, time, start, route)
 
 
 def run(rows: list[CallRow], open_calls: dict[str, OpenCall] | None = None, **kw: int):
@@ -37,6 +37,7 @@ def test_an_answered_call_with_a_hang_up_is_one_completed_record_from_both_legs(
             "answered_at": T + 6,
             "ended_at": T + 66,
             "end_reason": "completed",
+            "sip_code": 200,
         }
     ]
     assert done.open_calls == {} and done.acc_id == 4
@@ -76,21 +77,23 @@ def test_a_bye_for_a_call_never_seen_answered_is_counted_and_ignored() -> None:
 
 
 @pytest.mark.parametrize(
-    ("codes", "reason"),
+    ("codes", "reason", "kept"),
     [
-        ([487], "cancelled"),  # the caller gave up, also after a 3 minute ring
-        ([603], "declined"),
-        ([486], "not_answered"),  # busy, or a phone that refuses with the busy code
-        ([408, 500], "unavailable"),  # airplane mode: both rows, same second
-        ([500], "unavailable"),
-        ([404], "unavailable"),
-        ([480], "unavailable"),
-        ([503], "failed"),
-        ([487, 408], "cancelled"),
+        ([487], "cancelled", 487),  # the caller gave up, also after a 3 minute ring
+        ([603], "declined", 603),
+        ([486], "not_answered", 486),  # busy, or a phone that refuses with the busy code
+        ([408, 500], "unavailable", 408),  # airplane mode: both rows, same second
+        ([500], "unavailable", 500),  # alone: not a phone that is off
+        ([500, 480], "unavailable", 480),
+        ([404], "unavailable", 404),
+        ([480], "unavailable", 480),
+        ([503], "failed", 503),
+        ([0], "failed", None),  # a row with no real code never blocks the batch
+        ([487, 408], "cancelled", 487),
     ],
 )
 def test_a_call_never_answered_takes_its_reason_from_the_codes_of_its_failed_rows(
-    codes: list[int], reason: str
+    codes: list[int], reason: str, kept: int | None
 ) -> None:
     rows = [
         row("missed", i + 1, "INVITE", code, "c9", time=T + 3, start=T)
@@ -98,6 +101,7 @@ def test_a_call_never_answered_takes_its_reason_from_the_codes_of_its_failed_row
     ]
     [record] = run(rows).finished
     assert record["end_reason"] == reason and record["answered_at"] is None
+    assert record["sip_code"] == kept
     assert record["started_at"] == T and record["ended_at"] == T + 3
     assert reason_for(set(codes)) == reason
 
@@ -182,3 +186,32 @@ def test_rows_arriving_out_of_order_give_the_same_records() -> None:
 def test_a_row_never_shows_a_number_or_a_call_id_in_its_repr() -> None:
     text = repr(row("acc", 1, "INVITE", 200, "secret-call-id", time=T, frm="2348000000999"))
     assert "secret-call-id" not in text and "2348000000999" not in text
+
+
+def test_an_answered_call_keeps_its_route_until_the_hang_up_in_a_later_pass() -> None:
+    first = run([row("acc", 1, "INVITE", 200, "c1", time=T + 6, start=T, route="ICN=200")])
+    assert first.finished == [] and first.open_calls["c1"].route == "ICN=200"
+    # The BYE rows say nothing about the carrier.
+    done = run([row("acc", 2, "BYE", 200, "c1", time=T + 66)], first.open_calls)
+    assert [r["route_attempts"] for r in done.finished] == ["ICN=200"]
+
+
+def test_a_failed_call_takes_the_route_from_its_newest_row_that_has_one() -> None:
+    rows = [
+        row("missed", 1, "INVITE", 500, "c1", time=T + 1, start=T, route="ICN=503"),
+        row("missed", 2, "INVITE", 500, "c1", time=T + 1, start=T),  # the other leg: silent
+    ]
+    assert [r["route_attempts"] for r in run(rows).finished] == ["ICN=503"]
+
+
+def test_a_call_that_came_in_has_the_carrier_and_no_code() -> None:
+    rows = [row("missed", 1, "INVITE", 480, "c1", time=T + 1, start=T, route="MKEL")]
+    assert [r["route_attempts"] for r in run(rows).finished] == ["MKEL"]
+
+
+@pytest.mark.parametrize("junk", ["", "ICN=", "x y", "ICN;DROP TABLE", "A" * 13, "A=200," * 7])
+def test_no_route_or_a_route_that_is_not_one_is_left_out_and_the_call_is_kept(junk: str) -> None:
+    rows = [row("missed", 1, "INVITE", 486, "c1", time=T + 1, start=T, route=junk)]
+    done = run(rows)
+    # The key is absent, not null: a business app from before the route still takes the call.
+    assert len(done.finished) == 1 and "route_attempts" not in done.finished[0]

@@ -2,13 +2,15 @@
 
 import React, { useState } from 'react';
 import { ApiError } from '../lib/api';
+import { Link } from 'react-router';
 import './SignInScreen.css';
 
 interface SignInScreenProps {
   onSignIn: (email: string, password: string) => Promise<void>;
+  notice?: string; // for example after choosing a password
 }
 
-export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn }) => {
+export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn, notice }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -154,6 +156,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn }) => {
             <img
               src="/ratel_logo.png"
               alt="Ratel - Power to Connect"
+              width="383"
+              height="134"
               className="signin-logo-img"
             />
           </div>
@@ -163,6 +167,8 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn }) => {
             <h2 className="signin-heading">Welcome back</h2>
             <p className="signin-subheading">Sign in with your Ratelplus staff account.</p>
           </div>
+
+          {notice && !error && <div className="alert alert--ok" role="status" style={{ width: '100%', marginBottom: '1rem' }}>{notice}</div>}
 
           {error && (
             <div style={{
@@ -229,6 +235,10 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({ onSignIn }) => {
               {isLoading ? 'Verifying...' : 'Sign in to RatelDesk'}
             </button>
           </form>
+
+          <p className="signin-vpn-notice">
+            New here, or was your password reset? <Link to="/set-password">Use your setup code</Link>
+          </p>
 
           <p className="signin-vpn-notice">
             Accessible only from the office network or VPN.

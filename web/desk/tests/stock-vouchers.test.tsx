@@ -1,5 +1,5 @@
 // Stock & Vouchers against contract-shaped bodies (tests/fixtures/contract, checked against contracts/openapi.yaml by
-// tests/contract/test_desk_fixtures.py): only the Vouchers tab, request, print (a one-time PDF), lookup.
+// tests/contract/test_desk_fixtures.py): the Vouchers tab, request, print (a one-time PDF), lookup.
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.stubEnv("VITE_USE_MOCK", "true"); vi.un
 
 const wrap = (role: AuthUser["role"] = "Super Admin") => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(asStaff(role, <QueryClientProvider client={queryClient}><MemoryRouter initialEntries={["/inventory"]}><StockScreen /></MemoryRouter></QueryClientProvider>));
+  return render(asStaff(role, <QueryClientProvider client={queryClient}><MemoryRouter initialEntries={["/inventory?tab=vouchers"]}><StockScreen /></MemoryRouter></QueryClientProvider>));
 };
 const calls = (method: string, path: string) => fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith(path) && (init?.method ?? "GET") === method);
 
@@ -36,12 +36,12 @@ describe("voucher mapping", () => {
 });
 
 describe("the Vouchers tab on the real API", () => {
-  it("shows only Vouchers, the batches, and the step each one is at", async () => {
+  it("shows the batches, and the step each one is at", async () => {
     realMode();
     fetchMock.mockImplementation(() => json(batches));
     wrap();
     expect(await screen.findByText("V-00002")).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Vouchers"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["SIMs", "Numbers", "Vouchers"]);
     const approved = screen.getByText("V-00002").closest("tr") as HTMLElement;
     expect(within(approved).getByRole("button", { name: "Print PDF" })).toBeInTheDocument();
     const onSale = screen.getByText("V-00001").closest("tr") as HTMLElement;

@@ -1,21 +1,19 @@
 import { useSearchParams } from "react-router";
+import { PageHeader } from "../../components/PageHeader";
+import { Tabs } from "../../components/Tabs";
 import { AuditTab } from "./AuditTab";
 import { StaffTab } from "./StaffTab";
 import "./StaffScreen.css";
+
+const TABS = [{ key: "staff", label: "Staff accounts" }, { key: "audit", label: "Audit log" }] as const;
 
 export default function StaffScreen() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "audit" ? "audit" : "staff"; // the open tab lives in the URL
   return (
-    <div className="stf">
-      <div>
-        <h1>Staff &amp; Audit</h1>
-        <p className="muted" style={{ marginTop: 4 }}>Who can use RatelDesk, and everything they have done.</p>
-      </div>
-      <div className="stf-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "staff"} className={tab === "staff" ? "on" : ""} onClick={() => setParams({}, { replace: true })}>Staff accounts</button>
-        <button type="button" role="tab" aria-selected={tab === "audit"} className={tab === "audit" ? "on" : ""} onClick={() => setParams({ tab: "audit" }, { replace: true })}>Audit log</button>
-      </div>
+    <div className="page">
+      <PageHeader title="Staff & Audit" context="Who can use RatelDesk, and who changed what." />
+      <Tabs label="Staff and audit" items={TABS} value={tab} onChange={(key) => setParams(key === "audit" ? { tab: key } : {}, { replace: true })} />
       {tab === "staff" ? <StaffTab /> : <AuditTab />}
     </div>
   );

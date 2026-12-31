@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.bss_lines.domain.customer_sms import SmsKind, welcome_text
-from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, Sim
+from app.bss_lines.models.lines import CustomerSms, Line, LineAudit, Plan, Sim
 
 
 class SqlLinesRepository:
@@ -60,6 +60,9 @@ class SqlLinesRepository:
     def save(self, line: Line) -> None:
         self._session.add(line)
 
+    def get_plan(self, plan_id: int) -> Plan | None:
+        return self._session.get(Plan, plan_id)
+
     def retire_sim(self, iccid: str) -> None:
         """Mark a SIM retired. Used when a line is terminated."""
         sim = self._session.get(Sim, iccid)
@@ -85,7 +88,7 @@ class SqlLinesRepository:
             )
         )
 
-    def add_welcome_sms(self, line_id: int, msisdn: str) -> None:
+    def add_welcome_sms(self, line_id: int, msisdn: str, *, welcome: bool = False) -> None:
         key = f"welcome:{line_id}"
         if self._session.scalar(select(CustomerSms.sms_id).where(CustomerSms.dedupe_key == key)):
             return
@@ -94,7 +97,7 @@ class SqlLinesRepository:
                 line_id=line_id,
                 kind=SmsKind.WELCOME.value,
                 dedupe_key=key,
-                text=welcome_text(msisdn),
+                text=welcome_text(msisdn, welcome=welcome),
             )
         )
 

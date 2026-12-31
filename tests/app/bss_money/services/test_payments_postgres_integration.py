@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.bss_money.models.payments import Payment
 from app.bss_money.repositories.ports import PaymentRepositories
 from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlPaymentRepository,
@@ -50,7 +51,10 @@ def _scope(db: Database):  # type: ignore[no-untyped-def]
     def scope() -> Iterator[PaymentRepositories]:
         with Session(db.engine) as session, session.begin():
             yield PaymentRepositories(
-                SqlPaymentRepository(session), SqlLedgerRepository(session), SqlLineLookup(session)
+                SqlPaymentRepository(session),
+                SqlLedgerRepository(session),
+                SqlLineLookup(session),
+                SqlCustomerSmsRepository(session),
             )
 
     return scope

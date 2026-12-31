@@ -1,7 +1,9 @@
 export interface SimSummary { inStock: number; inUse: number; retired: number }
-export interface SimBatch { batchId: string; importedAt: number; total: number; inStock: number; inUse: number; importedBy: string }
+export interface SimBatch { batch: string; firstAddedAt: number; total: number; inStock: number; inUse: number } // firstAddedAt: Unix seconds
 // BSS keeps ICCID, IMSI and batch only. SIM secret keys (Ki/OPc) never come through this app.
 export interface SimImportRow { iccid: string; imsi: string; batch: string }
+// What adding SIMs or numbers did: what is already in stock exactly as sent is skipped, so sending again is safe.
+export interface StockAdded { added: number; skipped: number }
 
 export type NumberState = "available" | "in_use" | "quarantined";
 export type NumberTab = "all" | NumberState;

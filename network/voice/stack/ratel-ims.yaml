@@ -107,6 +107,42 @@ services:
       default:
         ipv4_address: ${SMSC_IP}
 
+  # The trunk gateway to the interconnect carrier (ADR 0018, network/voice/interconnect). Both use
+  # the host's network so they own the voice VM's public address: the carrier side is
+  # ${DOCKER_HOST_IP}, the IMS side is the host's address on this bridge (${TRUNK_IMS_IP}).
+  rtpengine_trunk:
+    image: ratel_rtpengine_trunk
+    build: ./rtpengine-trunk
+    container_name: rtpengine_trunk
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN, SYS_NICE]
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+    command:
+      - --foreground
+      - --log-stderr
+      - --log-level=5
+      - --table=-1
+      - --interface=core/${TRUNK_IMS_IP}
+      - --interface=trunk/${DOCKER_HOST_IP}
+      - --listen-ng=127.0.0.1:2224
+      - --port-min=${TRUNK_RTP_PORT_MIN:-40000}
+      - --port-max=${TRUNK_RTP_PORT_MAX:-40999}
+      - --tos=184
+      - --delete-delay=30
+  trunk:
+    image: docker_kamailio
+    container_name: trunk
+    restart: unless-stopped
+    network_mode: host
+    env_file: [.env]
+    entrypoint: ["/bin/sh", "/mnt/trunk/trunk_init.sh"]
+    volumes:
+      - ./trunk:/mnt/trunk:ro
+      - /etc/localtime:/etc/localtime:ro
+    depends_on: [rtpengine_trunk]
+
 networks:
   default:
     name: ratel_ims

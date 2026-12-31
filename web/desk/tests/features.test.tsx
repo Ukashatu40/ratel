@@ -33,8 +33,7 @@ describe("screens the API cannot serve yet", () => {
     const items = menu();
     expect(items).toContain("Stock & Vouchers"); // for its Vouchers tab
     expect(items).not.toContain("Reports");
-    expect(items).not.toContain("Staff & Audit");
-    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Wallet"]));
+    expect(items).toEqual(expect.arrayContaining(["Dashboard", "Sell SIM", "Lines", "Customers", "Plans & Bundles", "Airtime & ledger", "Staff & Audit"]));
   });
 
   it("each say what to use instead", () => {
@@ -42,9 +41,9 @@ describe("screens the API cannot serve yet", () => {
     for (const reason of Object.values(STOCK_TABS_NOT_YET_IN_API)) expect(reason.length).toBeGreaterThan(30);
   });
 
-  it("Stock & Vouchers shows only its Vouchers tab against the real API", () => {
+  it("Stock & Vouchers shows SIMs, Numbers and Vouchers against the real API, not History yet", () => {
     expect(["sims", "numbers", "vouchers", "history"].every(stockTabOffered)).toBe(true);
     realMode();
-    expect(["sims", "numbers", "vouchers", "history"].filter(stockTabOffered)).toEqual(["vouchers"]);
+    expect(["sims", "numbers", "vouchers", "history"].filter(stockTabOffered)).toEqual(["sims", "numbers", "vouchers"]);
   });
 });

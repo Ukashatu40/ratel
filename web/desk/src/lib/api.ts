@@ -46,6 +46,25 @@ async function request<T>(method: string, path: string, body?: unknown, idempote
 }
 
 export const apiGet = <T,>(path: string) => request<T>("GET", path);
+
+// A file the API sends (a report). Errors are read as for any other call.
+export async function apiGetFile(path: string): Promise<Blob> {
+  const res = await fetch(BASE + path, { method: "GET", credentials: "include" });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    let code = "unknown";
+    let message = res.statusText;
+    try {
+      const data = await res.json();
+      code = data?.error?.code ?? code;
+      message = data?.error?.message ?? message;
+    } catch {
+      /* response had no JSON body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return res.blob();
+}
 export const apiPost = <T,>(path: string, body: unknown, idempotencyKey?: string) => request<T>("POST", path, body, idempotencyKey);
 
 // One key per user action. Reusing it on a retry makes the backend treat the retry as the same request.
@@ -76,6 +95,28 @@ export async function apiPostFile(path: string, idempotencyKey?: string): Promis
     throw new ApiError(res.status, code, message);
   }
   return await res.blob();
+}
+
+// A POST with a JSON body whose answer is a file (the call records export). The headers come back too: the API says
+// how many rows the file holds and its checksum there. Errors come back as JSON, like every other call.
+export async function apiPostForFile(path: string, body: unknown, idempotencyKey?: string): Promise<{ blob: Blob; headers: Headers }> {
+  const headers: Record<string, string> = { Accept: "text/csv, application/json", "Content-Type": "application/json", "X-Ratel-Desk": "1" };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const res = await fetch(BASE + path, { method: "POST", headers, credentials: "include", cache: "no-store", body: JSON.stringify(body) });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    let code = "unknown";
+    let message = res.statusText;
+    try {
+      const data = await res.json();
+      code = data?.error?.code ?? code;
+      message = data?.error?.message ?? message;
+    } catch {
+      /* response had no JSON body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return { blob: await res.blob(), headers: res.headers };
 }
 
 // One key per distinct request. While the request is the same (a retry after a lost reply) the key is reused, so the

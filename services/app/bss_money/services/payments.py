@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.bss_money.domain.entries import new_posting
+from app.bss_money.domain.money_sms import top_up_sms
 from app.bss_money.domain.payments import (
     ABANDON_AFTER_SECONDS,
     CURRENCY,
@@ -42,6 +43,7 @@ from app.bss_money.domain.payments import (
 from app.bss_money.domain.vouchers import is_msisdn
 from app.bss_money.repositories.ports import DuplicateKey, PaymentScope, StoredPayment
 from app.bss_money.services.ledger import post_entry
+from app.bss_money.services.lte_orders import UnavailableOrder, check_order, deliver_data
 from common.logging import log_event
 
 log = logging.getLogger("ratel.bss.money.payments")
@@ -58,6 +60,10 @@ class PaymentRefused(Exception):
 
 class GatewayUnavailable(Exception):
     """The provider could not be reached. A payment being started was marked failed."""
+
+
+class OrderHeld(GatewayUnavailable):
+    """Payment verified, but delivery needs review."""
 
 
 class InvalidSignature(Exception):
@@ -180,7 +186,7 @@ def settle_payment(
     """Ask the provider about `reference` and, if it truly succeeded, credit the wallet once."""
     with scope() as repositories:
         payment = repositories.payments.by_reference(reference)
-    if payment is None:
+    if payment is None or payment.provider != gateway.name:
         log_event(log, logging.WARNING, "payment.unknown_reference")
         return SettleStatus.UNKNOWN
     if payment.status != PaymentStatus.PENDING.value:
@@ -228,13 +234,40 @@ def settle_payment(
                 got_kobo=verification.amount_kobo,
             )
             return SettleStatus.MISMATCH
-        post_entry(
+        data = False
+        if locked.provider in ("opay", "opay_test"):
+            try:
+                data = check_order(repositories, locked)
+            except UnavailableOrder:
+                log_event(log, logging.ERROR, "payment.delivery_held", payment_id=locked.payment_id)
+                raise OrderHeld("Paid order needs review") from None
+        posted = post_entry(
             repositories.ledger,
             new_posting(
                 locked.line_id, locked.amount_kobo, "top_up", f"payment-{locked.payment_id}"
             ),
         )
+        if data:
+            deliver_data(repositories, locked, now)
+        else:
+            sms = top_up_sms(
+                entry_id=posted.entry_id,
+                amount_kobo=locked.amount_kobo,
+                balance_kobo=posted.balance_kobo,
+            )
+            repositories.sms.add(
+                line_id=locked.line_id,
+                kind=sms.kind.value,
+                dedupe_key=sms.dedupe_key,
+                text=sms.text,
+            )
         repositories.payments.mark_succeeded(locked.payment_id, verification.provider_txn_id, now)
+    if data and repositories.after_sale is not None:
+        try:
+            repositories.after_sale(locked.line_id, now)
+        except Exception:
+            # The rating job and periodic data-gate refresh still run after a lost wake-up.
+            log_event(log, logging.ERROR, "payment.restore_deferred", payment_id=locked.payment_id)
     log_event(
         log, logging.INFO, "payment.credited", payment_id=locked.payment_id, line_id=locked.line_id
     )
@@ -256,8 +289,10 @@ def settle_pending(scope: PaymentScope, gateway: PaymentGateway, now: datetime) 
         try:
             if settle_payment(scope, gateway, reference, now) is SettleStatus.CREDITED:
                 credited += 1
+        except OrderHeld:
+            continue
         except GatewayUnavailable:
-            break  # the provider is down: the rest would fail too, and the next run retries
+            break  # avoid delaying unrelated rating work during a gateway outage
         except Exception as exc:
             log_event(log, logging.ERROR, "payment.settle_failed", exc_type=type(exc).__name__)
     return credited
@@ -276,6 +311,7 @@ def get_payment(
         return None
     if (
         gateway is not None
+        and payment.provider == gateway.name
         and payment.status == PaymentStatus.PENDING.value
         and (now - payment.created_at).total_seconds() >= POLL_AFTER_SECONDS
     ):

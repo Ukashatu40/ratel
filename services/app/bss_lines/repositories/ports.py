@@ -51,7 +51,7 @@ class LinesRepository(Protocol):
         """Append an audit entry for a state change."""
         ...
 
-    def add_welcome_sms(self, line_id: int, msisdn: str) -> None:
+    def add_welcome_sms(self, line_id: int, msisdn: str, *, welcome: bool = False) -> None:
         """Queue the line's welcome SMS, once: a second call for the same line changes nothing."""
         ...
 

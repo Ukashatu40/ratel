@@ -1,0 +1,9 @@
+{
+  "unreachable": "The number you have dialled is currently unreachable. Please try again later.",
+  "busy": "The line is busy. Please try again later.",
+  "invalid": "The number you have dialled is invalid. Please check the number and try again.",
+  "no_answer": "There is no answer. Please try again later.",
+  "airtime": "You have insufficient airtime for this call. Please recharge and try again.",
+  "network": "Your call cannot be completed at this time. Please try again later.",
+  "minute": "You have one minute remaining."
+}

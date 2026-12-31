@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.bss_lines import stock_cli
 from app.bss_lines.models.lines import Number, Sim
+from app.bss_lines.models.staff import DeskAudit
 from app.db import Base
 
 SIMS = (
@@ -123,3 +124,13 @@ def test_nothing_the_command_writes_holds_an_identifier(
     captured = capsys.readouterr()
     for value in IDENTIFIERS:
         assert value not in captured.out and value not in captured.err
+
+
+def test_a_load_is_in_the_audit_log_as_counts(database: sessionmaker, tmp_path: Path) -> None:
+    for _ in range(2):  # the second time adds nothing, so it is not a change
+        stock_cli.main(["add-sims", "--file", file(tmp_path, SIMS)])
+    with database() as s:
+        rows = s.scalars(select(DeskAudit)).all()
+    assert [(r.area, r.action, r.actor, r.detail) for r in rows] == [
+        ("stock", "sims_added", "stock_cli", "2 added, 0 already in stock")
+    ]

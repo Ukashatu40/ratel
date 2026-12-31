@@ -1,6 +1,6 @@
 import { ApiError } from "../../lib/api";
 import { NEXT_BATCH_STEP } from "./types";
-import type { BatchState, NumberRow, NumbersPage, NumbersQuery, SimBatch, SimImportRow, SimSummary, StockHistoryEntry, VoucherBatch, VoucherBatches, VoucherCard, VoucherState } from "./types";
+import type { BatchState, NumberRow, NumbersPage, NumbersQuery, SimBatch, SimImportRow, SimSummary, StockAdded, StockHistoryEntry, VoucherBatch, VoucherBatches, VoucherCard, VoucherState } from "./types";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -21,38 +21,49 @@ export async function mockGetStockHistory(): Promise<StockHistoryEntry[]> { awai
 // ---- SIMs
 const summary: SimSummary = { inStock: 2400, inUse: 1150, retired: 42 };
 const simBatches: SimBatch[] = [
-  { batchId: "SIM-2026-007", importedAt: nowSec() - 2 * 86400, total: 2000, inStock: 1640, inUse: 360, importedBy: "Ibrahim Danladi" },
-  { batchId: "SIM-2026-006", importedAt: nowSec() - 16 * 86400, total: 1500, inStock: 760, inUse: 740, importedBy: "Ibrahim Danladi" },
-  { batchId: "SIM-2026-005", importedAt: nowSec() - 35 * 86400, total: 1000, inStock: 0, inUse: 958, importedBy: "Bashir Aliyu" },
+  { batch: "SIM-2026-007", firstAddedAt: nowSec() - 2 * 86400, total: 2000, inStock: 1640, inUse: 360 },
+  { batch: "SIM-2026-006", firstAddedAt: nowSec() - 16 * 86400, total: 1500, inStock: 760, inUse: 740 },
+  { batch: "SIM-2026-005", firstAddedAt: nowSec() - 35 * 86400, total: 1000, inStock: 0, inUse: 958 },
 ];
+const simIccids = new Set<string>();
 export async function mockGetSimSummary(): Promise<SimSummary> { await wait(150); return { ...summary }; }
 export async function mockGetSimBatches(): Promise<SimBatch[]> { await wait(150); return simBatches.map((b) => ({ ...b })); }
-export async function mockImportSims(rows: SimImportRow[]): Promise<{ imported: number }> {
+export async function mockImportSims(rows: SimImportRow[]): Promise<StockAdded> {
   await wait(700);
+  const fresh = rows.filter((r) => !simIccids.has(r.iccid));
   const byBatch = new Map<string, number>();
-  rows.forEach((r) => byBatch.set(r.batch, (byBatch.get(r.batch) ?? 0) + 1));
-  byBatch.forEach((n, batchId) => {
-    simBatches.unshift({ batchId, importedAt: nowSec(), total: n, inStock: n, inUse: 0, importedBy: ACTOR });
-    log("SIM batch imported", `${batchId}, ${n} SIMs`);
+  fresh.forEach((r) => { simIccids.add(r.iccid); byBatch.set(r.batch, (byBatch.get(r.batch) ?? 0) + 1); });
+  byBatch.forEach((n, batch) => {
+    simBatches.unshift({ batch, firstAddedAt: nowSec(), total: n, inStock: n, inUse: 0 });
+    log("SIM batch imported", `${batch}, ${n} SIMs`);
   });
-  summary.inStock += rows.length;
-  return { imported: rows.length };
+  summary.inStock += fresh.length;
+  return { added: fresh.length, skipped: rows.length - fresh.length };
 }
 
-// ---- Numbers
+// ---- Numbers (stored form: 234 and ten digits)
 const numbers: NumberRow[] = Array.from({ length: 60 }, (_, i) => {
-  const n = 100 + i, msisdn = `+234 700 000 ${String(n).padStart(4, "0")}`;
+  const n = 100 + i, msisdn = `234700000${String(n).padStart(4, "0")}`;
   if (n >= 150 && n <= 154) return { msisdn, state: "available" as const, availableFromEpoch: null };
   if (i % 9 === 0) return { msisdn, state: "quarantined" as const, availableFromEpoch: nowSec() + (((i % DEMO_QUARANTINE_DAYS) + 1) * 86400) };
   return { msisdn, state: i % 4 === 0 ? ("available" as const) : ("in_use" as const), availableFromEpoch: null };
 });
 export async function mockGetNumbers({ q, tab, page, pageSize }: NumbersQuery): Promise<NumbersPage> {
   await wait(150);
-  const digits = q.replace(/\s/g, "");
-  const found = digits ? numbers.filter((n) => n.msisdn.replace(/\s/g, "").includes(digits)) : numbers;
+  const typed = q.replace(/\D/g, ""), digits = typed.startsWith("0") ? `234${typed.slice(1)}` : typed;
+  const found = digits ? numbers.filter((n) => n.msisdn.includes(digits)) : numbers;
   const count = (t: NumbersQuery["tab"]) => (t === "all" ? found.length : found.filter((n) => n.state === t).length);
   const shown = tab === "all" ? found : found.filter((n) => n.state === tab);
   return { items: shown.slice((page - 1) * pageSize, page * pageSize), total: shown.length, counts: { all: count("all"), available: count("available"), in_use: count("in_use"), quarantined: count("quarantined") } };
+}
+export async function mockAddNumbers(add: string[]): Promise<StockAdded> {
+  await wait(400);
+  const have = new Set(numbers.map((n) => n.msisdn));
+  const fresh = add.filter((m) => !have.has(m));
+  fresh.forEach((msisdn) => numbers.push({ msisdn, state: "available", availableFromEpoch: null }));
+  numbers.sort((a, b) => a.msisdn.localeCompare(b.msisdn));
+  if (fresh.length) log("Numbers added", `${fresh.length} numbers`);
+  return { added: fresh.length, skipped: add.length - fresh.length };
 }
 
 // ---- Vouchers

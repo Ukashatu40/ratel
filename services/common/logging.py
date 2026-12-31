@@ -126,6 +126,12 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str, separators=(",", ":"))
 
 
+# HTTP client libraries that log every request's full URL at INFO. Our URLs carry identifiers
+# (RatelLink's /v1/lines/{imsi}/data), and a message is never redacted (only fields are), so these
+# log at WARNING and above only: failures still show, the URLs of normal requests do not.
+QUIET_LIBRARY_LOGGERS = ("httpx", "httpcore")
+
+
 def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None:
     """Install one JSON handler on the root logger. Idempotent; leaves other handlers alone.
 
@@ -138,6 +144,8 @@ def configure_logging(level: str = "INFO", stream: TextIO | None = None) -> None
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level.upper())
+    for name in QUIET_LIBRARY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def log_event(logger: logging.Logger, level: int, event: str, **fields: Any) -> None:

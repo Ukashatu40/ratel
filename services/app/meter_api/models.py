@@ -3,6 +3,9 @@
 Table usage_record: primary key id; natural unique constraint (imsi, period_start).
 Table call_record: primary key id; natural unique constraint call_id (the SIP Call-ID).
 
+Tables live_call and live_call_report: the calls going on now, replaced as a whole at every report
+from the voice VM (ADR 0022). They hold no history.
+
 Call records are personal data (who called whom, and when): never logged, never in fixtures.
 """
 
@@ -10,7 +13,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Integer,
+    SmallInteger,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, TimestampMixin
@@ -54,6 +65,13 @@ class CallRecordModel(Base, TimestampMixin):
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    # The network's own code for the outcome. Null on calls from before it was kept (2026-12-30).
+    sip_code: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # The carriers the call was offered to, as the trunk gateway wrote it, and the one that carried
+    # or ended it (the last of them). Both null on an on-net call and on calls from before the
+    # route was kept (2026-12-31). `route` is kept apart so a page can filter and group by it.
+    route_attempts: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
 
     __table_args__ = (
         UniqueConstraint("call_id", name="uq_call_record_call_id"),
@@ -71,4 +89,32 @@ class CallRecordModel(Base, TimestampMixin):
             "(end_reason = 'completed') = (answered_at IS NOT NULL)",
             name="completed_means_answered",
         ),
+        CheckConstraint(
+            "sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)", name="sip_code_valid"
+        ),
+        CheckConstraint("(route IS NULL) = (route_attempts IS NULL)", name="route_with_attempts"),
     )
+
+
+class LiveCallModel(Base):
+    __tablename__ = "live_call"
+
+    call_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    from_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
+    to_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint("answered_at >= started_at", name="answered_after_start"),)
+
+
+class LiveCallReportModel(Base):
+    """One row: when the voice VM last said which calls are going on, even when there were none."""
+
+    __tablename__ = "live_call_report"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (CheckConstraint("id = 1", name="single_row"),)

@@ -137,13 +137,13 @@ def test_a_line_the_network_serves_as_sold_matches(
     assert network.asked == [IMSI]
 
 
-def test_an_expired_line_with_internet_still_on_does_not_match(
+def test_an_expired_line_with_provisioned_data_apn_matches(
     factory: sessionmaker[Session], app: FastAPI, network: FakeNetwork
 ) -> None:
     _set_state(factory, "expired")
     network.body = IN_SERVICE
     body = signed_in(app, add_staff(factory)).get("/v1/lines/1/network").json()
-    assert (body["matches"], body["differences"]) == (False, ["internet_on"])
+    assert (body["matches"], body["differences"]) == (True, [])
 
 
 def test_a_sim_ratellink_never_heard_of_is_unknown(

@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.network_watch.domain.registrations import Drop, next_watch
 from app.network_watch.domain.reports import (
     COUNTERS,
     Host,
@@ -40,7 +41,25 @@ def record_report(scope: NetworkScope, report: Report, now: datetime) -> bool:
         kept = repo.report_of(report.host, lock=True)
         if kept is not None and kept.report.taken_at >= report.taken_at:
             return False
-        repo.save_report(report, now)
+        watch = None
+        if report.host is Host.VOICE:
+            change = next_watch(
+                None if kept is None else kept.watch,
+                report.counters.get("volte_registered"),
+                now,
+            )
+            watch = change.watch
+            if change.started is not None:
+                log_event(
+                    log,
+                    logging.WARNING,
+                    "network.volte_drop",
+                    from_count=change.started.from_count,
+                    to_count=change.started.lowest,
+                )
+            if change.ended is not None:
+                log_event(log, logging.INFO, "network.volte_drop_ended")
+        repo.save_report(report, now, watch)
         if report.enbs is not None:
             changed = next_enb_states(repo.enbs(lock=True), report.enbs, now)
             repo.save_enbs(changed)
@@ -77,6 +96,9 @@ class NetworkView:
     hosts: tuple[HostView, ...]
     enbs: tuple[EnbView, ...]
     counters: dict[str, int | None]  # None: unknown (the VM is silent, or the number was wrong)
+    # Phones lost their registration for calls (domain/registrations.py); None when there is no
+    # drop, or the voice VM is silent (the page shows it silent instead).
+    volte_drop: Drop | None = None
 
 
 def network_view(scope: NetworkScope, sites: dict[str, str], now: datetime) -> NetworkView:
@@ -90,6 +112,7 @@ def network_view(scope: NetworkScope, sites: dict[str, str], now: datetime) -> N
         enbs = repo.enbs()
     hosts: list[HostView] = []
     counters: dict[str, int | None] = {}
+    volte_drop: Drop | None = None
     for host in Host:
         kept = stored.get(host)
         stale = is_stale(None if kept is None else kept.received_at, now)
@@ -103,6 +126,8 @@ def network_view(scope: NetworkScope, sites: dict[str, str], now: datetime) -> N
         )
         for name in sorted(COUNTERS[host]):
             counters[name] = None if kept is None or stale else kept.report.counters.get(name)
+        if host is Host.VOICE and kept is not None and not stale and kept.watch is not None:
+            volte_drop = kept.watch.drop
     views = [
         EnbView(e.address, sites.get(e.address), e.up, e.since, e.last_seen) for e in enbs.values()
     ]
@@ -112,7 +137,7 @@ def network_view(scope: NetworkScope, sites: dict[str, str], now: datetime) -> N
         if address not in enbs
     ]
     views.sort(key=lambda v: (v.site is None, v.site or "", _sort_key(v.address)))
-    return NetworkView(tuple(hosts), tuple(views), counters)
+    return NetworkView(tuple(hosts), tuple(views), counters, volte_drop)
 
 
 def _sort_key(address: str) -> tuple[int, int]:

@@ -1,0 +1,6 @@
+{
+  "batches": [
+    { "batch": "TEST-LEGACY", "first_added_at": 1796672400, "total": 1, "in_stock": 0, "in_use": 1 },
+    { "batch": "TEST-LAB-1", "first_added_at": 1793997600, "total": 26, "in_stock": 20, "in_use": 6 }
+  ]
+}

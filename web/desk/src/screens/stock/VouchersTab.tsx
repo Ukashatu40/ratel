@@ -34,7 +34,7 @@ function RequestForm({ values, maxCards, onDone }: { values: number[]; maxCards:
   };
   return (
     <form className="card" onSubmit={submit} noValidate>
-      <h3>Request a voucher batch</h3>
+      <h2>Request a voucher batch</h2>
       <div className="stock-form">
         <div className="field">
           <label htmlFor="v-face">Face value</label>
@@ -65,8 +65,8 @@ function ActionDialog({ title, body, confirm, danger, needsReason, onConfirm, on
   const run = useMutation({ mutationFn: () => onConfirm(reason.trim()), onSuccess: () => ref.current?.close() });
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} className="stock-dialog" onClose={onClose} aria-label={title}>
-      <h3>{title}</h3>
+    <dialog ref={ref} className="dialog dialog--wide" onClose={onClose} aria-label={title}>
+      <h2>{title}</h2>
       <p className="muted" style={{ margin: "6px 0 14px" }}>{body}</p>
       {needsReason && <div className="field"><label htmlFor="action-reason">Reason (required, saved in the history)</label><textarea id="action-reason" className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></div>}
       {run.isError && <div className="alert alert--danger" style={{ marginBottom: 12 }}>{message(run.error)}</div>}
@@ -126,7 +126,7 @@ function CardLookup() {
   const manage = useCan()("manage_vouchers"); // every voucher change is an admin's (ADR 0014)
   return (
     <section className="card">
-      <h3>Look up a card</h3>
+      <h2>Look up a card</h2>
       <form onSubmit={(e) => { e.preventDefault(); if (digits.length === 20) find.mutate(digits); }}>
         <div className="field"><label htmlFor="card-number">Card number (20 digits)</label><input id="card-number" className="input" inputMode="numeric" value={number} onChange={(e) => { setNumber(e.target.value); find.reset(); }} placeholder="1000 0000 0000 0000 4821" /></div>
         <button type="submit" className="btn btn--outline" disabled={digits.length !== 20 || find.isPending}>{find.isPending ? "Looking up..." : "Look up"}</button>
@@ -162,11 +162,11 @@ export function VouchersTab() {
         {requesting && batches.data ? <RequestForm values={batches.data.voucherValuesKobo} maxCards={batches.data.maxCards} onDone={() => setRequesting(false)} />
           : manage && <div><button type="button" className="btn" disabled={!batches.data} onClick={() => setRequesting(true)}>Request voucher batch</button></div>}
         <section className="card stock-card">
-          <h3>Voucher batches</h3>
+          <h2>Voucher batches</h2>
           {batches.isError ? <div className="stock-message">Could not load batches. <button type="button" className="btn btn--sm" onClick={() => batches.refetch()}>Try again</button></div> : (
-            <div style={{ overflowX: "auto" }}>
+            <div className="table-scroll">
             <table className="data-table">
-              <thead><tr><th>Batch</th><th>Face value</th><th>Cards</th><th>State</th><th style={{ textAlign: "right" }}>Actions</th></tr></thead>
+              <thead><tr><th scope="col">Batch</th><th scope="col">Face value</th><th scope="col">Cards</th><th scope="col">State</th><th scope="col" style={{ textAlign: "right" }}>Actions</th></tr></thead>
               <tbody>
                 {batches.isPending && <tr><td colSpan={5} className="muted">Loading...</td></tr>}
                 {batches.data?.items.length === 0 && <tr><td colSpan={5} className="muted">No batches yet. Request one to start.</td></tr>}

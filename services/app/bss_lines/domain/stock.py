@@ -94,3 +94,47 @@ def parse_numbers(text: str) -> list[str]:
     if len(numbers) > MAX_ROWS:
         raise ValueError(f"more than {MAX_ROWS} numbers in one file")
     return numbers
+
+
+# RatelDesk's Stock tab sends lists, not files: the shape of each value is checked by the API's
+# request model, and what a list as a whole may not be is checked here. Messages carry counts and
+# positions, never a value.
+
+
+class NoNumberRanges(ValueError):
+    """RATEL_NUMBER_PREFIXES is empty, so no number can be shown to be one of ours."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Ratelplus's number ranges are not set on bss-app (RATEL_NUMBER_PREFIXES), "
+            "so no number can be added from RatelDesk"
+        )
+
+
+def own_prefixes(setting: str) -> tuple[str, ...]:
+    """'2342064730, 234...' as digit prefixes, the same reading as the call rating's."""
+    parts = ("".join(ch for ch in part if ch.isdigit()) for part in setting.split(","))
+    return tuple(p for p in parts if p)
+
+
+def check_desk_numbers(numbers: list[str], prefixes: tuple[str, ...]) -> None:
+    """A list from RatelDesk: no repeats, and every number in one of Ratelplus's own ranges.
+
+    A number outside them would be sold as a line whose calls the IMS sends off-net as someone
+    else's (ADR 0018), so it is refused here, where the command-line tool stays general.
+    """
+    if not prefixes:
+        raise NoNumberRanges
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("a number appears twice in the list")
+    outside = sum(1 for n in numbers if not n.startswith(prefixes))
+    if outside:
+        ranges = ", ".join(prefixes)
+        raise ValueError(f"{outside} number(s) are outside Ratelplus's ranges ({ranges})")
+
+
+def check_desk_sims(entries: list[SimEntry]) -> None:
+    """A list from RatelDesk: no ICCID and no IMSI twice."""
+    n = len(entries)
+    if len({e.iccid for e in entries}) != n or len({e.imsi for e in entries}) != n:
+        raise ValueError("an ICCID or an IMSI appears twice in the list")

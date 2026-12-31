@@ -7,7 +7,7 @@ import type { LineState } from "../dashboard/types";
 // against the contract, and tests/sell-contract.test.ts checks these mappers against them.
 
 export interface WireCustomerRow { customer_id: number; name: string; phone: string; email: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean; lines_count: number }
-export interface WireCustomer { customer_id: number; name: string; phone: string; email: string; id_type: string; id_number: string; address: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean }
+export interface WireCustomer { customer_id: number; name: string; phone: string; email: string; id_type: string; id_number: string; address: string; kyc_status: "pending" | "verified" | "rejected"; blocked: boolean; date_of_birth?: string | null; state_of_origin?: string | null; lga?: string | null }
 export interface WireSim { iccid: string; imsi: string; batch: string; state: "in_stock" | "in_use" | "retired" }
 export interface WireNumber { msisdn: string; state: "available" | "in_use" | "quarantined" }
 export interface WirePlan {
@@ -15,7 +15,7 @@ export interface WirePlan {
   speed_ul_mbps: number; speed_dl_mbps: number; slow_ul_mbps: number; slow_dl_mbps: number;
   channels: string; on_exhaustion: "slow" | "stop"; state: "on_sale" | "retired";
 }
-export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null }
+export interface WireLine { line_id: number; customer_id: number; iccid: string; imsi: string; msisdn: string; plan_id: number; state: LineState; state_before_suspension?: string | null; expires_at?: number | null; router_device?: boolean; pending_welcome_bytes?: number }
 export interface WireLineWallet { line_id: number; balance_kobo: number; ledger_sum_kobo: number }
 export interface WirePurchase { price_kobo: number; net_kobo: number; vat_kobo: number; balance_kobo: number; valid_to: number | null; replayed: boolean }
 
@@ -37,11 +37,17 @@ export const customerFromWire = (c: WireCustomer): Customer => ({
   id: String(c.customer_id), name: c.name, phone: c.phone, email: c.email,
   idType: "NIN", // TODO(PRD): allowed id_type values are open (decision 3). Demo value: NIN only.
   idNumber: c.id_number, address: c.address, kycStatus: c.kyc_status, blocked: c.blocked,
+  ...(c.date_of_birth ? { dateOfBirth: c.date_of_birth } : {}),
+  ...(c.state_of_origin ? { stateOfOrigin: c.state_of_origin } : {}),
+  ...(c.lga ? { lga: c.lga } : {}),
 });
 
 // A new customer always starts with KYC pending; an admin decides it later.
 export const toWireNewCustomer = (c: NewCustomer) => ({
   name: c.name, phone: c.phone, email: c.email, id_type: c.idType, id_number: c.idNumber, address: c.address, kyc_status: "pending" as const,
+  ...(c.dateOfBirth ? { date_of_birth: c.dateOfBirth } : {}),
+  ...(c.stateOfOrigin ? { state_of_origin: c.stateOfOrigin } : {}),
+  ...(c.lga?.trim() ? { lga: c.lga.trim() } : {}),
 });
 
 export const simFromWire = (s: WireSim): FreeSim => ({ iccid: s.iccid, imsi: s.imsi, batch: s.batch });
@@ -51,7 +57,10 @@ export const planFromWire = (p: WirePlan): Plan => ({
   speedUlMbps: p.speed_ul_mbps, speedDlMbps: p.speed_dl_mbps, onExhaustion: p.on_exhaustion, slowUlMbps: p.slow_ul_mbps, slowDlMbps: p.slow_dl_mbps,
 });
 
-export const toWireCreateLine = (r: CreateLineRequest) => ({ customer_id: wireId(r.customerId), iccid: r.iccid, msisdn: r.msisdn, plan_id: wireId(r.planId) });
+export const toWireCreateLine = (r: CreateLineRequest) => ({
+  customer_id: wireId(r.customerId), iccid: r.iccid, msisdn: r.msisdn, plan_id: wireId(r.planId),
+  ...(r.routerDevice ? { router_device: true } : {}),
+});
 
 export const lineFromWire = (l: WireLine): CreatedLine => ({
   lineId: l.line_id, imsi: l.imsi, msisdn: l.msisdn, planId: String(l.plan_id), state: l.state, expiresAt: l.expires_at ?? null,

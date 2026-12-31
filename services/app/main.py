@@ -1,26 +1,47 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any, cast
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
 
 from app import readiness
+from app.bss_lines.api.data_gate import GateChanges
+from app.bss_lines.api.data_gate import router as data_gate_router
 from app.bss_lines.api.desk import router as desk_router
 from app.bss_lines.api.desk_reads import router as desk_reads_router
+from app.bss_lines.api.interconnect import desk as interconnect_desk
+from app.bss_lines.api.interconnect import gateway as interconnect_gateway
 from app.bss_lines.api.kyc import router as kyc_router
 from app.bss_lines.api.lines import router as bss_lines_router
+from app.bss_lines.api.nin_check import router as nin_check_router
+from app.bss_lines.api.reports import router as reports_router
 from app.bss_lines.api.staff import router as staff_router
+from app.bss_lines.api.staff_accounts import router as staff_accounts_router
+from app.bss_lines.api.stock import router as stock_router
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
+from app.bss_lines.repositories.sql import SqlLinesRepository
+from app.bss_lines.services.bia_client import BiaClient
+from app.bss_lines.services.ratel_link_client import RatelLinkClient
+from app.bss_money.api.attachments import router as attachment_router
+from app.bss_money.api.audit_log import router as audit_log_router
 from app.bss_money.api.bundles import router as bundles_router
+from app.bss_money.api.call_health import router as call_health_router
+from app.bss_money.api.call_records import router as call_records_router
 from app.bss_money.api.catalogue import router as catalogue_router
+from app.bss_money.api.complimentary import router as grants_router
+from app.bss_money.api.dependencies import require_pay_key
 from app.bss_money.api.desk import router as money_desk_router
+from app.bss_money.api.lte_pay import router as lte_pay_router
 from app.bss_money.api.pay_lines import router as pay_lines_router
 from app.bss_money.api.payments import router as payments_router
 from app.bss_money.api.purchases import router as purchases_router
 from app.bss_money.api.voucher_batches import router as voucher_batches_router
 from app.bss_money.api.vouchers import router as bss_money_router
+from app.bss_money.gateways.opay import configured_opay
 from app.bss_money.gateways.paystack import PaystackGateway
 from app.bss_money.repositories.ports import (
     BundleCatalog,
@@ -32,21 +53,28 @@ from app.bss_money.repositories.ports import (
     VoucherAdminRepositories,
 )
 from app.bss_money.repositories.sql import (
+    SqlAuditLogRepository,
     SqlBundleCatalog,
+    SqlCallHealthRepository,
+    SqlCallRecordsRepository,
     SqlCatalogueRepository,
     SqlCustomerSmsRepository,
+    SqlGrantRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlMoneyReadRepository,
     SqlPaidPlanCheck,
-    SqlPaymentRepository,
     SqlPrepaidRepository,
     SqlPurchaseRepository,
     SqlRatingRepository,
     SqlVoucherAdminRepository,
     SqlVoucherRepository,
 )
+from app.bss_money.services.line_control import LifecycleLineControl
 from app.bss_money.services.pay_lines import PayLineRepositories
+from app.bss_money.services.rating_job import restore_after_purchase
+from app.bss_money.services.welcome import grant_welcome
+from app.checkout_scope import payment_session, sale_session
 from app.config import Settings
 from app.db import make_engine, session_factory
 from app.meter_api.api import router as meter_api_router
@@ -98,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 vouchers=SqlVoucherRepository(session),
                 ledger=SqlLedgerRepository(session),
                 lines=SqlLineLookup(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     app.state.redemption_scope = redemption_scope
@@ -127,6 +156,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.catalog_scope = catalog_scope
 
     @contextmanager
+    def grant_scope() -> Iterator[SqlGrantRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlGrantRepository(session)
+
+    app.state.grant_scope = grant_scope
+
+    @contextmanager
     def catalogue_scope() -> Iterator[SqlCatalogueRepository]:
         # One transaction per catalogue change: the offer or settings and the audit row go together.
         with app.state.session_factory() as session, session.begin():
@@ -140,7 +176,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield PayLineRepositories(
                 lines=SqlLineLookup(session),
                 ledger=SqlLedgerRepository(session),
-                buckets=SqlRatingRepository(session),
+                buckets=SqlMoneyReadRepository(session),
                 sms=SqlCustomerSmsRepository(session),
             )
 
@@ -155,19 +191,98 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.desk_read_scope = desk_read_scope
 
+    @contextmanager
+    def audit_log_scope() -> Iterator[SqlAuditLogRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlAuditLogRepository(session)
+
+    app.state.audit_log_scope = audit_log_scope
+
+    @contextmanager
+    def call_health_scope() -> Iterator[SqlCallHealthRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlCallHealthRepository(session)
+
+    app.state.call_health_scope = call_health_scope
+
+    @contextmanager
+    def call_records_scope() -> Iterator[SqlCallRecordsRepository]:
+        with app.state.session_factory() as session, session.begin():
+            yield SqlCallRecordsRepository(session)
+
+    app.state.call_records_scope = call_records_scope
+
     # BSS: lines asks BSS: money whether a line has paid for data, and may not import it, so the
     # answer is wired here. Given a session, it returns the checker (services/activation.py).
     app.state.paid_plan_check = SqlPaidPlanCheck
 
+    def welcome_grant(session: Session, line_id: int, plan_id: int, now: datetime) -> bool:
+        # Share the request's transaction. Never commit money independently of activation.
+        return grant_welcome(
+            SqlPurchaseRepository(session), SqlLedgerRepository(session), line_id, plan_id, now
+        )
+
+    app.state.welcome_grant = welcome_grant
+
+    def confirm_connections(events: list[tuple[str, datetime]]) -> None:
+        with app.state.session_factory() as session, session.begin():
+            repo = SqlPurchaseRepository(session)
+            for imsi, at in events:
+                repo.confirm_attach(imsi, at)
+
+    app.state.confirm_connections = confirm_connections
+
+    # A data speed write shares the line lock with prepaid checks. Keep its deadline short.
+    link_key = settings.ratel_link_api_key
+    app.state.phone_speed_client = (
+        RatelLinkClient(settings.ratel_link_base_url, link_key.get_secret_value(), timeout=0.5)
+        if link_key is not None
+        else None
+    )
+
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
-        # One transaction per purchase: the debit, its VAT entry and the bucket go together or not.
-        with app.state.session_factory() as session, session.begin():
-            yield PurchaseRepositories(
-                purchases=SqlPurchaseRepository(session), ledger=SqlLedgerRepository(session)
-            )
+        with sale_session(app.state.session_factory, app.state.phone_speed_client) as (_, purchase):
+            yield purchase
 
     app.state.purchase_scope = purchase_scope
+
+    # Data back right after a purchase, not at the next rating run (services/rating_job.py). Off
+    # (a no-op) where RatelLink is not configured; the rating job then restores the line as before.
+    def restore_line_now(line_id: int, now: datetime) -> bool:
+        key = settings.ratel_link_api_key
+        if key is None:
+            return False
+
+        @contextmanager
+        def rating_scope() -> Iterator[SqlRatingRepository]:
+            with app.state.session_factory() as session, session.begin():
+                yield SqlRatingRepository(session)
+
+        @contextmanager
+        def lines_scope() -> Iterator[SqlLinesRepository]:
+            with app.state.session_factory() as session:
+                yield SqlLinesRepository(session)
+
+        client = RatelLinkClient(settings.ratel_link_base_url, key.get_secret_value())
+        control = LifecycleLineControl(lines_scope, client)
+        return restore_after_purchase(rating_scope, control, line_id, now)
+
+    changes = GateChanges()
+    app.state.gate_changes = changes
+
+    def after_purchase(line_id: int, now: datetime) -> bool:
+        # Both purchase handlers call this only for a newly committed sale. Wait for
+        # restoration to commit before waking the gate. A wake-up never grants data.
+        restored = restore_line_now(line_id, now)
+        changes.purchased()
+        return restored
+
+    app.state.restore_line_now = after_purchase
+
+    # The NIN check (services/nin_check.py): off (None) until BIA_API_KEY is set.
+    bia_key = settings.bia_api_key_value
+    app.state.nin_lookup = None if bia_key is None else BiaClient(settings.bia_base_url, bia_key)
 
     @contextmanager
     def prepaid_scope() -> Iterator[PrepaidRepositories]:
@@ -206,14 +321,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @contextmanager
     def payment_scope() -> Iterator[PaymentRepositories]:
-        # One transaction per step; the step commits on a normal return (refusals included).
-        with app.state.session_factory() as session, session.begin():
-            yield PaymentRepositories(
-                payments=SqlPaymentRepository(session),
-                ledger=SqlLedgerRepository(session),
-                lines=SqlLineLookup(session),
-            )
+        with payment_session(
+            app.state.session_factory,
+            app.state.phone_speed_client,
+            settings.vat_rate_bps,
+            after_sale=app.state.restore_line_now,
+        ) as payment:
+            yield payment
 
+    app.state.opay = configured_opay(settings)
     app.state.payment_scope = payment_scope
     secret = settings.paystack_secret_key_value
     app.state.payment_gateway = (
@@ -240,8 +356,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def _handle_options(request: Request, call_next: Any) -> Response:
+        if request.method == "OPTIONS" and request.url.path == "/v1/network/reports":
+            return Response(status_code=200, headers={"Allow": "POST, PUT, OPTIONS"})
         # The two RatelMeter paths that take both a GET and a POST list both in `Allow`.
-        if request.method == "OPTIONS" and request.url.path in ("/v1/usage", "/v1/calls"):
+        if request.method == "OPTIONS" and request.url.path == "/v1/calls":
+            return Response(status_code=200, headers={"Allow": "GET, POST, PUT, OPTIONS"})
+
+        if request.method == "OPTIONS" and request.url.path == "/v1/usage":
             return Response(status_code=200, headers={"Allow": "GET, POST, OPTIONS"})
         return cast(Response, await call_next(request))
 
@@ -249,19 +370,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # payment webhook are the only public paths) are enforced at the reverse proxy and
     # documented in deploy/bss-app/README.md.
     app.include_router(staff_router)
+    app.include_router(staff_accounts_router)
+    app.include_router(audit_log_router)
     # Before the desk router: /v1/lines/lookup must be tried before /v1/lines/{line_id}.
     app.include_router(bss_lines_router)
     app.include_router(desk_router)
     app.include_router(desk_reads_router)
+    app.include_router(interconnect_desk)
+    app.include_router(interconnect_gateway, dependencies=[Depends(require_pay_key)])
+    app.include_router(stock_router)
     app.include_router(kyc_router)
+    app.include_router(nin_check_router)
+    app.include_router(reports_router)
     app.include_router(bss_money_router)
     app.include_router(money_desk_router)
     app.include_router(voucher_batches_router)
     app.include_router(purchases_router)
+    app.include_router(grants_router)
     app.include_router(payments_router)
+    app.include_router(lte_pay_router)
     app.include_router(bundles_router)
     app.include_router(pay_lines_router)
     app.include_router(catalogue_router)
     app.include_router(meter_api_router)
+    app.include_router(data_gate_router)
     app.include_router(network_router)
+    app.include_router(call_health_router)
+    app.include_router(call_records_router)
+    app.include_router(attachment_router)
     return app

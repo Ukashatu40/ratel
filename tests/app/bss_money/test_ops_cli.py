@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from app.bss_lines.models.lines import CustomerSms
 from app.bss_lines.models.lines import Plan as PlanRow
 from app.bss_money.models.allowance import AllowanceBucket
 from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.ops_cli import main
 from app.db import Base
+from app.meter_api.models import CallRecordModel
 from tests.app.bss_money.rating_data import seed_line
 
 PLAN = [
@@ -166,6 +169,7 @@ def test_crediting_a_wallet_buying_a_plan_and_reading_the_balance(
     assert "bought for 100000 kobo (VAT 6977); balance 150000" in capsys.readouterr().out
     assert _count(database, AllowanceBucket) == 1
     assert _count(database, LedgerEntry) == 3  # the credit, the purchase and its VAT
+    assert _count(database, CustomerSms) == 2  # one top-up SMS (not two) and one purchase SMS
 
 
 def test_what_cannot_be_credited_or_bought_is_refused(
@@ -179,6 +183,111 @@ def test_what_cannot_be_credited_or_bought_is_refused(
     assert main(["buy", "--line-id", "99", "--plan-id", "1", "--reference", "r"]) == 1
     assert _count(database, LedgerEntry) == 0
     assert _count(database, AllowanceBucket) == 0
+
+
+NAME_ROUTE = ["calls", "name-route", "--route", "ICN", "--from", "2026-12-05", "--operator", "o"]
+OUR_LINE, IN_OUR_RANGE, MTN = "2348000000001", "2340000000077", "2348030000009"  # seed_line(n=1)
+
+
+def _old_calls(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Calls from before the route was kept, and two that must never be touched."""
+    monkeypatch.setenv("RATEL_NUMBER_PREFIXES", "234000")
+    day = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+    calls = [
+        ("out-answered", OUR_LINE, MTN, day, "completed", None),
+        ("out-failed", IN_OUR_RANGE, MTN, day, "unavailable", None),
+        ("out-late", OUR_LINE, MTN, day + timedelta(days=15), "completed", None),
+        ("too-early", OUR_LINE, MTN, datetime(2026, 12, 4, 22, 59, tzinfo=UTC), "completed", None),
+        (
+            "first-minute",
+            OUR_LINE,
+            MTN,
+            datetime(2026, 12, 4, 23, 0, tzinfo=UTC),
+            "completed",
+            None,
+        ),
+        ("misdialled", OUR_LINE, "234803000000", day, "failed", None),  # never left the IMS
+        ("short-code", OUR_LINE, "555", day, "completed", None),
+        ("on-net", OUR_LINE, IN_OUR_RANGE, day, "completed", None),
+        ("incoming", MTN, OUR_LINE, day, "completed", None),
+        ("already-named", OUR_LINE, MTN, day, "unavailable", "MKEL=503"),
+    ]
+    engine = create_engine(url)
+    with Session(engine) as session, session.begin():
+        for name, frm, to, at, reason, attempts in calls:
+            answered = at + timedelta(seconds=5) if reason == "completed" else None
+            session.add(
+                CallRecordModel(
+                    call_id=name, from_msisdn=frm, to_msisdn=to, started_at=at,
+                    answered_at=answered, ended_at=at + timedelta(seconds=30), end_reason=reason,
+                    route_attempts=attempts, route=attempts.split("=")[0] if attempts else None,
+                )
+            )  # fmt: skip
+    engine.dispose()
+
+
+def _routes(url: str) -> dict[str, str | None]:
+    engine = create_engine(url)
+    with Session(engine) as session:
+        rows = session.execute(select(CallRecordModel.call_id, CallRecordModel.route_attempts))
+        found = {name: route for name, route in rows}
+    engine.dispose()
+    return found
+
+
+def test_naming_old_routes_only_counts_until_told_to_apply(
+    database: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _old_calls(database, monkeypatch)
+    before = _routes(database)
+    assert main(NAME_ROUTE) == 0
+    said = capsys.readouterr().out
+    assert "completed\t3\n" in said and "unavailable\t1\n" in said
+    assert "4 calls would be named ICN. Nothing changed: add --apply." in said
+    assert _routes(database) == before
+
+
+def test_old_outgoing_calls_are_named_and_nothing_else_is(
+    database: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _old_calls(database, monkeypatch)
+    until = ["--until", "2026-12-20T00:00:00+01:00"]  # the day the route began to be kept, say
+    assert main([*NAME_ROUTE, *until, "--apply"]) == 0
+    assert "3 calls named ICN." in capsys.readouterr().out
+    named = {name for name, route in _routes(database).items() if route == "ICN"}
+    # From the first minute of the day in Lagos; a call after `--until` is left alone.
+    assert named == {"out-answered", "out-failed", "first-minute"}
+    assert _routes(database)["already-named"] == "MKEL=503"
+    assert _routes(database)["out-late"] is None
+    assert main([*NAME_ROUTE, *until, "--apply"]) == 0  # again: nothing left to name
+    assert "0 calls named ICN." in capsys.readouterr().out
+    engine = create_engine(database)
+    with Session(engine) as session:  # the carrier with no code, and the route beside it
+        row = session.scalars(
+            select(CallRecordModel).where(CallRecordModel.call_id == "out-failed")
+        ).one()
+        assert (row.route, row.route_attempts) == ("ICN", "ICN")
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ["--route", "IC N"],
+        ["--route", "ICN=200"],
+        ["--operator", " "],
+        ["--until", "2026-12-20T00:00:00"],  # no offset: whose midnight?
+        ["--until", "2026-12-01T00:00:00+01:00"],  # before it starts
+        ["--until", "2999-01-01T00:00:00+01:00"],  # calls that have not been made
+    ],
+)
+def test_naming_routes_refuses_what_it_cannot_do_safely(
+    database: str, monkeypatch: pytest.MonkeyPatch, bad: list[str]
+) -> None:
+    _old_calls(database, monkeypatch)
+    before = _routes(database)
+    assert main([*NAME_ROUTE, *bad, "--apply"]) == 1
+    assert _routes(database) == before
 
 
 def test_exit_2_when_the_database_cannot_be_reached(

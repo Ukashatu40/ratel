@@ -49,7 +49,9 @@ sudo systemd-run --wait --pipe --quiet -p User=ratel-netwatch -p EnvironmentFile
   /usr/bin/python3 -m netwatch.main --dry-run   # voice VM: add -p SupplementaryGroups=docker
 ```
 
-Units the VM does not have show as `inactive`: list the ones it has in `NETWATCH_SERVICES`. Then:
+Units the VM does not have show as `inactive`: list the ones it has in `NETWATCH_SERVICES`. A route the VM
+must have (the voice VM's way back to the phones through core-up) goes in `NETWATCH_ROUTES` and shows as
+`route:<name>`. Then:
 
 ```bash
 sudo systemctl enable --now ratel-netwatch.timer
@@ -59,6 +61,29 @@ sleep 35; journalctl -u ratel-netwatch.service --since "2 min ago" --no-pager | 
 A run that posted logs nothing but systemd's start and finish lines. `bss-app answered 401` means
 the key is not the one in bss-app's `NETWORK_COLLECTOR_KEYS` for this VM; `could not post` that
 bss-app cannot be reached (address, its certificate in `NETWATCH_CA_FILE`, or nginx's allow lines).
+
+## Verify the route check
+
+The collector reads the Linux main IPv4 table from `/proc/net/route` once per report when routes
+are configured. Some versions of `ip` call `capset` on startup, which the service sandbox blocks
+with SIGSYS. Keep the sandbox in place. The new reader needs no extra privileges.
+
+- **active** means the exact destination and mask have a usable route via the configured gateway.
+- **inactive** means the exact route is absent, rejected or goes elsewhere. A default route cannot
+  satisfy the IMS pool check.
+- **unknown** means the table could not be read or parsed, or equally preferred routes disagree.
+  The other checks still run.
+
+Compare a dry run with `ip -4 route show exact <network>` from the operator shell. Run the same
+dry run with a deliberately incorrect gateway in a temporary test configuration to verify the
+negative case. Leave the real route and configuration intact. The check covers routing only.
+Verify actual call and SMS delivery separately.
+
+For a collector-only upgrade, save a copy of the installed `netwatch/collect.py` outside the
+package. Verify the accompanying `main.py` is compatible. Replace `collect.py` atomically and
+check the next two scheduled reports. If either check regresses, atomically restore the saved
+file and verify the next report. The timer loads the module afresh on each run. No service
+restart is needed.
 
 ## On bss-app
 

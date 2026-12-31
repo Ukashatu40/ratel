@@ -87,10 +87,10 @@ def test_turning_data_back_on_puts_the_internet_session_first_with_its_address()
     env = Env()
     env.set("off", None, None)
     env.set("full", 5, 10)
-    assert [s["name"] for s in env.sessions] == ["internet", "ims"]
+    assert [s["name"] for s in env.sessions] == ["ratelplus.net", "ims"]
     assert env.sessions[0]["ue"] == {"ipv4": env.state.ue_ip}
     assert env.sessions[0]["ambr"]["downlink"] == {"value": 10, "unit": 2}
-    assert env.state.apns == ("internet", "ims") and env.state.data_mode == "full"
+    assert env.state.apns == ("ratelplus.net", "ims") and env.state.data_mode == "full"
 
 
 def test_off_ignores_any_speeds() -> None:
@@ -140,7 +140,7 @@ def test_every_change_is_audited_with_the_caller_and_the_before_and_after() -> N
     entry = env.base.audit.entries[-1]
     assert (entry["action"], entry["api_key_id"]) == ("line.data", BY)
     assert entry["before"]["data_mode"] == "full" and entry["after"]["data_mode"] == "off"
-    assert entry["before"]["apns"] == ["internet", "ims"] and entry["after"]["apns"] == ["ims"]
+    assert entry["before"]["apns"] == ["ratelplus.net", "ims"] and entry["after"]["apns"] == ["ims"]
 
 
 def test_fields_the_hss_wrote_survive_a_data_change() -> None:
@@ -173,7 +173,9 @@ def test_a_line_that_was_never_activated_is_refused() -> None:
 def test_a_line_that_is_not_active_is_refused() -> None:
     env = Env()
     env.base.lines.put(
-        LineState(SYNTHETIC_IMSI_2, "barred", env.clock(), ue_ip="10.45.0.9", apns=("internet",))
+        LineState(
+            SYNTHETIC_IMSI_2, "barred", env.clock(), ue_ip="10.45.0.9", apns=("ratelplus.net",)
+        )
     )
     with pytest.raises(NoActiveLineError):
         env.service.set_mode(SYNTHETIC_IMSI_2, "off", None, None, BY)

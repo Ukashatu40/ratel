@@ -5,7 +5,7 @@ The SQL implementation is in sql.py; tests use the in-memory fake in tests/app/b
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,11 +14,17 @@ from typing import Protocol
 from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
+from app.bss_money.domain.audit_log import ActorKind, AuditArea
+from app.bss_money.domain.call_health import CallCount, CallType, MostAtOnce, Window
+from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings
+from app.bss_money.domain.complimentary import Grant, GrantRequest
+from app.bss_money.domain.data_warnings import Renewal
 from app.bss_money.domain.entries import Posting
 from app.bss_money.domain.plans import Bundle, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
+from app.bss_money.domain.voice_tariffs import TariffEvent
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
 
@@ -71,6 +77,7 @@ class RatedLine:
     imsi: str
     state: LineState
     plan: Plan
+    renewal_price_kobo: int | None = None
 
 
 class RatingRepository(Protocol):
@@ -96,6 +103,8 @@ class RatingRepository(Protocol):
         ...
 
     def buckets(self, line_id: int) -> list[Bucket]: ...
+
+    def renewal_terms(self, line_id: int) -> Renewal | None: ...
 
     def save_rating(self, line_id: int, result: RatingResult) -> None:
         """Store the new bucket totals and mark every rated record, all or nothing."""
@@ -194,13 +203,21 @@ class CustomerSmsRepository(Protocol):
         """Queue one, once per `dedupe_key`: a second add with the same key changes nothing."""
         ...
 
-    def pending(self, limit: int) -> list[PendingSms]:
+    def pending(self, limit: int, *, now: datetime, auto_renew: bool) -> list[PendingSms]:
         """Unsent SMS of lines in service (active, out of data, expired), oldest first."""
         ...
 
     def mark_sent(self, sms_id: int, at: datetime) -> datetime | None:
         """Record it sent (the first time only) and return when; None if there is no such SMS."""
         ...
+
+
+@dataclass(frozen=True)
+class WarningRepositories:
+    """The rating job's warning step (services/rating_job.py): one line and the SMS queue."""
+
+    rating: RatingRepository
+    sms: CustomerSmsRepository
 
 
 @dataclass(frozen=True)
@@ -304,6 +321,7 @@ class RedemptionRepositories:
     vouchers: VoucherRepository
     ledger: LedgerRepository
     lines: LineLookup
+    sms: CustomerSmsRepository  # the top-up SMS, queued with the credit (domain/money_sms.py)
 
 
 RedemptionScope = Callable[[], AbstractContextManager[RedemptionRepositories]]
@@ -321,6 +339,7 @@ class StoredPayment:
     status: str
     checkout_url: str | None
     created_at: datetime
+    lte_order: dict[str, object] | None = None
 
 
 class DuplicateKey(Exception):
@@ -371,10 +390,25 @@ class PaymentRepositories:
     payments: PaymentRepository
     ledger: LedgerRepository
     lines: LineLookup
+    sms: CustomerSmsRepository  # the top-up SMS, queued with the credit (domain/money_sms.py)
+    purchase: PurchaseRepositories | None = None
+    save_order: Callable[[int, dict[str, object]], None] | None = None
+    vat_rate_bps: int = 750
+    after_sale: Callable[[int, datetime], bool] | None = None
 
 
 PaymentScope = Callable[[], AbstractContextManager[PaymentRepositories]]
 """Opens one transaction and yields the repositories on it: commit on exit, rollback on error."""
+
+
+class GrantRepository(Protocol):
+    def lock_line(self, line_id: int) -> RatedLine | None: ...
+    def find_grant(self, key: str) -> Grant | None: ...
+    def lock_bundle(self, bundle_id: int) -> Bundle | None: ...
+    def issue(self, key: str, request: GrantRequest, bucket: Bucket) -> int: ...
+
+
+GrantScope = Callable[[], AbstractContextManager[GrantRepository]]
 
 
 class PurchaseRepository(Protocol):
@@ -390,9 +424,19 @@ class PurchaseRepository(Protocol):
 
     def buckets(self, line_id: int) -> list[Bucket]: ...
 
-    def add_bucket(self, line_id: int, bucket: Bucket) -> int:
+    def held_kobo(self, line_id: int, now: datetime) -> int: ...
+
+    def receipt_offer(self, entry_id: int) -> tuple[OfferKind, int] | None:
+        """The exact item for an existing debit, if a receipt exists."""
+        ...
+
+    def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
         """Store a new bucket for the line and return its id (the id in `bucket` is ignored)."""
         ...
+
+
+class WelcomeRepository(PurchaseRepository, Protocol):
+    def defer_welcome(self, line_id: int, plan: Plan, entry_id: int, now: datetime) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -401,6 +445,9 @@ class PurchaseRepositories:
 
     purchases: PurchaseRepository
     ledger: LedgerRepository
+    sms: CustomerSmsRepository  # the purchase SMS, queued with the bucket (domain/money_sms.py)
+    # Desk and phone purchases save consent. Only phone purchases can switch plans here.
+    apply_plan_sale: Callable[[int, int, str, int, bool], None] | None = None
 
 
 PurchaseScope = Callable[[], AbstractContextManager[PurchaseRepositories]]
@@ -417,6 +464,23 @@ class BundleCatalog(Protocol):
 
 CatalogScope = Callable[[], AbstractContextManager[BundleCatalog]]
 """Opens one read-only transaction and yields the catalog."""
+
+
+@dataclass(frozen=True)
+class ReceiptRow:
+    entry_id: int
+    kind: str
+    channel: str
+    created_at: datetime
+    amount_kobo: int
+    vat_kobo: int
+    balance_after_kobo: int
+    offer_name: str | None
+    source_kind: str | None
+    data_bytes: int | None
+    used_bytes: int | None
+    valid_from: datetime | None
+    valid_to: datetime | None
 
 
 @dataclass(frozen=True)
@@ -499,6 +563,20 @@ class MoneyReadRepository(Protocol):
         """The line's IMSI, or None if there is no such line."""
         ...
 
+    def receipts(
+        self,
+        line_id: int,
+        *,
+        kind: str,
+        start: datetime | None,
+        end: datetime | None,
+        search: str,
+        before: int | None,
+        limit: int,
+    ) -> list[ReceiptRow]:
+        """Newest postings first, after filters. Balances include every ledger movement."""
+        ...
+
     def wallet_figures(self, line_id: int) -> tuple[int, int]:
         """The wallet's balance and the sum of the line's entries. Zero for both if none."""
         ...
@@ -548,6 +626,270 @@ class DeskReads:
 
 DeskReadScope = Callable[[], AbstractContextManager[DeskReads]]
 """Opens one read-only transaction and yields the views."""
+
+
+# The audit log (ADR 0020): one list over the histories every module keeps.
+
+
+@dataclass(frozen=True)
+class AuditPlace:
+    """Where a page of one history starts: before `at`, and at `at` itself only these rows.
+
+    `below_id` None means none of them, 0 means all of them, otherwise those with a smaller id.
+    """
+
+    at: datetime
+    below_id: int | None
+
+
+@dataclass(frozen=True)
+class AuditFilter:
+    actor_kind: ActorKind | None = None
+    # A staff member as the histories name them: `staff:<id>` in some, the email in others.
+    actors: tuple[str, ...] | None = None
+    start: datetime | None = None
+    end: datetime | None = None
+
+
+@dataclass(frozen=True)
+class AuditLogRow:
+    row_id: int
+    area: AuditArea
+    at: datetime
+    action: str
+    actor: str
+    target_type: str
+    target_id: int | None
+    reason: str
+    detail: str
+
+
+class AuditLogRepository(Protocol):
+    """Read-only."""
+
+    def staff(self) -> list[tuple[int, str, str]]:
+        """Every staff account's id, email and name."""
+        ...
+
+    def rows(
+        self, area: AuditArea, wanted: AuditFilter, before: AuditPlace | None, limit: int
+    ) -> list[AuditLogRow]:
+        """One history, newest first (the larger id first within the same moment)."""
+        ...
+
+
+AuditLogScope = Callable[[], AbstractContextManager[AuditLogRepository]]
+
+
+# The NOC's Calls page (ADR 0021).
+
+
+@dataclass(frozen=True)
+class NetworkCallRow:
+    """One call of anyone's, with its type and code. Personal data: never logged."""
+
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    type: CallType
+    started_at: datetime
+    answered_at: datetime | None
+    ended_at: datetime
+    end_reason: str
+    sip_code: int | None
+
+
+@dataclass(frozen=True)
+class LiveCallRow:
+    """One call going on now (ADR 0022). Personal data: never logged."""
+
+    call_id: str
+    from_msisdn: str
+    to_msisdn: str
+    type: CallType
+    started_at: datetime
+    answered_at: datetime
+
+
+@dataclass(frozen=True)
+class CallSearch:
+    start: datetime  # included
+    end: datetime  # included
+    end_reasons: tuple[str, ...]  # empty: any
+    call_type: CallType | None
+    number: str | None  # the caller's or the callee's whole number
+    number_end: str | None  # or the last digits of either
+
+
+class CallHealthRepository(Protocol):
+    """Read-only. `prefixes`: Ratelplus's own number ranges; a number of a live line is ours too."""
+
+    def counts(self, window: Window, end: datetime, prefixes: tuple[str, ...]) -> list[CallCount]:
+        """The calls that started in the window, counted by bar, type, result and code."""
+        ...
+
+    def calls(
+        self,
+        wanted: CallSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[NetworkCallRow]:
+        """Newest first (the larger call id first within the same second)."""
+        ...
+
+    def live_received(self) -> datetime | None:
+        """When the voice VM's last list of the calls going on reached us. None: never."""
+        ...
+
+    def live_calls(self, prefixes: tuple[str, ...]) -> list[LiveCallRow]:
+        """The calls in that list that have not ended since, latest answered first."""
+        ...
+
+    def most_at_once(
+        self, window: Window, end: datetime, prefixes: tuple[str, ...], *, with_live: bool
+    ) -> MostAtOnce:
+        """The most calls being talked on at one moment, in each bar and for each type.
+        `with_live`: count the calls still going on too."""
+        ...
+
+    def last_received(self) -> datetime | None:
+        """When the newest call record reached us."""
+        ...
+
+
+CallHealthScope = Callable[[], AbstractContextManager[CallHealthRepository]]
+
+
+# The Call records page, its export and the cost of each call (ADR 0023).
+@dataclass(frozen=True)
+class CallRecordSearch:
+    start: datetime  # included
+    end: datetime  # not included
+    end_reasons: tuple[str, ...] = ()  # empty: any
+    call_type: CallType | None = None
+    route: str | None = None  # calls this carrier carried or ended
+    no_route: bool = False  # or calls with no carrier at all
+    number: str | None = None  # the caller's or the callee's whole number
+    number_end: str | None = None  # or the last digits of either
+    number_start: str | None = None  # or the first digits of either, in the 234 form
+
+
+@dataclass(frozen=True)
+class RouteCount:
+    """The calls of one carrier in a search. `route` None: no carrier."""
+
+    route: str | None
+    calls: int
+    answered: int
+    seconds: int  # answered time
+    rated_kobo: int  # of the calls rated so far
+    unrated: int  # calls the job has not rated yet: `rated_kobo` leaves them out
+
+
+@dataclass(frozen=True)
+class RouteOutcome:
+    """Calls of one carrier that were not answered and share an ending."""
+
+    route: str | None
+    route_attempts: str | None
+    end_reason: str
+    sip_code: int | None
+    calls: int
+
+
+class CallRecordsRepository(Protocol):
+    """Read-only, but for the one line an export leaves in the audit log. `prefixes`: Ratelplus's
+    own number ranges; a number of a live line is ours too."""
+
+    def page(
+        self,
+        wanted: CallRecordSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CallLine]:
+        """Newest first (the larger call id first within the same second)."""
+        ...
+
+    def by_route(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[RouteCount]: ...
+
+    def not_answered(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...]
+    ) -> list[RouteOutcome]: ...
+
+    def count(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> int: ...
+
+    def each(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...], batch: int
+    ) -> Iterator[CallLine]:
+        """Every call of the search, oldest first, read `batch` at a time."""
+        ...
+
+    def record_export(self, *, actor: str, reason: str, detail: str) -> None:
+        """One line in the staff audit log, in the caller's transaction. `reason` is what the
+        member of staff typed; `detail` never holds a number."""
+        ...
+
+
+CallRecordsScope = Callable[[], AbstractContextManager[CallRecordsRepository]]
+
+
+@dataclass(frozen=True)
+class CallToRate:
+    record_id: int
+    from_msisdn: str
+    to_msisdn: str
+    started_at: datetime
+    answered_at: datetime | None
+    ended_at: datetime
+
+
+class CallRatingRepository(Protocol):
+    """Works inside the caller's transaction and never commits."""
+
+    def unrated_calls(self, limit: int) -> list[CallToRate]:
+        """Call records with no rating row yet, oldest first."""
+        ...
+
+    def is_ratel_number(self, msisdn: str) -> bool:
+        """Whether a live line has this number."""
+        ...
+
+    def first_tariff(self) -> TariffEvent | None:
+        """The earliest approved voice tariff that was not withdrawn. None: there has never been
+        one."""
+        ...
+
+    def save_rating(self, record_id: int, rated: Rated) -> None: ...
+
+
+@dataclass(frozen=True)
+class RouteBackfill:
+    """Old outgoing calls with no carrier, counted by how they ended."""
+
+    by_end_reason: dict[str, int]
+
+    @property
+    def calls(self) -> int:
+        return sum(self.by_end_reason.values())
+
+
+class CallRouteRepository(Protocol):
+    """Names the carrier of calls made before the route was kept. Never commits."""
+
+    def without_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...]
+    ) -> RouteBackfill:
+        """Calls from a Ratelplus number to a whole Nigerian number of another network that started
+        in [start, end) and name no carrier."""
+        ...
+
+    def name_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...], route: str
+    ) -> int:
+        """Give those calls the carrier, with no code. Returns how many."""
+        ...
 
 
 # The catalogue and call charging (docs/catalogue.md).
@@ -603,6 +945,12 @@ class AuditRow:
 class CatalogueRepository(Protocol):
     """Works inside the caller's transaction and never commits."""
 
+    def tariff_history(self, limit: int) -> list[TariffEvent]: ...
+
+    def tariff_at(self, at: int) -> TariffEvent | None: ...
+
+    def append_tariff(self, event: TariffEvent) -> None: ...
+
     def offers(self) -> list[OfferView]:
         """Every plan and bundle, on sale or retired, plans first, oldest first."""
         ...
@@ -651,6 +999,7 @@ class CallToCharge:
     call_id: str  # the SIP Call-ID: settles the call's reservation (ADR 0013)
     from_msisdn: str
     to_msisdn: str
+    started_at: datetime
     answered_at: datetime | None
     ended_at: datetime
 
@@ -682,6 +1031,8 @@ class CallChargeRepository(Protocol):
         uncovered_kobo: int,
     ) -> None: ...
 
+    def reserved_price(self, call_id: str, line_id: int) -> tuple[int, bool | None] | None: ...
+
     def settle_reservation(self, call_id: str) -> None:
         """The call's reservation, if any, is settled: its record has been charged."""
         ...
@@ -696,6 +1047,15 @@ class CallChargeRepositories:
 
 
 CallChargeScope = Callable[[], AbstractContextManager[CallChargeRepositories]]
+
+
+@dataclass(frozen=True)
+class CallRatingRepositories:
+    calls: CallRatingRepository
+    catalogue: CatalogueRepository
+
+
+CallRatingScope = Callable[[], AbstractContextManager[CallRatingRepositories]]
 
 
 @dataclass(frozen=True)
@@ -742,6 +1102,7 @@ class PrepaidRepository(Protocol):
         call_id: str,
         line_id: int,
         rate_kobo_per_min: int,
+        on_net: bool,
         max_seconds: int,
         reserved_kobo: int,
         expires_at: datetime,

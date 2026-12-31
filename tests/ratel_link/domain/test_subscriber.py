@@ -147,12 +147,12 @@ def test_the_msisdn_is_a_one_item_array_in_the_stored_form() -> None:
 
 def test_the_internet_session_is_first_and_the_voice_session_second() -> None:
     sessions = _fields().owned["slice"][0]["session"]
-    assert [s["name"] for s in sessions] == ["internet", "ims"]
+    assert [s["name"] for s in sessions] == ["ratelplus.net", "ims"]
 
 
 def test_without_voice_there_is_only_the_internet_session() -> None:
     sessions = _fields(voice=False, ims=None).owned["slice"][0]["session"]
-    assert [s["name"] for s in sessions] == ["internet"]
+    assert [s["name"] for s in sessions] == ["ratelplus.net"]
 
 
 def test_the_internet_session_carries_the_fixed_address_and_the_plan_speeds() -> None:

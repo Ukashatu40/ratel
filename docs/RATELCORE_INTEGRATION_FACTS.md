@@ -68,11 +68,14 @@ Mbps is `{10, 2}`. A decimal plan becomes whole numbers in a smaller unit (1.5 M
 The contract carries `speed_*_mbps` as numbers, so RatelLink must do this conversion and refuse
 (422) a speed that is not a whole number of Kbps.
 
-**Sessions** (`slice[0].session`): `internet` (type 3, QCI 9, ARP priority 8, pre-emption 1 and 2,
-ambr = the plan speeds, `pcc_rule` empty) and `ims` (type 1, QCI 5, ARP priority 1, with the voice
-`pcc_rule` entries copied unchanged from the lab template). **`internet` must always be at index
-0**: if `ims` comes first the phone gets no data. The `ims` session exists only when voice is on
-for that line, and it never gets `ue.ipv4`.
+**Sessions** (`slice[0].session`): the data session `ratelplus.net` (named `internet` until
+2026-12-04, see [ADR 0017](adr/0017-the-data-apn-is-ratelplus-net.md); type 1, IPv4 only since
+2026-10-22; QCI 9, ARP priority 8, pre-emption 1 and 2, ambr = the plan speeds, `pcc_rule` empty,
+the line's fixed address in `ue.ipv4`) and `ims` (type 1, QCI 5, ARP priority 1, with the voice
+`pcc_rule` entries copied unchanged from the lab template). **The data session must always be at
+index 0**: if `ims` comes first the phone gets no data. The `ims` session exists only when voice is
+on for that line, and it never gets `ue.ipv4`. A phone that names an APN its subscriber does not
+have is refused at attach (`Invalid APN[...]` in the MME log).
 
 ## Operations
 
@@ -80,13 +83,13 @@ for that line, and it never gets `ue.ipv4`.
 | ------------------- | ----------------------- |
 | Add SIM (W2-01) | **None.** Keys only. A SIM with keys and no line cannot attach |
 | Activate | Create from the template if absent. If present, `$set` only the fields RatelLink owns |
-| Data `full` or `slow` | `$set` the internet session `ambr` (and the top-level `ambr`) |
-| Data `off` | `$pull` the internet session. `ims` stays, so calls keep working. Turning data back on re-inserts `internet` with `$push` and `$position: 0` |
+| Data `full` or `slow` | `$set` the data session `ambr` (and the top-level `ambr`); a session still named `internet` is renamed in the same update |
+| Data `off` | `$pull` the data session (either name). `ims` stays, so calls keep working. Turning data back on re-inserts `ratelplus.net` with `$push` and `$position: 0` |
 | Deactivate | **Not decided by the network team**: bar (`subscriber_status` 1) or delete the document (N4). Built as **delete** (Build Plan), swappable after the spike |
 | Read line | `msisdn`, sessions, speeds, fixed address. **Never** the `security` object |
 
 Changing one session without touching the other:
-`update_one({"imsi": imsi}, {"$set": {"slice.0.session.$[s].ambr": new_ambr}}, array_filters=[{"s.name": "internet"}])`.
+`update_one({"imsi": imsi}, {"$set": {"slice.0.session.$[s].ambr": new_ambr}}, array_filters=[{"s.name": "ratelplus.net"}])`.
 
 **Changes apply at the phone's next attach.** There is no live push yet (N5). Plan every demo step
 that depends on a change (data off, slow down) around an airplane-mode toggle or a re-attach.
