@@ -44,7 +44,7 @@ The call agent on the voice VM already keeps every answered call that has not en
 - The list is up to about 70 seconds old, and a shorter call may never be in it. It is still in the
   finished calls and in the most at once.
 - A call whose hang-up was never recorded stays in the list, and in the count, until the agent drops it
-  after six hours. The page says so.
+  after six hours. The page says so, and marks a call longer than 2 hours "May be over".
 - When the voice VM is silent its last list stays in the database, unseen, until the next one.
 - "Most at once" is what was carried, not what the carrier allows. TODO(network lead): how many calls at
   once the carrier trunk takes, so the page can show how near we are.

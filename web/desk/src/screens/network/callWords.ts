@@ -3,6 +3,7 @@ import type { CallPeriod, CallsSummary, CallType } from "./types";
 
 // The words and periods the Calls and Live calls tabs share.
 export const EVERY = 15_000; // how often both refresh, in milliseconds
+export const MAY_BE_OVER_AFTER = 2 * 3600; // seconds: past this a live call is marked, its hang-up may never have been recorded
 export const PERIODS: readonly { key: CallPeriod; label: string; words: string }[] = [
   { key: "hour", label: "Last hour", words: "the last hour" },
   { key: "day", label: "Last 24 hours", words: "the last 24 hours" },

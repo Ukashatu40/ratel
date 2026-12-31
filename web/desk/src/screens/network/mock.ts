@@ -55,7 +55,7 @@ export const mockLiveCalls = (now: number): LiveCalls => ({
   byType: [{ type: "on_net", calls: 1 }, { type: "outgoing", calls: 1 }, { type: "incoming", calls: 0 }, { type: "other", calls: 0 }],
   items: [
     { callId: "l2", from: "2347000000150", to: "2348000000009", type: "outgoing", answeredAt: now - 48 },
-    { callId: "l1", from: "2347000000152", to: "2347000000151", type: "on_net", answeredAt: now - 412 },
+    { callId: "l1", from: "2347000000152", to: "2347000000151", type: "on_net", answeredAt: now - 8080 },
   ],
 });
 

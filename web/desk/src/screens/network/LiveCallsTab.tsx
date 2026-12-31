@@ -5,9 +5,10 @@ import { EmptyState } from "../../components/EmptyState";
 import { KeyFigure } from "../../components/KeyFigure";
 import { ErrorNote } from "../../components/TableStates";
 import { Tabs } from "../../components/Tabs";
+import { Badge } from "../../components/ui";
 import { formatAgo, formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCallsSummary, getLiveCalls } from "./api";
-import { barNames, calls, EVERY, PERIODS, TYPE_LABEL } from "./callWords";
+import { barNames, calls, EVERY, MAY_BE_OVER_AFTER, PERIODS, TYPE_LABEL } from "./callWords";
 import type { CallsSummary, CallType, LiveCalls } from "./types";
 
 // Who is on a call now, and the most calls at once (ADR 0022). Personal data at this very moment: read only, no export.
@@ -31,22 +32,25 @@ function LiveList({ live, total }: { live: LiveCalls; total: number }) {
     <section className="card card--table">
       <div className="net-head">
         <h2>On a call now</h2>
-        <p className="muted">Not shown: phones that are still ringing. A call whose hang-up was never recorded stays here for up to 6 hours, so a very long one may be over.</p>
+        <p className="muted">Not shown: phones that are still ringing. A call whose hang-up was never recorded stays here for up to 6 hours: one longer than 2 hours is marked “May be over”.</p>
       </div>
       {total === 0 ? <EmptyState title="Nobody is on a call.">A call shows here up to a minute after it is answered.</EmptyState> : (
         <div className="table-scroll"><table className="data-table">
           <thead><tr>
             <th scope="col">Answered (WAT)</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Type</th><th scope="col" className="right">Talking for</th>
           </tr></thead>
-          <tbody>{live.items.map((c) => (
+          <tbody>{live.items.map((c) => {
+            const talking = Math.max(0, live.generatedAt - c.answeredAt);
+            return (
             <tr key={c.callId}>
               <td className="num">{formatWATShort(c.answeredAt)}</td>
               <td className="num">{formatMsisdn(c.from)}</td>
               <td className="num">{formatMsisdn(c.to)}</td>
               <td>{TYPE_LABEL[c.type]}</td>
-              <td className="num right">{formatDuration(Math.max(0, live.generatedAt - c.answeredAt))}</td>
+              <td className="num right">{talking > MAY_BE_OVER_AFTER && <><Badge tone="amber">May be over</Badge>{" "}</>}{formatDuration(talking)}</td>
             </tr>
-          ))}</tbody>
+            );
+          })}</tbody>
         </table></div>
       )}
       {total > live.items.length && <div className="pager"><span className="muted">The latest {formatCount(live.items.length)} of {calls(total)}.</span></div>}
