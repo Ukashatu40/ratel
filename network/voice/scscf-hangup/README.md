@@ -29,7 +29,7 @@ hang-up, and this change cannot record one that never arrives. The new rows show
 
 - `python3 -I test_failed_hangup.py`, by hand, on a machine with `kamailio`: the flags from the real config in a small
   Kamailio, with a hang-up that is accepted, refused and never answered, before and after the change. Without
-  `kamailio` it says so and exits 0.
+  `kamailio` it says so and exits 0. Passed on 2026-12-31 with Kamailio 5.7.4; the voice VM runs 6.2.
 - `tests/tooling/test_network_voice.py` runs in CI and guards the flag in the deployed config and in the snippets.
 - `bash ../scscf-acc/check-acc.sh` on the voice VM names the flag.
 
