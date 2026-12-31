@@ -97,6 +97,28 @@ export async function apiPostFile(path: string, idempotencyKey?: string): Promis
   return await res.blob();
 }
 
+// A POST with a JSON body whose answer is a file (the call records export). The headers come back too: the API says
+// how many rows the file holds and its checksum there. Errors come back as JSON, like every other call.
+export async function apiPostForFile(path: string, body: unknown, idempotencyKey?: string): Promise<{ blob: Blob; headers: Headers }> {
+  const headers: Record<string, string> = { Accept: "text/csv, application/json", "Content-Type": "application/json", "X-Ratel-Desk": "1" };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const res = await fetch(BASE + path, { method: "POST", headers, credentials: "include", cache: "no-store", body: JSON.stringify(body) });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    let code = "unknown";
+    let message = res.statusText;
+    try {
+      const data = await res.json();
+      code = data?.error?.code ?? code;
+      message = data?.error?.message ?? message;
+    } catch {
+      /* response had no JSON body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return { blob: await res.blob(), headers: res.headers };
+}
+
 // One key per distinct request. While the request is the same (a retry after a lost reply) the key is reused, so the
 // backend sees the same request; when anything in it changed, a new key starts a new request.
 export interface KeySlot { signature: string | null; key: string | null }

@@ -140,6 +140,16 @@ Status words used below:
 | A VM that stopped reporting shown as silent, its numbers as unknown | Verified | |
 | Cards fit a 1280 px screen | Partial | The fourth card is cut off |
 
+## Call records (`/calls`, needs `read_calls`)
+
+| Feature | Status | Notes |
+| ------- | ------ | ----- |
+| Carriers side by side for chosen days: calls, answered share, talk time, average call, rated total, most frequent failure | Built, not yet tried on production | [ADR 0023](adr/0023-call-records-with-their-carrier-cost-and-an-export.md). Choosing a carrier narrows the list below it |
+| Every call with its carrier, each carrier's own code, talk time, rated cost and what was charged | Built, not yet tried on production | Whole Lagos days, 92 at a time; quick ranges and two date fields |
+| Filters: direction, result, a number by its end or its start | Built, not yet tried on production | A number being looked for stays out of the address bar |
+| Export to CSV with a reason: the days on the page, or one day chosen in the dialog | Built, not yet tried on production | Shown to the auditor role only (`export_calls`); each export is in the audit log |
+| On a phone the carrier comparison becomes one block per carrier | Built | The list of calls scrolls sideways, like every other table |
+
 ## Across the whole Desk
 
 | Feature | Status | Notes |

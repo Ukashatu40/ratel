@@ -43,6 +43,7 @@ const ICONS = {
   collapse: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
   signOut: <><path d="M10 4H6a2 2 0 00-2 2v12a2 2 0 002 2h4" /><path d="M15 8l4 4-4 4M19 12H9" /></>,
+  calls: <><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z" /></>,
   network: <><path d="M12 20v-8" /><path d="M8.5 8.5a5 5 0 017 0M5.5 5.5a9 9 0 0113 0" /><circle cx="12" cy="11.5" r="1.2" /><path d="M8 20h8" /></>,
 };
 export type IconName = keyof typeof ICONS;
