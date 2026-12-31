@@ -133,6 +133,7 @@ def test_the_line_then_reports_as_active_with_its_address_and_speeds(env: Env) -
         "ue_ip": "10.45.0.2",
         "speed_ul_mbps": 5.0,
         "speed_dl_mbps": 10.0,
+        "router_mode": False,
     }
 
 
@@ -345,6 +346,7 @@ def test_the_line_then_reports_as_provisioned_and_keeps_its_address_on_hold(env:
         "ue_ip": None,
         "speed_ul_mbps": None,
         "speed_dl_mbps": None,
+        "router_mode": False,
     }
     # The released address stays listed for 24 hours: usage seen on it still belongs to this line.
     r = env.client.get("/v1/assignments", headers=env._headers(REGISTERED))

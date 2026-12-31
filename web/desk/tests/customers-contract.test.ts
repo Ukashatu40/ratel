@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import customer from "./fixtures/contract/Customer.created.json";
 import customerList from "./fixtures/contract/CustomerList.json";
 import history from "./fixtures/contract/CustomerHistory.json";
+import ninCheck from "./fixtures/contract/NinCheck.json";
 import * as real from "../src/screens/customers/realApi";
-import { kycMovesFrom } from "../src/screens/customers/types";
+import { kycMovesFrom, ninNextStep } from "../src/screens/customers/types";
 
 const fetchMock = vi.fn();
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
@@ -48,6 +49,48 @@ describe("customers", () => {
     expect(call().url.pathname).toBe("/v1/customers/3/history");
     expect(entries.map((e) => e.action)).toEqual(["KYC verified", "Customer registered"]);
     expect(entries[0]).toMatchObject({ at: 1794690000, actor: "staff:2", reason: "Identity checked" });
+  });
+
+  it("reads the date of birth when one is recorded", async () => {
+    answer(200, { ...customer, date_of_birth: "1990-02-01" });
+    expect(await real.getCustomer("3")).toMatchObject({ dateOfBirth: "1990-02-01" });
+    answer(200, { ...customer, date_of_birth: null });
+    expect((await real.getCustomer("3")).dateOfBirth).toBeUndefined();
+  });
+
+  it("checks the NIN with BIA, with a key, and reads the outcome", async () => {
+    answer(200, ninCheck);
+    const r = await real.checkNin("3", "nin-key");
+    const { url, init, headers } = call();
+    expect(url.pathname).toBe("/v1/customers/3/nin-check");
+    expect(init.method).toBe("POST");
+    expect(headers["Idempotency-Key"]).toBe("nin-key");
+    expect(r).toEqual({ outcome: "matched", kycStatus: "verified", checked: true });
+  });
+
+  it("says what happens next for each outcome", () => {
+    expect(ninNextStep({ outcome: "matched", kycStatus: "verified", checked: true })).toBe("KYC is verified.");
+    expect(ninNextStep({ outcome: "dob_mismatch", kycStatus: "pending", checked: true })).toMatch(/admin decides/);
+    expect(ninNextStep({ outcome: "matched", kycStatus: "rejected", checked: true })).toMatch(/not changed/);
+  });
+
+  it("downloads the NCC KYC report for a month as a file, with the session cookie", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("xlsx", { status: 200 }));
+    const file = await real.nccKycReport("2026-12");
+    const [url, init] = fetchMock.mock.calls.at(-1)! as [string, RequestInit];
+    expect(url).toBe("/v1/reports/ncc-kyc?month=2026-12");
+    expect(init.credentials).toBe("include");
+    expect(await file.text()).toBe("xlsx");
+  });
+
+  it("refuses the report for an agent with the API's message", async () => {
+    answer(403, { error: { code: "forbidden", message: "Not allowed" } });
+    await expect(real.nccKycReport("2026-12")).rejects.toMatchObject({ status: 403, message: "Not allowed" });
+  });
+
+  it("reads a NIN check in the history as words", async () => {
+    answer(200, { entries: [{ at: 1794690000, action: "nin_checked", actor: "staff:2", reason: "x" }], total: 1 });
+    expect((await real.getCustomerHistory("3"))[0].action).toBe("NIN checked with BIA");
   });
 
   it("records a KYC decision with its reason and a key", async () => {

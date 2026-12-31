@@ -1,0 +1,15 @@
+{
+  "staff": {
+    "staff_id": 3,
+    "email": "new@example.test",
+    "name": "New Person",
+    "role": "noc",
+    "active": true,
+    "setup_pending": true,
+    "locked_until": null,
+    "last_sign_in_at": null,
+    "created_at": 1790000000
+  },
+  "setup_code": "0123456789abcdef0123456789abcdef",
+  "setup_code_expires_at": 1798086400
+}

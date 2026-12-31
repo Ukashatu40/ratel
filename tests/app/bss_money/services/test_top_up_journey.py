@@ -19,6 +19,7 @@ from app.bss_lines.repositories.sql import SqlLinesRepository
 from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.repositories.ports import PurchaseRepositories, RatingRepository
 from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
     SqlLedgerRepository,
     SqlPurchaseRepository,
     SqlRatingRepository,
@@ -61,7 +62,11 @@ class Journey:
     @contextmanager
     def purchase_scope(self) -> Iterator[PurchaseRepositories]:
         with Session(self.engine) as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), SqlLedgerRepository(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session),
+                SqlLedgerRepository(session),
+                SqlCustomerSmsRepository(session),
+            )
 
     def run(self, *, auto_renew: bool = True) -> RatingRun:
         def renew(line_id: int) -> bool:
@@ -81,7 +86,7 @@ class Journey:
         self, state: str = "out_of_data", face: int = 120_000
     ) -> tuple[SeededLine, str, str]:
         with Session(self.engine) as session, session.begin():
-            line = seed_line(session, state=state)
+            line = seed_line(session, state=state, auto_renew=True)
             add_bucket(session, line, 500, used=500)
             [card] = issue(session, face=face)
         return line, card.card_number, card.pin

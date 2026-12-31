@@ -18,7 +18,10 @@ env:
 jobs:
   pr-hygiene:
     name: PR title and branch name
-    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    # Dependabot's branches are named by Dependabot, so its pull requests are exempt. Judged by who
+    # opened the pull request, not by who started this run: updating such a branch by hand makes a
+    # person the actor, and the check then failed a branch nobody can rename (PR #269).
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Check branch name and PR title
@@ -189,7 +192,7 @@ jobs:
       - id: detect
         run: |
           if [ -f web/desk/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.detect.outputs.present == 'true'
         with:
           node-version: "22.22.2"

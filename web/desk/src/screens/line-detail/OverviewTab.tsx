@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, type Tone } from "../../components/ui";
 import { BarChart, RingChart } from "../../components/charts/charts";
+import { newIdempotencyKey } from "../../lib/api";
 import { formatBytesAuto, formatWAT, weekdayShort } from "../../lib/format";
-import { getNetwork } from "./api";
+import { useCan } from "../../lib/permissions";
+import { InterconnectControl } from "./InterconnectControl";
+import { getNetwork, setRouterMode } from "./api";
 import type { LineDetail, NetworkCheck, NetworkDifference } from "./types";
 
 const STATUS: Record<NetworkCheck["status"], [Tone, string]> = {
@@ -22,6 +25,10 @@ const DIFFERENCE: Record<NetworkDifference, string> = {
 // The ring and its two lines of text, from RatelBSS's allowance buckets.
 function allowanceView(line: LineDetail): { fraction: number; label: string; sub: string; text: string; validity: string } {
   if (line.state === "awaiting_activation") return { fraction: 0, label: "–", sub: "not started", text: line.planName, validity: "Not started" };
+  if (line.pendingWelcomeBytes && (line.state === "active" || line.state === "expired") && !line.allowanceTotalBytes) return {
+    fraction: 0, label: "–", sub: "waiting", text: `${formatBytesAuto(line.pendingWelcomeBytes)} welcome data`,
+    validity: "7 days from the first successful network connection",
+  };
   const total = line.allowanceTotalBytes;
   if (total > 0) {
     const fraction = line.allowanceUsedBytes / total;
@@ -41,9 +48,9 @@ function allowanceView(line: LineDetail): { fraction: number; label: string; sub
 // The data APN is "ratelplus.net" (ADR 0017); RatelLink may still report the old name "internet" during the rename.
 const DATA_APNS = ["ratelplus.net", "internet"];
 const internetText = (n: NetworkCheck): string =>
-  n.status !== "active" ? "None" : !n.apns.some((a) => DATA_APNS.includes(a)) ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `On, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "On";
+  n.status !== "active" ? "None" : !n.apns.some((a) => DATA_APNS.includes(a)) ? "Off" : n.speedUlMbps !== null && n.speedDlMbps !== null ? `Provisioned, ${n.speedUlMbps} up / ${n.speedDlMbps} down Mbps` : "Provisioned";
 
-function NetworkRows({ lineKey }: { lineKey: string }) {
+function NetworkRows({ lineKey, state }: { lineKey: string; state: LineDetail["state"] }) {
   // Its own query: RatelLink not answering leaves the rest of the page working. Under ["line", key], so a care action refreshes it.
   const { data, isPending, isError, refetch, isFetching } = useQuery({
     queryKey: ["line", lineKey, "network"],
@@ -78,7 +85,8 @@ function NetworkRows({ lineKey }: { lineKey: string }) {
   const [sTone, sText] = STATUS[data.status];
   return (
     <>
-      <div className="ld-kv"><span>Internet</span><span>{internetText(data)}</span></div>
+      <div className="ld-kv"><span>Data APN</span><span>{internetText(data)}</span></div>
+      {state === "expired" && <div className="ld-kv"><span>Internet policy</span><span>Restricted until a data plan starts</span></div>}
       <div className="ld-kv"><span>Static IP address</span><span>{data.ueIp ?? "Not assigned"}</span></div>
       <div className="ld-kv"><span>Provisioning</span><Badge tone={sTone}>{sText}</Badge></div>
       <div className="ld-kv"><span>Network check</span><Badge tone={data.matches ? "green" : "red"}>{data.matches ? "Matches RatelLink" : "Does not match"}</Badge></div>
@@ -92,6 +100,55 @@ function NetworkRows({ lineKey }: { lineKey: string }) {
   );
 }
 
+// What the SIM is in: a phone, or a desk phone with WiFi (router mode, ADR 0019). Staff who can sell lines can
+// switch it, to fix a wrong choice at the counter. The phone picks it up when it is powered off and on.
+function DeviceRow({ line, lineKey }: { line: LineDetail; lineKey: string }) {
+  const can = useCan();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const change = useMutation({
+    mutationFn: () => setRouterMode(lineKey, !line.routerDevice, newIdempotencyKey()),
+    onSuccess: () => {
+      setConfirming(false);
+      void queryClient.invalidateQueries({ queryKey: ["line", line.lineId] });
+      void queryClient.invalidateQueries({ queryKey: ["line"] });
+    },
+  });
+  const allowed = can("create_line") && line.state !== "terminated";
+  const to = line.routerDevice ? "a phone" : "a desk phone with WiFi";
+  return (
+    <>
+      <div className="ld-kv">
+        <span>Device</span>
+        <span>
+          {line.routerDevice ? "Desk phone with WiFi" : "Phone"}
+          {allowed && !confirming && (
+            <button type="button" className="btn btn--outline btn--sm" style={{ marginLeft: 8 }} onClick={() => setConfirming(true)}>Change</button>
+          )}
+        </span>
+      </div>
+      {confirming && (
+        <div className="ld-info" role="group" aria-label="Change device">
+          <p>
+            Make this line {to}?{" "}
+            {line.routerDevice
+              ? "Only do this if the SIM is in a phone or tablet: a desk phone's WiFi will lose the internet."
+              : "Only do this if the SIM is in a desk phone with WiFi: a phone on this line gets no internet."}{" "}
+            Then power the device off and on.
+          </p>
+          <div className="sell-actions">
+            <button type="button" className="btn" disabled={change.isPending} onClick={() => change.mutate()}>
+              {change.isPending ? "Changing..." : `Make it ${to}`}
+            </button>
+            <button type="button" className="btn btn--outline" disabled={change.isPending} onClick={() => { setConfirming(false); change.reset(); }}>Cancel</button>
+          </div>
+          {change.isError && <div className="alert alert--danger" role="alert">Not changed: {change.error.message}</div>}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: string }) {
   const allowance = allowanceView(line);
   const used = allowance.fraction >= 1;
@@ -101,13 +158,13 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
       {line.state === "out_of_data" && (
         <div className="ld-info">The data allowance is used up, so the internet is slowed or off. Calls still work. Buying a bundle or a new plan returns the line to active.</div>
       )}
-      {line.state === "expired" && (
-        <div className="ld-info">
-          The plan has ended. The line stays on the network without internet: calls and texts still work, paid from airtime, and 555 loads a
-          recharge card. Buying a plan brings the internet back. If the network check below says RatelLink gives it no service, it expired
-          before this rule was deployed and stays off the network until it is renewed.
-        </div>
+      {!!line.pendingWelcomeBytes && (line.state === "active" || line.state === "expired") && (
+        <div className="ld-info">{formatBytesAuto(line.pendingWelcomeBytes)} of welcome data is reserved. Its seven days start when the SIM next connects to Ratelplus. SIM status shows provisioning, not live coverage.</div>
       )}
+      {line.state === "expired" && !line.pendingWelcomeBytes && (
+        <div className="ld-info">The plan has ended. The SIM stays active for calls, SMS and 555. A new data plan restores internet access. SIM status does not confirm live coverage.</div>
+      )}
+      <InterconnectControl key={lineKey} lineKey={lineKey} line={line} />
       <div className="ld-grid">
         <section className="card ld-ring">
           <div className="muted ld-left">Data allowance</div>
@@ -126,13 +183,14 @@ export function OverviewTab({ line, lineKey }: { line: LineDetail; lineKey: stri
           )}
         </section>
         <section className="card">
-          <h3>Data used per day (GB)</h3>
-          <BarChart values={line.dailyUsage.map((d) => Math.round(d.bytes / 1e7) / 100)} labels={line.dailyUsage.map((d) => weekdayShort(d.date))} />
+          <h2>Data used per day (GB)</h2>
+          <BarChart label={`Data used per day: ${line.dailyUsage.map((d) => `${weekdayShort(d.date)} ${Math.round(d.bytes / 1e7) / 100} GB`).join(", ")}`} values={line.dailyUsage.map((d) => Math.round(d.bytes / 1e7) / 100)} labels={line.dailyUsage.map((d) => weekdayShort(d.date))} />
         </section>
         <section className="card">
-          <h3>Line profile</h3>
+          <h2>Line profile</h2>
+          <DeviceRow line={line} lineKey={lineKey} />
           <div className="ld-kv"><span>Speed profile (plan)</span><span>{line.speedUlMbps} up / {line.speedDlMbps} down Mbps</span></div>
-          <NetworkRows lineKey={lineKey} />
+          <NetworkRows lineKey={lineKey} state={line.state} />
         </section>
       </div>
     </>

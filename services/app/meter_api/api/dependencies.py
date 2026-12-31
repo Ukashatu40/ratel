@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import logging
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
@@ -64,6 +65,12 @@ def require_api_key(
         )
 
     return token
+
+
+def now_utc(request: Request) -> datetime:
+    """The time for this request. Tests set `app.state.clock`; they never sleep."""
+    clock = getattr(request.app.state, "clock", None)
+    return clock() if clock is not None else datetime.now(UTC)
 
 
 def get_db_session(request: Request) -> Iterator[Session]:

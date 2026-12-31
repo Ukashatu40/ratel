@@ -55,7 +55,7 @@ returns to whichever of `active` or `out_of_data` it was in (stored as `state_be
 
 | From | To | When | RatelBSS calls RatelLink |
 | ---- | -- | ---- | ------------------------ |
-| awaiting_activation | active | First plan paid for and KYC verified | `/activate` with the plan's speeds, voice true |
+| awaiting_activation | active | Verified, unblocked customer with the welcome package or an existing paid allowance | `/activate` with the plan's speeds, voice true |
 | active | out_of_data | Allowance used up before the plan expires | `/data` mode slow with the plan's slow speeds, or mode off, per the plan's `on_exhaustion` |
 | out_of_data | active | Customer buys a bundle or a new plan | `/data` mode full with the plan's speeds |
 | active or out_of_data | expired | Plan validity ends without renewal | `/data` mode off: no internet; calls and texts go on from airtime (decided 2026-11-30 and 2026-12-01, below) |
@@ -70,11 +70,17 @@ Rules:
 - No line activates until the customer's KYC is verified.
 - A transition not in the table is refused, and tests prove it.
 - Until live changes (CHG-6) land, a slowed or cut line may keep its old service until its phone next reattaches.
+- **Decided 2026-12-11 (project lead), data is stopped on core-up, the data APN is never removed** (ADR 0016).
+  Removing it made Open5GS refuse the phone's whole attach at its next attach: no calls either, the phone shows
+  "Emergency calls only" (SIM 455 on 2026-12-11, two days after its plan ended). An expired line, and an
+  out-of-data line on a plan that stops, keep both APNs; the data gate on core-up blocks their internet. This
+  replaces "internet APN removed" in the two entries below. Lines that lost the APN before this get it back once
+  (`python -m app.bss_lines.data_repair_cli`, deploy/bss-app/README.md).
 - **Decided 2026-12-01 (project lead), a plan ending stops browsing, never calls.** An expired line, like an
   out-of-data one, has no internet but makes and receives calls and texts paid from its airtime, as other
   operators do. Only a suspended or terminated line is refused. This replaces the "only receives" rule of
   2026-11-30 below for what the line may send; the network side (internet APN removed, ims APN kept) is
-  unchanged. Still to prove in the lab: that phones attach with only the ims APN (Open5GS 2.8 rejects an
+  unchanged (replaced 2026-12-11, above: the internet APN is kept and the data gate stops the data). Still to prove in the lab: that phones attach with only the ims APN (Open5GS 2.8 rejects an
   attach that names an APN the subscriber lacks).
 - **Decided 2026-11-30 (project lead), an expired line only receives** (what it may send replaced on 2026-12-01, above). Before, expiry called `/deactivate`, which took the
   line off the network: no calls, no texts, no USSD, so the customer could not text a recharge PIN to 555 or dial
@@ -93,6 +99,8 @@ Money is whole kobo, never a decimal. Time is stored and sent as UTC, epoch seco
 Both are engineering rules ([ENGINEERING_RULES.md](ENGINEERING_RULES.md)); the Build Plan itself
 says only that usage intervals align to UTC.
 
+- When enabled, registration includes 3 GB (3,000,000,000 bytes) for seven days from activation and ₦500 ordinary prepaid airtime. The airtime carries over. The offer is once per newly activated line, including eligible reserved lines. Existing active lines, replacements and retries receive no further grant.
+- The welcome package uses the Ratel Week profile. The normal retail price still applies to later purchases. The ledger records the airtime as `welcome`, outside paid top-ups and money received. There is no registration debit, purchase or VAT entry.
 - A **plan** has `plan_id`, name, `price_kobo`, `validity_days`, `data_bytes`, upload and download speeds, channels, `on_exhaustion` (`slow` or `stop`) and slow upload and download speeds. States: `on_sale`, `retired`.
 - A **bundle** has `bundle_id`, name, `price_kobo`, `validity_days`, `data_bytes` and channels. States: `on_sale`, `retired`.
 - Each plan period or bundle bought creates one **allowance bucket** with total bytes, used bytes, `valid_from` and `valid_to`. Data left in an expired bucket is lost. **There is no rollover in the first release.**
@@ -100,6 +108,28 @@ says only that usage intervals align to UTC.
 - The **ledger** is append-only. A wallet's balance always equals the sum of its entries. A nightly job checks that and alerts on any mismatch ([ADR 0009](adr/0009-ledger-append-only-in-the-database.md)).
 - **VAT** is recorded as its own ledger entry so reports can separate it. Rate: 7.5% at the time of the Build Plan, to be confirmed by finance (decision 7). Demo value: 7.5%.
 - The kinds of ledger entry are not specified. Code marks them `TODO(PRD)`.
+- **Decided by the project lead (2026-12-20): a line can move to another plan.** Staff who may sell can move a line to any plan on sale (`POST /v1/lines/{line_id}/plan`); a retired plan cannot be moved to, and a terminated line cannot be moved. The move takes no money and adds no allowance: buying the new plan is a separate purchase, and RatelDesk does both in "Renew or change plan". What the line already bought stays valid until it ends. The new plan's speeds are sent to RatelLink first (full speeds for an active line, slow speeds for an out-of-data line on a plan that slows); if RatelLink refuses, the line stays on its old plan. The phone gets the new speed at its next attach. The move is written in the line's history with who made it. Before this, a line on a retired plan could not be renewed at all.
+
+### Plan purchases through SMS 555 and USSD
+
+A confirmed plan purchase sets the new base plan as part of the same transaction as the airtime
+debit, data, receipt and history entry. The customer's existing data retains its expiry. A renewal
+of the current plan adds data without a plan change. A bundle, failed purchase or replay leaves
+the base plan alone. A new plan purchase is one-time unless the customer explicitly chooses
+automatic renewal. A one-time purchase or Desk plan change clears earlier consent. Renewals
+require both the rating switch and consent for the current price, including after a top-up.
+Existing lines start with no consent. Turning renewal off keeps all current allowances.
+
+Text STATUS or STOP to 555. RENEW ON quotes the current plan and requires ON plus the code.
+For PLAN purchases, YES plus the code buys once and AUTO plus the code opts in. Dial *123#
+and choose 5 to manage renewal or 3 to buy. Desk agents can change the setting from the line
+overview with customer approval. Line history records who changed it. With consent and
+enough available airtime, renewal can occur as soon as usable data runs out or expires.
+
+For an active line, only a different speed profile requires a RatelLink data update. A rejection
+rolls back the purchase. If a reply is lost, the app tries to reapply the committed profile under
+the line lock. Check `line.plan.speed_sync_failed` for cases needing reconciliation. A restored
+line takes its speeds from its new plan. Existing phones pick up new speeds at their next attach.
 
 ## Rating loop
 
@@ -137,10 +167,14 @@ says only that usage intervals align to UTC.
 | `address` | Format open (decision 3). **Demo value:** free text |
 | `kyc_status` | `pending`, `verified` or `rejected` |
 | `blocked` | A separate flag, not a `kyc_status` value |
+| `date_of_birth` | Optional. Needed for the NIN check below |
+| `state_of_origin`, `lga` | Optional. Typed at registration for the NCC monthly KYC report (BIA does not return them) |
 
 - No line activates until `kyc_status` is `verified`.
 - The verification rules (which documents, who verifies, what a rejection means) are compliance's. The Build Plan says to confirm the current NCC SIM registration requirements with them before the pilot. Open (decision 2).
 - RatelPay shows none of these fields (TOP-2). RatelDesk is served only on the office network and the VPN.
+- **Decided by the project lead (2026-12-14): the NIN check.** Staff who register customers can check the NIN with BIA, Ratelplus's NIN verification provider; RatelDesk does it right after a registration. When the name and date of birth typed at registration match the NIMC record, a `pending` customer becomes `verified`, with `bia` as the actor in the history. The name matches when NIMC's first name and surname are both among the typed names, in any order, ignoring case and accents. Anything else (a mismatch, no record, BIA unavailable) changes nothing and an admin decides as before. A `rejected` customer is not verified by a match. Each lookup is charged to the BIA wallet, so there is no lookup without an 11 digit NIN or a date of birth, and none for the same customer within ten minutes. On a match, NIMC's record (names, date of birth, gender, phone, address, photo) is kept in `customer_nimc_record` for the NCC monthly KYC report; a later match replaces it. A record that does not match is not kept, since a mistyped NIN returns a stranger's record.
+- **Decided by the project lead (2026-12-14): the NCC monthly KYC report.** An Excel file in NCC's 17 column template, downloaded by an admin for one month. One row per NIN of a customer whose KYC is verified, whose NIN matched NIMC in that month (WAT), and who holds a number that is not terminated; several numbers share one cell, written as 0XXXXXXXXXX. Contact phone is the one typed at registration; the address is NIMC's. Registration status is Completed once any of the customer's lines was activated (COMPLETED AT is that first activation), otherwise Pending. Registration mode is Agent, as every registration is made in RatelDesk. Every cell is text, so leading zeros stay. Each download is logged with who and which month.
 - **Decided (engineering rule, [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md)):** the NIN and every field above are personal data. They never appear in logs, tests or the repository. The Build Plan text does not state this.
 
 ## Staff access (RatelDesk)
@@ -154,15 +188,33 @@ four roles, adding `noc` (network operations: lines, plans and the network, not 
 and `auditor` (reads every record, changes nothing). RatelDesk shows each person only the pages and
 buttons their role allows; the API checks every call again.
 
+**Decided 2026-12-30 (project lead), [ADR 0021](adr/0021-the-noc-sees-every-call.md):** admins and
+`noc` also see every finished call of the last 7 days with both phone numbers, so the NOC can tell
+whether calls go through. No export. Names, identity and money stay hidden from `noc`. TODO(network
+lead): confirm when the page warns (at least 10 calls in 30 minutes, half or more not getting through).
+**Since 2026-12-31, [ADR 0022](adr/0022-calls-going-on-now.md),** they also see the calls going on now, with both
+numbers, and the most calls at once. The list is replaced every minute and not kept.
+**Since 2026-12-31, [ADR 0023](adr/0023-call-records-with-their-carrier-cost-and-an-export.md),** a Call records page shows every finished call with its
+carrier, what it is rated at and what was charged, whole days at a time and further back than 7
+days. Admins, `noc` and auditors read it. Only an auditor may export it, with a reason, and each
+export is in the audit log. The rated cost takes no money.
+
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
 A session lasts 8 hours at most and ends after 30 minutes without use. Five wrong passwords in a
 row lock the account for 15 minutes. A password is at least 12 characters. There is no sign-up: an
-admin makes accounts with `staff_cli` on bss-app. An `agent` sells and looks after lines (register a
+admin makes accounts (see the next decision). An `agent` sells and looks after lines (register a
 customer, sell a SIM, buy a plan or bundle for a line from its wallet, activate, suspend, reinstate). Only an `admin` registers a customer as already
 `verified`, verifies or rejects a customer afterwards (a pending customer, or a rejected one with new documents; a verified customer is not taken back, until compliance says what happens to their lines), or terminates a line. Every registration and decision is in the customer's history with who and why. TODO(PRD): the permission split, the lockout and the session
 lengths are the project lead's choices for the first release, to be confirmed with the product
 owner and compliance before the pilot.
+
+**Decided 2026-12-24 (project lead), [ADR 0020](adr/0020-staff-accounts-managed-in-rateldesk.md):**
+admins add, change, disable and reset staff accounts in RatelDesk. Each change asks for the admin's
+own password. The person gets a one-time setup code, valid for 24 hours, and chooses their own
+password. Nobody changes their own account there, and accounts are never deleted. Admins and auditors
+see the accounts and the audit log. The log also records SIM and number imports and each NCC report
+download. `staff_cli` on bss-app stays for the first admin and for recovery.
 
 ## SIMs
 
@@ -174,6 +226,7 @@ never overwritten. Changing a SIM's keys becomes a deliberate admin action later
 
 - **Rule:** RatelLink gives every line a fixed IPv4 address on the internet APN at activation, from `10.45.0.0/16`, and no line is activated without one. The IMS APN uses its own pool, set by the network team. The meter relies on this to map addresses to IMSIs.
 - **Decided 2026-10-22 (network lead):** the internet session is IPv4 only (Open5GS session type 1), because the meter counts IPv4 addresses and IPv6 would pass uncounted. The live core was changed on 2026-10-22 (SMF pool, UPF pool, `ogstun`, and both lab subscribers) and RatelLink writes the internet session as type 1 in the subscriber template, so a new line does not come up IPv4v6 again. A live phone attach to confirm it is still pending.
+- **Decided by the project lead (2026-12-19): desk phones.** Ratelplus sells fixed wireless desk phones that share their internet over WiFi. Their WiFi only reaches the internet in RatelLink's router mode (an attach-only session first, ADR 0019), so a line has a device: **phone** (default) or **desk phone with WiFi**. Staff choose it at sale (Sell SIM, the SIM and number step), and anyone who can sell lines can change it on the line's page to fix a wrong choice. Activating a desk phone line sets router mode in RatelLink first. A phone on a desk phone line gets no internet, and a desk phone on a phone line gets no WiFi internet; after a change the device is powered off and on. The devices themselves are not tracked in RatelDesk yet (no stock, serial or price).
 
 ## Call and usage records
 
@@ -182,7 +235,11 @@ Fields as the Build Plan lists them; the agreement with the network team is in
 
 **call_record** (PostgreSQL, one row per call): `call_id` (unique; the API upserts on it, so a replay
 overwrites instead of adding), `from_msisdn`, `to_msisdn`, `started_at`, `answered_at`, `ended_at`,
-`end_reason`. The allowed `end_reason` values, and what from and to mean, are open (decision 8).
+`end_reason`, `sip_code` (the network's own code, optional), `route_attempts` and `route` (which carriers the
+call was offered to and which one carried or ended it; both empty for a call that touched no carrier). The allowed `end_reason` values, and what from and to mean, are open (decision 8).
+
+**live_call** (PostgreSQL, one row per answered call that has not ended): `call_id`, `from_msisdn`, `to_msisdn`,
+`started_at`, `answered_at`. Replaced as a whole every minute; **live_call_report** (one row) says when.
 
 **usage_record** (PostgreSQL, one row per line per 300 second interval): `imsi` plus `period_start`
 (unique), `period_end`, `ue_ip`, `apn`, `bytes_up`, `bytes_down`, `source`, `record_id`. Packets from
@@ -211,7 +268,7 @@ demo, and are revisited after it.
 freeze on 2026-11-23. The Build Plan says RatelDesk and RatelPay are done when "the four journeys in
 the PRD" run through the screens without anyone touching the API by hand, but does not list them.
 
-1. Buy and activate a line (pay, KYC verified, line becomes `active`, phone has data).
+1. Register a verified customer’s SIM. Check included data, airtime and the welcome SMS on activation.
 2. Top up with a voucher or a payment.
 3. Run out of data and be slowed or cut (`out_of_data`), then buy a bundle and be restored.
 4. Suspend a line with a reason and reinstate it.
@@ -243,3 +300,4 @@ the PRD" run through the screens without anyone touching the API by hand, but do
 | ---- | ------ |
 | 2026-10-23 | First draft by the project lead from the Build Plan and the network lead's extract. |
 | 2026-10-23 | Review by @CaptRaven against the Build Plan: addresses and sessions rule added, released-address rule corrected, quarantine demo value removed, UTC and NIN rules marked as engineering rules, extract authorship corrected. |
+| 2026-12-20 | A line can move to another plan on sale (plans section); the line page's "Renew plan" becomes "Renew or change plan". |

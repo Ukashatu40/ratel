@@ -12,7 +12,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.bss_money.models.ledger import BIGINT_PK
@@ -33,6 +42,7 @@ class CallReservation(Base, TimestampMixin):
     call_id: Mapped[str] = mapped_column(String(128), unique=True)  # the SIP Call-ID
     line_id: Mapped[int] = mapped_column(Integer, ForeignKey("line.line_id", ondelete="RESTRICT"))
     rate_kobo_per_min: Mapped[int] = mapped_column(BigInteger)
+    on_net: Mapped[bool | None] = mapped_column(Boolean)  # null for pre-migration holds
     max_seconds: Mapped[int] = mapped_column(Integer)
     reserved_kobo: Mapped[int] = mapped_column(BigInteger)
     used_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)

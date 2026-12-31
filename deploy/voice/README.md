@@ -28,6 +28,9 @@ than the last it read and at least 10 seconds old, and joins them per Call-ID:
 - A restart loses nothing: how far it has read and the open calls are in a state file, and finished calls wait in
   the spool until the API acknowledges them. Posting a call twice is harmless (one row per Call-ID).
 
+- Then it tells bss-app which answered calls have not ended (`PUT /v1/calls`), for the NOC's **Live calls** tab
+  ([ADR 0022](../../docs/adr/0022-calls-going-on-now.md)). That list is not kept in the spool: the next minute sends a new one.
+
 ## Install (the network team's VM: change nothing else on it)
 
 1. **Python 3.12 at `/opt/python-3.12/bin/python3.12`** (Ubuntu 22.04 ships 3.10; the release's wheels are for 3.12). It sits
@@ -73,16 +76,44 @@ than the last it read and at least 10 seconds old, and joins them per Call-ID:
    Make a call between two phones. About 70 seconds after it ends you should see `meter.calls.assembled`
    (`finished` 1) and `meter.poster.success`. On bss-app the call is on the line page's **Calls** tab.
 
+## The carrier route (since 2026-12-31)
+
+Once `network/voice/call-route/` is deployed, the S-CSCF's two tables have a
+`route` column: which carrier a call went through. The export prints it as an eleventh field only when a switch file
+exists, so each part can be updated in its own time. The order that loses nothing:
+
+1. **bss-app** takes `route_attempts` on a call (its release with migration `7a4d1f0c96be`). An older bss-app refuses
+   the whole batch, and the agent keeps it and tries again.
+2. **The agent** on this VM reads ten or eleven fields (this release).
+3. **The script**: install this version as in step 2 of the install.
+4. **The switch**, last, and only when the two tables have the column:
+
+   ```
+   sudo install -m 0644 -o root -g root /dev/null /etc/ratel-meter/call-export-with-route
+   sudo -u ratelmeter sudo -n /usr/local/sbin/ratel-call-export --after-acc 0 --after-missed 0 --settle 10 | awk -F'\t' '{print NF}' | sort -u
+   ```
+
+   The second line must print `11` and nothing else. It shows counts of fields, never a row.
+
+To go back, remove the switch file: the export prints ten fields again and the calls keep coming, without their route.
+Calls already sent keep the route they had.
+
 ## If it does not work
 
 | In the journal | Likely cause |
 | -------------- | ------------ |
 | `meter.agent.tick_error` with `CallSourceError` | The export did not run: the sudo rule, the script path, or Docker/MySQL down. Run step 3's check by hand |
 | `meter.poster.rejected` (401) | The key differs from bss-app's `METER_API_KEY` |
+| `meter.poster.rejected` (405, `method` PUT) | bss-app is older than the agent and does not take live calls yet. Finished calls still arrive. Deploy `app` |
 | `meter.poster.rejected` (403 or 444) | nginx does not admit the voice VM on `/v1/calls` (step 5) |
 | `meter.poster.error` `ConnectError` | The certificate is not trusted (`SSL_CERT_FILE`), or the address is wrong |
-| `meter.calls.rows_skipped` | The export printed a line the agent cannot read (a column was added or removed) |
+| `meter.calls.rows_skipped` | The export printed a line the agent cannot read (a column was added or removed). With the route: the switch file exists and the agent is older than 2026-12-31 |
 | `meter.calls.open_calls_dropped` | An answered call with no hang-up for six hours: see the restart question in the call record agreement |
+
+## The route back to the phones
+
+Not part of the call meter, but on the same VM: `network/voice/ims-route/` keeps the route from the voice VM to the
+phones' IMS addresses in place and puts it back if it disappears. See [its README](../../network/voice/ims-route/README.md).
 
 ## Rules
 

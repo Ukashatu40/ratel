@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.bss_lines.api.deps import get_db, require
-from app.bss_lines.domain.staff import Permission
+from app.bss_lines.domain.staff import Permission, Role, may
 from app.bss_lines.repositories.desk_ports import CustomerRow, HistoryRow, LineRow, StaffRecord
 from app.bss_lines.repositories.desk_sql import SqlDeskReadRepository
 from app.bss_lines.services import desk_reads
@@ -61,7 +61,7 @@ class CustomerListOut(BaseModel):
 class LineRowOut(BaseModel):
     line_id: int
     customer_id: int
-    customer_name: str
+    customer_name: str | None  # None for a role without read_customers
     iccid: str
     imsi: str
     msisdn: str
@@ -69,6 +69,7 @@ class LineRowOut(BaseModel):
     plan_name: str
     state: str
     expires_at: int | None
+    pending_welcome_bytes: int = 0
 
 
 class LineCountsOut(BaseModel):
@@ -141,7 +142,7 @@ def list_customers(
 
 @router.get("/lines", response_model=LineListOut)
 def list_lines(
-    _staff: LineReader,
+    staff: LineReader,
     session: Db,
     q: SearchText = "",
     state: LineStateName | None = None,
@@ -149,7 +150,12 @@ def list_lines(
     page_size: PageSize = 25,
 ) -> LineListOut:
     found = desk_reads.list_lines(
-        SqlDeskReadRepository(session), q=q, state=state, page=page, page_size=page_size
+        SqlDeskReadRepository(session),
+        q=q,
+        state=state,
+        page=page,
+        page_size=page_size,
+        with_names=may(Role(staff.role), Permission.READ_CUSTOMERS),
     )
     return LineListOut(
         lines=[_line(r) for r in found.lines],

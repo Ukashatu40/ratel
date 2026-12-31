@@ -1,0 +1,75 @@
+# Alternative to ratel-lte.conf.example. Load exactly one profile in the http context.
+limit_req_zone $binary_remote_addr zone=lte_sales:2m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=lte_hooks:1m rate=120r/m;
+server {
+    listen 8443 ssl default_server;
+    ssl_reject_handshake on;
+    return 404;
+}
+server {
+    listen 8443 ssl;
+    if ($ssl_server_name != pay.ratelplus.net.ng) { return 404; }
+    server_name pay.ratelplus.net.ng;
+    ssl_certificate /etc/nginx/ratel-lte/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ratel-lte/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    if ($host != pay.ratelplus.net.ng) { return 404; }
+    access_log off;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+
+    limit_req_status 429;
+    client_max_body_size 2k;
+    proxy_read_timeout 20s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    include /etc/nginx/ratel-pay-key.conf;
+
+    location = / { rewrite ^ /lte.html last; }
+    location = /lte.html {
+        internal;
+        limit_except GET { deny all; }
+        alias /opt/ratel-app/current/web/pay/lte.html;
+        default_type text/html;
+    }
+    location ~ "^/v1/pay/(lte/orders|vouchers/redeem)$" {
+        limit_except POST { deny all; }
+        limit_req zone=lte_sales burst=8 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+    }
+    location ~ "^/v1/pay/lte/(offers|orders/[A-Za-z0-9_-]{32})$" {
+        limit_except GET { deny all; }
+        limit_req zone=lte_sales burst=20 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+    }
+    location / { return 404; }
+}
+
+# Keep the normal listener shared with Desk. Only the callback needs the API on 443.
+server {
+    listen 443 ssl;
+    server_name pay.ratelplus.net.ng;
+    ssl_certificate /etc/nginx/ratel-lte/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ratel-lte/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    if ($ssl_server_name != pay.ratelplus.net.ng) { return 404; }
+    if ($host != pay.ratelplus.net.ng) { return 404; }
+    access_log off;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    limit_req_status 429;
+    proxy_read_timeout 20s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    include /etc/nginx/ratel-pay-key.conf;
+    location = / { return 302 https://pay.ratelplus.net.ng:8443/; }
+    location = /v1/pay/webhooks/opay {
+        limit_except POST { deny all; }
+        client_max_body_size 16k;
+        limit_req zone=lte_hooks burst=30 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+    }
+    location / { return 404; }
+}

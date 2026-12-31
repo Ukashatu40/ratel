@@ -9,26 +9,52 @@ the P-CSCF's and the SMS centre's prepaid questions (see "Prepaid checks" below)
 | SMS to **555** | every phone that sends SMS over IMS (tested: iPhone, desk phone) | the SMSC hands texts to 555 to the service, answers come back from 555 |
 | USSD `*123#` | Android phones whose line is EPS-only (see below); not iPhone, not the desk phone | the S-CSCF sends `*` and `#` dial strings to the service |
 
+The optional [legacy 555 bridge](legacy/README.md) handles SMS over SGs
+for attached phones without IMS. It runs separately and requires a patched OsmoMSC.
+The existing IMS startup scripts do not enable it.
+
+## Balance details
+
+Text `BAL` to 555 or dial `*123#` and select **1. My balance**. Each usable plan or bundle
+has its own remaining amount and expiry in West Africa Time, earliest first. The total does
+not extend any expiry. To see further entries, send the displayed `BAL` page number by SMS
+or select **9. More** in USSD. SMS reads the current balance again on each request.
+
 ## SMS 555
 
-Text one of these to 555 (any case):
+Text one command per SMS to 555. Capitalisation and extra spaces do not matter.
+For example, `menu`, `MENU` and `MeNu` give the same reply.
 
 ```
-MENU                       the list below
-BAL                        airtime, and the data left with its end date
+MENU or HELP               the quick guide
+BAL                        airtime, total data and each active bundle with its own expiry
+BAL 2                      next balance page when prompted
 BUY 500                    a Paystack link to buy N500 airtime (within the card limits set in RatelDesk)
-BUNDLES                    the bundles on sale on SMS, numbered, cheapest first
-BUNDLE 2                   buy bundle number 2 from the list, paid from airtime
-CARD <card number> <PIN>   recharge with a card (20 and 14 digits, spaces allowed)
+PLANS or BUNDLES           view data amounts, validity, prices and purchase codes
+MORE 2                     view page 2 when offered, without buying anything
+PLAN 6                     check the terms of plan 6 without a debit
+YES 123456                 use the six digits in your own quote within five minutes
+NO                         cancel your pending plan quote
+BUNDLE 1                   buy the first listed bundle immediately with airtime
+CARD <PIN>                 load a 16-digit recharge PIN, with or without spaces
+<PIN>                      the same 16-digit PIN on its own
+CARD <card number> <PIN>   older cards use a 20-digit number and a 14-digit PIN
 ```
 
-Bundles, prices, airtime amounts and limits come from the catalogue an admin keeps in RatelDesk
-(Plans & Bundles), through ratel-app's self-care API (`/v1/pay/airtime`, `/v1/pay/bundles?channel=`,
-`/v1/pay/lines/{msisdn}/balance` and `/purchases`). A bundle appears on SMS only when it lists the
-SMS channel, and on USSD only when it lists USSD.
+The catalogue comes from RatelDesk through ratel-app. The phone service requests
+`/v1/pay/bundles?include_plans=true&channel=sms` or the equivalent for `ussd`. Only paid offers
+published on the requested channel appear. A confirmed plan purchase sets the line's base plan for future renewals and adds the new data.
+Existing data keeps its original expiry. Buying a bundle leaves the base plan alone. A repeat
+confirmation cannot switch the line back. Airtime reserved for calls stays reserved.
 
-Every text is a full command and gets one answer of at most 160 characters. Card numbers and PINs
-are never logged, only the command word.
+Plan numbers are stable catalogue IDs. The newest quote replaces any pending quote for the
+same number. Confirmation only works from that number. A restart clears pending SMS quotes
+and USSD sessions. If a plan changes price or leaves the channel, request a fresh quote.
+Legacy `BUNDLE n` codes still use the current bundle list and buy immediately.
+Each page shows whole offers and gives the next `MORE` command
+when needed. The menu and list use blank lines plus a space so options remain separated even
+when a phone strips line breaks. Each reply fits one SMS of at most 160 characters. The service
+logs only the command word and masks digits.
 
 The SMSC change (`apply-smsc-shortcode.py`) does three things in `kamailio_smsc.cfg`, after the
 `smsc` container's own Kamailio has checked the new file (`kamailio -c`):
@@ -54,7 +80,7 @@ The service takes requests on port 8647 from the SMSC (172.22.0.33) only.
 *123#
 1. My balance
 2. Buy airtime        (the amounts set in RatelDesk: answers with a Paystack payment link)
-3. Buy a bundle       (numbered list of bundles sold on USSD; choose one to buy it from airtime)
+3. Buy data           (9 for more, 0 to go back, select an offer then 1 to confirm or 0 to cancel)
 4. Recharge card      (card number, a star, PIN)
 *123*CARD*PIN#        recharge in one go
 ```
@@ -123,7 +149,7 @@ Put `RATEL_PAY_URL=<base URL>` in `ussd.env` and the key alone in `pay.key` (mod
 `run-ussd.sh`, then run it again. Neither file is committed. Without them every option answers
 "not available yet".
 
-Balance and buying a bundle by number need ratel-app with the catalogue release
+Balance and buying a plan or bundle by number need ratel-app with the catalogue release
 (`feat/catalogue-and-voice-charging`) and bss-app's nginx rule for the voice VM
 (`deploy/bss-app/nginx/add-selfcare-paths.py`).
 

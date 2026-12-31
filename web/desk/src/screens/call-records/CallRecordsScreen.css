@@ -1,0 +1,51 @@
+/* The Call records page (ADR 0023). */
+.rec-days{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}
+.rec-presets{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:6px}
+.rec-dates{display:flex;flex-wrap:wrap;gap:12px}
+.rec-dates .field{margin:0}
+.rec-dates .input{width:auto}
+.rec-days .field__error{flex-basis:100%;margin:0}
+.rec-head{padding:12px 12px 8px}
+.rec-head p{font-size:13px;margin-top:2px}
+.rec-filters{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+.rec-filters .searchbox{flex:2 1 240px}
+.rec-filters select{flex:1 1 180px;max-width:260px}
+.rec-carriers th[scope=row]{font-weight:400}
+.rec-carriers tfoot th,.rec-carriers tfoot td{border-top:2px solid var(--line-strong);font-weight:600}
+.rec-carrier{font:inherit;font-weight:600;color:var(--navy-700);background:none;border:0;padding:2px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.rec-carrier:hover{color:var(--navy-900)}
+.rec-carrier[aria-pressed=true]{text-decoration:none}
+.rec-carrier[aria-pressed=true]::after{content:" (showing its calls)";font-weight:400;color:var(--muted)}
+.rec-row--on th,.rec-row--on td{background:var(--navy-50)}
+.rec-sub{display:block;font-size:12px}
+.rec-share{display:flex;align-items:center;gap:8px;min-width:120px}
+.rec-share__bar{flex:1 1 auto;height:8px;border-radius:4px;background:var(--sunken);overflow:hidden}
+.rec-share__bar i{display:block;height:100%;background:var(--green);border-radius:4px}
+.rec-share .num{flex:0 0 3.5ch;text-align:right}
+.rec-foot{padding:8px 12px 12px;font-size:13px}
+.rec-route b{font-weight:600}
+.rec-code{font-size:13px}
+.rec-limits summary{cursor:pointer;font-weight:600}
+.rec-limits ul{margin:8px 0 0 18px;display:grid;gap:6px;font-size:14px}
+.rec-export-note{font-size:13px;margin:8px 0 12px}
+.rec-which{border:0;padding:0;margin:0 0 12px;display:grid;gap:6px}
+.rec-which legend{font-weight:600;padding:0;margin-bottom:4px}
+.rec-which label{display:flex;align-items:center;gap:8px}
+.rec-which__day{margin:4px 0 0 24px}
+.rec-which__day .input{max-width:200px}
+@media (max-width:600px){.rec-filters select{max-width:none}}
+/* On a phone the comparison would scroll its figures off the screen: each carrier becomes a block of named figures. */
+@media (max-width:760px){
+  .rec-carriers thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .rec-carriers,.rec-carriers tbody,.rec-carriers tfoot{display:block}
+  .rec-carriers tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;padding:12px;border-bottom:1px solid var(--line)}
+  .rec-carriers th[scope=row]{grid-column:1/-1;padding:0 0 4px;border:0}
+  .rec-carriers td,.rec-carriers td.right{display:block;height:auto;padding:4px 0;border:0;text-align:left;white-space:normal}
+  .rec-carriers .rec-share .num{flex-basis:auto}
+  .rec-carriers td::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted);font-family:var(--font, inherit)}
+  .rec-carriers td[data-label="Most frequent failure"],.rec-carriers td[data-label="Answered"]{grid-column:1/-1}
+  .rec-carriers td.rec-empty,.rec-carriers td[colspan]::before{display:none}
+  .rec-carriers td[colspan]{grid-column:1/-1}
+  .rec-carriers tfoot th,.rec-carriers tfoot td{border-top:0}
+  .rec-carriers tfoot tr{border-top:2px solid var(--line-strong)}
+}

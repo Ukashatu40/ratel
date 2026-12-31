@@ -78,6 +78,21 @@ def test_anything_but_three_whole_numbers_is_refused_before_the_database_is_touc
     assert not Path(env["FAKE_DOCKER_ARGS"]).exists()  # docker was never run
 
 
+def test_the_route_is_asked_for_only_once_its_switch_file_exists(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    switch = tmp_path / "call-export-with-route"
+    env = {**env, "RATEL_CALL_EXPORT_ROUTE_SWITCH": str(switch)}
+    ask = ("--after-acc", "0", "--after-missed", "0", "--settle", "10")
+    assert export(env, *ask).returncode == 0
+    assert "route" not in Path(env["FAKE_DOCKER_ARGS"]).read_text()
+    switch.touch()
+    assert export(env, *ask).returncode == 0
+    args = Path(env["FAKE_DOCKER_ARGS"]).read_text()
+    assert args.count("start_ts, route FROM") == 2  # both tables, by name, last
+    assert "/etc/ratel-meter/call-export-with-route" in EXPORT.read_text()  # the real place
+
+
 def test_the_export_reads_only_the_two_tables_and_only_by_name_of_column() -> None:
     text = EXPORT.read_text()
     assert EXPORT.stat().st_mode & 0o100, "must be executable"

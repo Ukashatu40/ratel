@@ -30,8 +30,9 @@ def check_unique_ids_and_tags(spec: dict[str, Any]) -> list[str]:
     return problems
 
 
-# Open on purpose: signing in is how a session starts, and signing out is harmless without one.
-OPEN_OPERATIONS = {"bss_staff_login", "bss_staff_logout"}
+# Open on purpose: signing in is how a session starts, signing out is harmless without one, and
+# someone choosing their first password has no session yet (their one-time code is the credential).
+OPEN_OPERATIONS = {"bss_staff_login", "bss_staff_logout", "bss_staff_set_password"}
 STAFF_SECURITY = [{"StaffSession": []}]
 
 

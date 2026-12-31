@@ -1,0 +1,22 @@
+# Loads the attach-only drop table (ratel-attach.nft, ADR 0019) at boot and removes it on stop.
+# Install as /etc/systemd/system/ratel-attach-nft.service (deploy/core-up/README.md). It runs as
+# root because changing the firewall needs it, so it does one thing: load or delete that one table.
+[Unit]
+Description=No internet for router lines' attach-only sessions (nftables table)
+Before=ratel-gate.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ratel-meter/ratel-attach.nft
+ExecStop=/usr/sbin/nft delete table inet ratel_attach
+
+# Hardening: only the network-admin capability, nothing else.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

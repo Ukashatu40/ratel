@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { Drawer } from "../../components/Drawer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { newIdempotencyKey } from "../../lib/api";
 import { formatWAT } from "../../lib/format";
@@ -29,7 +30,6 @@ function PerGb({ price, dataGb }: { price: string; dataGb: string }) {
 // The create / edit drawer. Saving an existing plan or bundle first shows the "new purchases only" warning.
 export function OfferDrawer({ kind, id, status, initial, onClose }: Props) {
   const queryClient = useQueryClient();
-  const panel = useRef<HTMLElement>(null);
   const [tab, setTab] = useState<"details" | "history">("details");
   const [form, setForm] = useState<FormState>(initial);
   const [errors, setErrors] = useState<Errors>({});
@@ -47,13 +47,6 @@ export function OfferDrawer({ kind, id, status, initial, onClose }: Props) {
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: [kind === "plan" ? "plans" : "bundles"] }); onClose(); },
   });
 
-  useEffect(() => {
-    panel.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) onClose(); };
-    document.addEventListener("keydown", esc);
-    return () => document.removeEventListener("keydown", esc);
-  }, [onClose]);
-
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm({ ...form, [k]: v });
   const text = (k: "name" | "price" | "validity" | "dataGb" | "ul" | "dl" | "slowUl" | "slowDl") => ({ id: `f-${k}`, className: "input", value: form[k], disabled: readOnly, onChange: (e: { target: { value: string } }) => set(k, e.target.value) });
   const toggle = (ch: string) => set("channels", form.channels.includes(ch) ? form.channels.filter((c) => c !== ch) : [...form.channels, ch]);
@@ -67,11 +60,7 @@ export function OfferDrawer({ kind, id, status, initial, onClose }: Props) {
   };
 
   return (
-    <aside className="plans-drawer" ref={panel} tabIndex={-1} aria-label={`${word} details`}>
-      <div className="plans-drawer__head">
-        <h3>{id === null ? `Create ${word}` : `Edit ${word}: ${initial.name}`}</h3>
-        <button type="button" className="plans-drawer__close" onClick={onClose} aria-label="Close">✕</button>
-      </div>
+    <Drawer label={`${word} details`} title={id === null ? `Create ${word}` : `Edit ${word}: ${initial.name}`} onClose={onClose}>
 
       {id !== null && (
         <div className="plans-tabs" role="tablist">
@@ -136,7 +125,7 @@ export function OfferDrawer({ kind, id, status, initial, onClose }: Props) {
         <>
           {history.isPending && <p className="muted">Loading...</p>}
           {history.isError && <div className="alert alert--danger">Could not load the history.</div>}
-          <ol className="plans-timeline">
+          <ol className="timeline">
             {history.data?.map((e) => (
               <li key={`${e.at}-${e.action}`}><b>{e.action}</b> by {e.actor}<small>{formatWAT(e.at)}{e.detail ? ` | ${e.detail}` : ""}</small></li>
             ))}
@@ -146,6 +135,6 @@ export function OfferDrawer({ kind, id, status, initial, onClose }: Props) {
 
       {confirm && id !== null && <ConfirmSaveDialog kind={kind} id={id} name={initial.name} value={confirm} reason={reason.trim()} onClose={() => setConfirm(null)} onDone={() => { setConfirm(null); onClose(); }} />}
       {retiring && id !== null && <RetireDialog kind={kind} id={id} name={initial.name} onClose={() => setRetiring(false)} onDone={() => { setRetiring(false); onClose(); }} />}
-    </aside>
+    </Drawer>
   );
 }

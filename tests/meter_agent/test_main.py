@@ -8,13 +8,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from services.meter_agent.config import Settings
+from services.meter_agent.config import GateSettings, Settings
 from services.meter_agent.counters import (
     CounterReadError,
     NftablesCounterReader,
     SnapshotCounterReader,
 )
-from services.meter_agent.main import create_agent, create_counter_reader, main
+from services.meter_agent.gate import GateAgent, GateConfigError
+from services.meter_agent.main import create_agent, create_counter_reader, create_gate_agent, main
 
 
 def _settings(tmp_path: Path, **extra: object) -> Settings:
@@ -94,3 +95,30 @@ def test_main_once_reports_a_failed_tick_with_a_status_and_no_traceback(
     assert any(getattr(r, "error_type", "") == "CounterReadError" for r in caplog.records) or any(
         "tick_error" in r.getMessage() for r in caplog.records
     )
+
+
+def _gate_settings(**extra: object) -> GateSettings:
+    return GateSettings(
+        ratel_link_api_key=SecretStr("not-a-real-key-link"),
+        api_key=SecretStr("not-a-real-key-meter"),
+        **extra,  # type: ignore[arg-type]
+    )
+
+
+def test_gate_mode_is_off_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("METER_AGENT_GATE_MODE", raising=False)
+    assert _gate_settings().gate_mode == "off"
+
+
+def test_the_gate_agent_checks_its_settings_at_start() -> None:
+    agent = create_gate_agent(_gate_settings(gate_allow_addresses="192.0.2.3"))
+    assert isinstance(agent, GateAgent)
+    with pytest.raises(GateConfigError):
+        create_gate_agent(_gate_settings(gate_allow_addresses="pay.example.test"))
+    with pytest.raises(GateConfigError):
+        create_gate_agent(_gate_settings(gate_table="ratel gate"))
+
+
+def test_an_unknown_gate_mode_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        _gate_settings(gate_mode="block-everyone")

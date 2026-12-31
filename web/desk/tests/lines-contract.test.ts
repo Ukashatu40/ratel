@@ -12,6 +12,7 @@ import allowance from "./fixtures/contract/LineAllowance.json";
 import networkCheck from "./fixtures/contract/LineNetworkCheck.json";
 import * as detail from "../src/screens/line-detail/realApi";
 import * as lines from "../src/screens/lines/realApi";
+import { HIDDEN_CUSTOMER } from "../src/lib/messages";
 
 const NOW = 1794700000;
 const fetchMock = vi.fn();
@@ -27,6 +28,12 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const calls = () => fetchMock.mock.calls.map(([url, init]) => ({ url: new URL(url as string, "http://x"), init: init as RequestInit }));
 
 describe("the lines list", () => {
+  it("says the customer is not shown when the API leaves the name out (network operations)", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ...lineList, lines: [{ ...lineList.lines[0], customer_name: null }] }));
+    const page = await lines.getLines({ q: "", tab: "all", page: 1, pageSize: 25 });
+    expect(page.items[0].customerName).toBe(HIDDEN_CUSTOMER);
+  });
+
   it("asks for a page with the search and the state, and maps the rows and counts", async () => {
     fetchMock.mockResolvedValueOnce(json(200, lineList));
     const page = await lines.getLines({ q: " 0150 ", tab: "suspended", page: 2, pageSize: 10 });
@@ -146,7 +153,7 @@ describe("the line page", () => {
       return Promise.resolve(json(200, { records: [], next_cursor: null }));
     });
     const line = await detail.getLine("7");
-    expect(line).toMatchObject({ lineId: 7, customerName: detail.HIDDEN_CUSTOMER, planName: "Demo Weekly" });
+    expect(line).toMatchObject({ lineId: 7, customerName: HIDDEN_CUSTOMER, planName: "Demo Weekly" });
   });
 
   it("reads no usage before the line is activated", async () => {
@@ -195,5 +202,18 @@ describe("the line page", () => {
   it("refuses a line key that is not a whole number before asking the API", async () => {
     await expect(detail.getLine("621000000000150x")).rejects.toThrow(/valid id/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+it("asks for receipts using inclusive Lagos dates and an exclusive cursor", async () => {
+  fetchMock.mockResolvedValueOnce(json(200, { records: [], next_before: null }));
+  await detail.getReceipts("23", { kind: "renewal", from: "2026-12-20", to: "2026-12-20", q: "RD-12" }, 88);
+  const [{ url, init }] = calls();
+  expect(init.method).toBe("GET");
+  expect(url.pathname).toBe("/v1/lines/23/receipts");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    kind: "renewal", q: "RD-12", before: "88",
+    start: String(Date.parse("2026-12-19T23:00Z") / 1000),
+    end: String(Date.parse("2026-12-20T23:00Z") / 1000),
   });
 });

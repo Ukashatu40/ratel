@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, func, or_, select, text, update
+from sqlalchemy import ColumnElement, delete, func, literal, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
+from app.bss_lines.domain.nin_match import NimcIdentity
 from app.bss_lines.models.lines import (
     Customer,
     CustomerAudit,
+    CustomerNimcRecord,
     Line,
     LineAudit,
     Number,
@@ -20,7 +22,7 @@ from app.bss_lines.models.lines import (
     Sim,
 )
 from app.bss_lines.models.replay import IdempotentCreate
-from app.bss_lines.models.staff import StaffSession, StaffUser
+from app.bss_lines.models.staff import DeskAudit, StaffSession, StaffUser
 from app.bss_lines.repositories.desk_ports import (
     AttentionRow,
     CustomerHistoryRow,
@@ -34,6 +36,7 @@ from app.bss_lines.repositories.desk_ports import (
     PlanRecord,
     SessionRecord,
     SimRecord,
+    StaffEvent,
     StaffRecord,
 )
 
@@ -53,6 +56,12 @@ def _staff(row: StaffUser) -> StaffRecord:
         active=row.active,
         failed_logins=row.failed_logins,
         locked_until=None if row.locked_until is None else _utc(row.locked_until),
+        created_at=_utc(row.created_at),
+        last_sign_in_at=None if row.last_sign_in_at is None else _utc(row.last_sign_in_at),
+        setup_pending=row.setup_code_hash is not None,
+        setup_code_expires_at=(
+            None if row.setup_code_expires_at is None else _utc(row.setup_code_expires_at)
+        ),
     )
 
 
@@ -86,9 +95,30 @@ class SqlStaffRepository:
         row = self._session.execute(statement).scalar_one_or_none()
         return None if row is None else _staff(row)
 
-    def by_id(self, staff_id: int) -> StaffRecord | None:
-        row = self._session.get(StaffUser, staff_id)
+    def by_id(self, staff_id: int, *, lock: bool = False) -> StaffRecord | None:
+        row = self._session.get(
+            StaffUser, staff_id, with_for_update=lock or None, populate_existing=True
+        )
         return None if row is None else _staff(row)
+
+    def by_setup_code(self, code_hash: str) -> StaffRecord | None:
+        row = self._session.scalar(
+            select(StaffUser)
+            .where(StaffUser.setup_code_hash == code_hash)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return None if row is None else _staff(row)
+
+    def lock_active_admins(self) -> list[StaffRecord]:
+        rows = self._session.scalars(
+            select(StaffUser)
+            .where(StaffUser.role == "admin", StaffUser.active)
+            .order_by(StaffUser.staff_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [_staff(row) for row in rows]
 
     def all_staff(self) -> list[StaffRecord]:
         rows = self._session.scalars(select(StaffUser).order_by(StaffUser.staff_id))
@@ -104,12 +134,61 @@ class SqlStaffRepository:
     def clear_failures(self, staff_id: int) -> None:
         self.record_failure(staff_id, 0, None)
 
+    def record_sign_in(self, staff_id: int, now: datetime) -> None:
+        self._session.execute(
+            update(StaffUser).where(StaffUser.staff_id == staff_id).values(last_sign_in_at=now)
+        )
+
     def set_password_hash(self, staff_id: int, password_hash: str) -> None:
         self._session.execute(
             update(StaffUser)
             .where(StaffUser.staff_id == staff_id)
-            .values(password_hash=password_hash, failed_logins=0, locked_until=None)
+            .values(
+                password_hash=password_hash,
+                failed_logins=0,
+                locked_until=None,
+                setup_code_hash=None,
+                setup_code_expires_at=None,
+            )
         )
+
+    def set_setup_code(self, staff_id: int, code_hash: str, expires_at: datetime) -> None:
+        self._session.execute(
+            update(StaffUser)
+            .where(StaffUser.staff_id == staff_id)
+            .values(setup_code_hash=code_hash, setup_code_expires_at=expires_at)
+        )
+
+    def add_event(
+        self,
+        staff_id: int,
+        *,
+        action: str,
+        actor: str,
+        reason: str = "",
+        detail: str = "",
+        request_key: str | None = None,
+        request_hash: str | None = None,
+    ) -> None:
+        self._session.add(
+            DeskAudit(
+                area="staff",
+                action=action,
+                actor=actor,
+                staff_id=staff_id,
+                reason=reason,
+                detail=detail,
+                request_key=request_key,
+                request_hash=request_hash,
+            )
+        )
+        self._session.flush()
+
+    def event_by_key(self, request_key: str) -> StaffEvent | None:
+        row = self._session.scalar(select(DeskAudit).where(DeskAudit.request_key == request_key))
+        if row is None or row.staff_id is None or row.request_hash is None:
+            return None
+        return StaffEvent(row.staff_id, row.request_hash)
 
     def set_active(self, staff_id: int, active: bool) -> None:
         self._session.execute(
@@ -166,6 +245,14 @@ class SqlStaffRepository:
         return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
 
+def record_desk_event(session: Session, *, area: str, action: str, actor: str, detail: str) -> None:
+    """Record a stock import or a report download, in the caller's transaction. Counts only."""
+    session.add(
+        DeskAudit(area=area, action=action, actor=actor, staff_id=None, reason="", detail=detail)
+    )
+    session.flush()
+
+
 def _customer(row: Customer) -> CustomerRecord:
     return CustomerRecord(
         customer_id=row.customer_id,
@@ -177,6 +264,9 @@ def _customer(row: Customer) -> CustomerRecord:
         address=row.address,
         kyc_status=row.kyc_status,
         blocked=row.blocked,
+        date_of_birth=row.date_of_birth,
+        state_of_origin=row.state_of_origin,
+        lga=row.lga,
     )
 
 
@@ -194,8 +284,14 @@ class SqlCustomerRepository:
         id_number: str,
         address: str,
         kyc_status: str,
+        date_of_birth: date | None = None,
+        state_of_origin: str | None = None,
+        lga: str | None = None,
     ) -> CustomerRecord:
         row = Customer(
+            date_of_birth=date_of_birth,
+            state_of_origin=state_of_origin,
+            lga=lga,
             name=name,
             phone=phone,
             email=email,
@@ -228,6 +324,39 @@ class SqlCustomerRepository:
         self._session.add(
             CustomerAudit(customer_id=customer_id, action=action, actor=actor, reason=reason)
         )
+        self._session.flush()
+
+    def last_audit_at(self, customer_id: int, action: str) -> datetime | None:
+        at = self._session.scalar(
+            select(func.max(CustomerAudit.created_at)).where(
+                CustomerAudit.customer_id == customer_id, CustomerAudit.action == action
+            )
+        )
+        if at is None:
+            return None
+        return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+    def save_nimc_record(
+        self, customer_id: int, record: NimcIdentity, *, date_of_birth: date, matched_at: datetime
+    ) -> None:
+        fields = {
+            "first_name": record.first_name,
+            "middle_name": record.middle_name,
+            "last_name": record.last_name,
+            "date_of_birth": date_of_birth,
+            "gender": record.gender,
+            "phone": record.phone,
+            "address": record.address,
+            "photo": record.photo,
+            "source": "bia",
+            "matched_at": matched_at,
+        }
+        row = self._session.get(CustomerNimcRecord, customer_id)
+        if row is None:
+            self._session.add(CustomerNimcRecord(customer_id=customer_id, **fields))
+        else:
+            for key, value in fields.items():
+                setattr(row, key, value)
         self._session.flush()
 
 
@@ -277,10 +406,13 @@ class SqlCatalogRepository:
             for p in rows
         ]
 
-    def free_sims(self, limit: int) -> list[SimRecord]:
-        rows = self._session.scalars(
-            select(Sim).where(Sim.state == "in_stock").order_by(Sim.iccid).limit(limit)
-        )
+    def free_sims(self, limit: int, suffix: str | None = None) -> list[SimRecord]:
+        stock = select(Sim).where(Sim.state == "in_stock")
+        if suffix is not None:
+            # Match the Desk's paired number (234 + last ten IMSI digits) before limiting.
+            number = literal("234") + func.substr(Sim.imsi, func.length(Sim.imsi) - 9)
+            stock = stock.where(or_(Sim.iccid.endswith(suffix), number.endswith(suffix)))
+        rows = self._session.scalars(stock.order_by(Sim.iccid).limit(limit))
         return [SimRecord(s.iccid, s.imsi, s.batch, s.state) for s in rows]
 
     def free_numbers(self, limit: int) -> list[str]:
@@ -304,6 +436,8 @@ def _line(row: Line) -> LineRecord:
         state=row.state,
         state_before_suspension=row.state_before_suspension,
         expires_at=None if row.expires_at is None else _utc(row.expires_at),
+        router_device=bool(row.router_device),
+        pending_welcome_bytes=row.welcome.pending if row.welcome else 0,
     )
 
 
@@ -354,9 +488,17 @@ class SqlLineSalesRepository:
         return row is not None
 
     def add_line(
-        self, *, customer_id: int, iccid: str, imsi: str, msisdn: str, plan_id: int
+        self,
+        *,
+        customer_id: int,
+        iccid: str,
+        imsi: str,
+        msisdn: str,
+        plan_id: int,
+        router_device: bool = False,
     ) -> LineRecord:
         row = Line(
+            router_device=router_device,
             customer_id=customer_id,
             iccid=iccid,
             imsi=imsi,
@@ -446,20 +588,12 @@ class SqlDeskReadRepository:
         )
 
     def list_lines(
-        self, *, q: str, state: str | None, offset: int, limit: int
+        self, *, q: str, state: str | None, offset: int, limit: int, with_names: bool
     ) -> tuple[list[LineRow], int, dict[str, int]]:
-        search = (
-            [
-                or_(
-                    _contains(Line.msisdn, q),
-                    _contains(Line.iccid, q),
-                    _contains(Customer.name, q),
-                    Line.imsi == q,
-                )
-            ]
-            if q
-            else []
-        )
+        matches = [_contains(Line.msisdn, q), _contains(Line.iccid, q), Line.imsi == q]
+        if with_names:
+            matches.append(_contains(Customer.name, q))
+        search = [or_(*matches)] if q else []
         counts = _counted(
             self._session.execute(
                 select(Line.state, func.count())
@@ -471,6 +605,7 @@ class SqlDeskReadRepository:
         total = counts.get(state, 0) if state else sum(counts.values())
         statement = (
             select(Line, Customer.name, Plan.name)
+            .options(selectinload(Line.welcome))
             .join(Customer, Customer.customer_id == Line.customer_id)
             .join(Plan, Plan.plan_id == Line.plan_id)
             .where(*search)
@@ -485,13 +620,14 @@ class SqlDeskReadRepository:
                 LineRow(
                     line_id=line.line_id,
                     customer_id=line.customer_id,
-                    customer_name=customer_name,
+                    customer_name=customer_name if with_names else None,
                     iccid=line.iccid,
                     imsi=line.imsi,
                     msisdn=line.msisdn,
                     plan_id=line.plan_id,
                     plan_name=plan_name,
                     state=line.state,
+                    pending_welcome_bytes=line.welcome.pending if line.welcome else 0,
                     expires_at=None if line.expires_at is None else _utc(line.expires_at),
                 )
                 for line, customer_name, plan_name in rows

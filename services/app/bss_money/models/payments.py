@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -19,6 +20,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,6 +38,14 @@ class Payment(Base, TimestampMixin):
         CheckConstraint(
             "(status = 'succeeded') = (credited_at IS NOT NULL)", name="credited_iff_succeeded"
         ),
+        Index(
+            "uq_opay_txn",
+            "provider",
+            "provider_txn_id",
+            unique=True,
+            postgresql_where=text("provider in ('opay', 'opay_test') AND status='succeeded'"),
+            sqlite_where=text("provider in ('opay', 'opay_test') AND status='succeeded'"),
+        ),
         Index("ix_payment_status_created_at", "status", "created_at"),
     )
 
@@ -51,4 +61,6 @@ class Payment(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20))
     checkout_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     provider_txn_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Null on legacy payments. A committed quote binds one order to its product.
+    lte_order: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

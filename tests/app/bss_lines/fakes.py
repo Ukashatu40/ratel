@@ -45,7 +45,15 @@ class RecordedData:
     idempotency_key: str
 
 
-Recorded = RecordedActivate | RecordedDeactivate | RecordedData
+@dataclass
+class RecordedRouterMode:
+    endpoint: str
+    imsi: str
+    enabled: bool
+    idempotency_key: str
+
+
+Recorded = RecordedActivate | RecordedDeactivate | RecordedData | RecordedRouterMode
 
 
 @dataclass
@@ -55,6 +63,17 @@ class FakeRatelLinkClient:
     fail_on_activate: Exception | None = None
     fail_on_deactivate: Exception | None = None
     fail_on_data: Exception | None = None
+    fail_on_router_mode: Exception | None = None
+
+    def set_router_mode(self, imsi: str, *, enabled: bool, idempotency_key: str) -> None:
+        if self.fail_on_router_mode is not None:
+            raise self.fail_on_router_mode
+        key = ("/router-mode", idempotency_key)
+        if key in self._by_key:
+            return
+        call = RecordedRouterMode("/router-mode", imsi, enabled, idempotency_key)
+        self.calls.append(call)
+        self._by_key[key] = call
 
     def activate(
         self,

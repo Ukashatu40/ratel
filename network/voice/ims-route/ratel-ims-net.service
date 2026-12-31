@@ -1,0 +1,28 @@
+# Checks the voice VM's route back to the phones and puts it back if it is gone (README.md here).
+# Install as /etc/systemd/system/ratel-ims-net.service. It replaces the boot-only unit of the same
+# name: that one set the route once and stayed "active (exited)", so nothing noticed when the route
+# disappeared on 2026-12-19. This one runs at boot and then every 30 seconds from ratel-ims-net.timer.
+[Unit]
+Description=Ratelplus voice VM: keep the route back to the phones (IMS pool via core-up)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/ratel-ims-net.env
+ExecStart=/usr/local/sbin/ratel-ims-net
+TimeoutStartSec=20
+
+# Hardening: it changes one route and one NAT rule, so it keeps the network capabilities only.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

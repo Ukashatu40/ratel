@@ -12,30 +12,71 @@ writes only BSS: money's own tables.
 from __future__ import annotations
 
 import secrets
-from collections.abc import Sequence
-from datetime import UTC, datetime
+from collections.abc import Iterator, Sequence
+from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from typing import cast as type_cast
 
-from sqlalchemy import and_, case, exists, func, or_, select, update
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    String,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    literal,
+    null,
+    or_,
+    select,
+    true,
+    union_all,
+    update,
+)
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import DataError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 
-from app.bss_lines.domain.state_machine import LineState
+from app.bss_lines.domain.customer_sms import SmsKind
+from app.bss_lines.domain.state_machine import LineState, validate_transition
 from app.bss_lines.models.lines import Bundle as BundleRow
-from app.bss_lines.models.lines import CustomerSms, Line
+from app.bss_lines.models.lines import CustomerAudit, CustomerSms, Line, LineAudit, WelcomeWindow
 from app.bss_lines.models.lines import Plan as PlanRow
-from app.bss_money.domain.allowance import Bucket
+from app.bss_lines.models.staff import DeskAudit, StaffUser
+from app.bss_money.domain.allowance import Bucket, SourceKind
+from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
+from app.bss_money.domain.call_health import (
+    LONGEST_CALL,
+    CallCount,
+    CallType,
+    MostAtOnce,
+    Window,
+)
+from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
+from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason, GrantRequest
+from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
 from app.bss_money.domain.entries import EntryKind, Posting
+from app.bss_money.domain.money_sms import complimentary_sms
 from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
+from app.bss_money.domain.voice import answered_seconds
+from app.bss_money.domain.voice_tariffs import Action, RevisionConflict, TariffEvent
 from app.bss_money.domain.voucher_batches import batch_name
 from app.bss_money.domain.vouchers import VoucherState
 from app.bss_money.domain.wallets import WalletMismatch
-from app.bss_money.models.allowance import AllowanceBucket
-from app.bss_money.models.catalogue import CallCharge, CatalogueAudit, CatalogueSetting
+from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt, ComplimentaryGrant
+from app.bss_money.models.catalogue import (
+    CallCharge,
+    CallRating,
+    CatalogueAudit,
+    CatalogueSetting,
+    VoiceTariffEvent,
+)
 from app.bss_money.models.ledger import LedgerEntry, Wallet
 from app.bss_money.models.payments import Payment
 from app.bss_money.models.prepaid import CallReservation, SmsCharge
@@ -49,31 +90,48 @@ from app.bss_money.models.vouchers import (
 )
 from app.bss_money.repositories.ports import (
     AllowanceRow,
+    AuditFilter,
+    AuditLogRow,
+    AuditPlace,
     AuditRow,
     BalanceOutOfRange,
     BatchView,
+    CallRecordSearch,
+    CallSearch,
     CallToCharge,
+    CallToRate,
     CardView,
     DuplicateEntry,
     DuplicateKey,
     LedgerRow,
     LineCallRow,
     LineUsageRow,
+    LiveCallRow,
     MoneyMoved,
+    NetworkCallRow,
     NewOffer,
     NewVoucher,
     OfferView,
     PendingSms,
     PrepaidLine,
     RatedLine,
+    ReceiptRow,
     ReservationView,
+    RouteBackfill,
+    RouteCount,
+    RouteOutcome,
     SmsChargeView,
     StoredEntry,
     StoredPayment,
     StoredVoucher,
     VoucherNotRedeemable,
 )
-from app.meter_api.models import CallRecordModel, UsageRecordModel
+from app.meter_api.models import (
+    CallRecordModel,
+    LiveCallModel,
+    LiveCallReportModel,
+    UsageRecordModel,
+)
 
 
 class SqlLedgerRepository:
@@ -509,6 +567,7 @@ class SqlRatingRepository:
             imsi=line.imsi,
             state=LineState(line.state),
             plan=_plan_offer(line.plan),
+            renewal_price_kobo=line.renewal_price_kobo,
         )
 
     def unrated_records(self, line: RatedLine, limit: int) -> list[UsageRecord]:
@@ -519,23 +578,53 @@ class SqlRatingRepository:
             .order_by(UsageRecordModel.period_start, UsageRecordModel.id)
             .limit(limit)
         )
+        grant = self._session.get(WelcomeWindow, line.line_id)
+        # Meter intervals may straddle the LTE attach. Do not lose the first interval
+        # to a delayed report, or change the price/validity of unrelated paid buckets.
+        if grant is not None and grant.started_at is None and line.state == LineState.ACTIVE:
+            if not self._session.scalar(
+                select(AllowanceBucket.bucket_id)
+                .where(AllowanceBucket.line_id == line.line_id)
+                .limit(1)
+            ):
+                return []
+        first = _utc(grant.started_at) if grant and grant.started_at else None
         return [
             UsageRecord(
                 record_id=str(row.id),
-                period_start=_utc(row.period_start),
+                period_start=first
+                if first and _utc(row.period_start) < first < _utc(row.period_end)
+                else _utc(row.period_start),
                 bytes_up=row.bytes_up,
                 bytes_down=row.bytes_down,
             )
             for row in rows.scalars()
         ]
 
-    def buckets(self, line_id: int) -> list[Bucket]:
-        rows = self._session.execute(
+    def renewal_terms(self, line_id: int) -> Renewal | None:
+        row = self._session.execute(
+            select(PlanRow.name, PlanRow.price_kobo, Line.renewal_version, Wallet.balance_kobo)
+            .select_from(Line)
+            .join(PlanRow, PlanRow.plan_id == Line.plan_id)
+            .outerjoin(Wallet, Wallet.line_id == Line.line_id)
+            .where(
+                Line.line_id == line_id,
+                PlanRow.state == "on_sale",
+                PlanRow.price_kobo > 0,
+                Line.renewal_price_kobo == PlanRow.price_kobo,
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return Renewal(row.name, row.price_kobo, row.renewal_version, row.balance_kobo or 0)
+
+    def buckets(self, line_id: int, *, lock: bool = True) -> list[Bucket]:
+        query = (
             select(AllowanceBucket)
             .where(AllowanceBucket.line_id == line_id)
             .order_by(AllowanceBucket.valid_to, AllowanceBucket.bucket_id)
-            .with_for_update()
         )
+        rows = self._session.execute(query.with_for_update() if lock else query)
         return [
             Bucket(
                 bucket_id=row.bucket_id,
@@ -594,20 +683,79 @@ class SqlCustomerSmsRepository:
             )
             self._session.flush()
 
-    def pending(self, limit: int) -> list[PendingSms]:
-        rows = self._session.execute(
-            select(CustomerSms, Line.msisdn)
-            .join(Line, Line.line_id == CustomerSms.line_id)
-            .where(CustomerSms.sent_at.is_(None), Line.state.in_(_IN_SERVICE))
-            .order_by(CustomerSms.sms_id)
-            .limit(limit)
-        )
-        return [
-            PendingSms(
-                sms_id=sms.sms_id, line_id=sms.line_id, msisdn=msisdn, kind=sms.kind, text=sms.text
-            )
-            for sms, msisdn in rows
-        ]
+    def pending(self, limit: int, *, now: datetime, auto_renew: bool) -> list[PendingSms]:
+        # An offline phone can return after STOP, a purchase or a top-up. Recheck the
+        # original event without holding locks or consuming slots needed for other SMS.
+        rating = SqlRatingRepository(self._session)
+        reminders = {SmsKind.RENEW_LOW, SmsKind.RENEW_ENDING, SmsKind.RENEW_SHORT}
+        ordinary = {
+            SmsKind.DATA_LOW,
+            SmsKind.PLAN_ENDING,
+            SmsKind.DATA_FINISHED,
+            SmsKind.PLAN_ENDED,
+        }
+        result: list[PendingSms] = []
+        # Several notices may be waiting for the same offline line. Reuse the current
+        # eligibility and allowance for this poll only. Never cache across sender passes.
+        eligible: dict[int, Renewal | None] = {}
+        alerts: dict[int, dict[str, str]] = {}
+        after = 0
+        while len(result) < limit:
+            rows = self._session.execute(
+                select(CustomerSms, Line)
+                .join(Line, Line.line_id == CustomerSms.line_id)
+                .where(
+                    CustomerSms.sent_at.is_(None),
+                    Line.state.in_(_IN_SERVICE),
+                    CustomerSms.sms_id > after,
+                )
+                .order_by(CustomerSms.sms_id)
+                .limit(limit)
+            ).all()
+            for sms, line in rows:
+                after = sms.sms_id
+                text = sms.text
+                # Do not tell a returning customer that the replaced allowance just ended.
+                if (
+                    sms.kind in ordinary
+                    and line.welcome is not None
+                    and _utc(sms.created_at) < _utc(line.welcome.armed_at)
+                ):
+                    continue
+                if sms.kind in reminders or (
+                    sms.kind in ordinary and line.renewal_price_kobo is not None
+                ):
+                    if line.line_id not in eligible:
+                        eligible[line.line_id] = (
+                            rating.renewal_terms(line.line_id)
+                            if auto_renew and line.renewal_price_kobo is not None
+                            else None
+                        )
+                    renewal = eligible[line.line_id]
+                    if sms.kind in ordinary:
+                        if renewal is not None:
+                            continue
+                    elif renewal is None:
+                        continue
+                    else:
+                        if line.line_id not in alerts:
+                            due = renewal_warnings(
+                                line.line_id,
+                                LineState(line.state),
+                                rating.buckets(line.line_id, lock=False),
+                                now,
+                                renewal,
+                            )
+                            alerts[line.line_id] = {w.dedupe_key: w.text for w in due}
+                        if sms.dedupe_key not in alerts[line.line_id]:
+                            continue
+                        text = alerts[line.line_id][sms.dedupe_key]
+                result.append(PendingSms(sms.sms_id, sms.line_id, line.msisdn, sms.kind, text))
+                if len(result) == limit:
+                    break
+            if len(rows) < limit:
+                break
+        return result
 
     def mark_sent(self, sms_id: int, at: datetime) -> datetime | None:
         row = self._session.get(CustomerSms, sms_id, with_for_update=True)
@@ -629,13 +777,20 @@ def _stored_payment(row: Payment) -> StoredPayment:
         amount_kobo=row.amount_kobo,
         status=row.status,
         checkout_url=row.checkout_url,
+        lte_order=row.lte_order,
         created_at=_utc(row.created_at),
     )
 
 
 class SqlPaymentRepository:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, provider: str | None = None) -> None:
         self._session = session
+        self._provider = provider
+
+    def save_order(self, payment_id: int, order: dict[str, object]) -> None:
+        self._session.execute(
+            update(Payment).where(Payment.payment_id == payment_id).values(lte_order=order)
+        )
 
     def add(
         self,
@@ -707,6 +862,7 @@ class SqlPaymentRepository:
         rows = self._session.execute(
             select(Payment.provider_ref)
             .where(Payment.status == "pending", Payment.created_at < older_than)
+            .where(Payment.provider == self._provider if self._provider else true())
             .order_by(Payment.created_at)
             .limit(limit)
         )
@@ -748,15 +904,21 @@ class SqlPurchaseRepository:
             imsi=line.imsi,
             state=LineState(line.state),
             plan=_plan_offer(line.plan),
+            renewal_price_kobo=line.renewal_price_kobo,
         )
 
     def get_offer(self, kind: OfferKind, offer_id: int) -> Plan | BundleOffer | None:
         if kind is OfferKind.PLAN:
-            plan = self._session.get(PlanRow, offer_id)
+            # Keep the sale terms stable until the line change and debit commit.
+            plan = self._session.get(
+                PlanRow, offer_id, with_for_update={"read": True}, populate_existing=True
+            )
             if plan is None or plan.state != "on_sale":
                 return None
             return _plan_offer(plan)
-        bundle = self._session.get(BundleRow, offer_id)
+        bundle = self._session.get(
+            BundleRow, offer_id, with_for_update={"read": True}, populate_existing=True
+        )
         if bundle is None or bundle.state != "on_sale":
             return None
         return _bundle_offer(bundle)
@@ -764,7 +926,101 @@ class SqlPurchaseRepository:
     def buckets(self, line_id: int) -> list[Bucket]:
         return SqlRatingRepository(self._session).buckets(line_id)
 
-    def add_bucket(self, line_id: int, bucket: Bucket) -> int:
+    def held_kobo(self, line_id: int, now: datetime) -> int:
+        return SqlPrepaidRepository(self._session).held_kobo(line_id, now)
+
+    def receipt_offer(self, entry_id: int) -> tuple[OfferKind, int] | None:
+        row = self._session.execute(
+            select(AllowanceBucket.source_kind, AllowanceBucket.source_id)
+            .join(AllowanceReceipt, AllowanceReceipt.bucket_id == AllowanceBucket.bucket_id)
+            .where(AllowanceReceipt.entry_id == entry_id)
+        ).one_or_none()
+        return None if row is None else (OfferKind(row[0]), row[1])
+
+    def defer_welcome(self, line_id: int, plan: Plan, entry_id: int, now: datetime) -> None:
+        self._session.add(
+            WelcomeWindow(
+                line_id=line_id,
+                plan_id=plan.plan_id,
+                entry_id=entry_id,
+                armed_at=now,
+                offer_name=plan.name,
+                data_bytes=plan.data_bytes,
+                validity_days=plan.validity_days,
+            )
+        )
+        self._session.flush()
+
+    def confirm_attach(self, imsi: str, at: datetime) -> None:
+        # Lock in the same order as purchases and rating. Never trust a line number, price
+        # or duration from the observer. Replays and events from a previous owner are inert.
+        line = self._session.scalar(
+            select(Line)
+            .join(WelcomeWindow, WelcomeWindow.line_id == Line.line_id)
+            .where(
+                Line.imsi == imsi,
+                Line.state.in_(_IN_SERVICE),
+                WelcomeWindow.armed_at <= at,
+                WelcomeWindow.started_at.is_(None),
+            )
+            .with_for_update(of=Line)
+            .execution_options(populate_existing=True)
+        )
+        if line is None:
+            return
+        grant = self._session.get(
+            WelcomeWindow, line.line_id, with_for_update=True, populate_existing=True
+        )
+        if grant is None or grant.started_at is not None or at < _utc(grant.armed_at):
+            return
+        row = AllowanceBucket(
+            line_id=line.line_id,
+            source_kind="plan",
+            source_id=grant.plan_id,
+            data_bytes_total=grant.data_bytes,
+            data_bytes_used=0,
+            valid_from=at,
+            valid_to=at + timedelta(days=grant.validity_days),
+        )
+        self._session.add(row)
+        self._session.flush()
+        if grant.entry_id is not None:
+            self._session.add(
+                AllowanceReceipt(
+                    entry_id=grant.entry_id, bucket_id=row.bucket_id, offer_name=grant.offer_name
+                )
+            )
+        grant.bucket_id = row.bucket_id
+        grant.started_at = at
+        # Expired SIMs are already provisioned (ADR 0016). Only release the data gate.
+        if line.state == LineState.EXPIRED.value:
+            validate_transition(LineState.EXPIRED, LineState.ACTIVE)
+            self._session.add(
+                LineAudit(
+                    line_id=line.line_id,
+                    from_state=line.state,
+                    to_state=LineState.ACTIVE.value,
+                    actor="system:welcome",
+                    reason="Welcome data started on network connection",
+                )
+            )
+            line.state = LineState.ACTIVE.value
+        self._session.flush()
+
+    def add_bucket(self, line_id: int, bucket: Bucket, *, entry_id: int, offer_name: str) -> int:
+        row = self._insert_bucket(line_id, bucket)
+        self._session.add(
+            AllowanceReceipt(entry_id=entry_id, bucket_id=row.bucket_id, offer_name=offer_name)
+        )
+        self._session.flush()
+        return row.bucket_id
+
+    def _insert_bucket(self, line_id: int, bucket: Bucket) -> AllowanceBucket:
+        # A separate usable allowance lifts the pre-attach data hold without starting
+        # the welcome clock. This historical flag has no financial effect.
+        waiting = self._session.get(WelcomeWindow, line_id)
+        if waiting is not None and waiting.started_at is None:
+            waiting.paid_before_attach = True
         row = AllowanceBucket(
             line_id=line_id,
             source_kind=bucket.source_kind.value,
@@ -775,6 +1031,74 @@ class SqlPurchaseRepository:
             valid_to=bucket.valid_to,
         )
         self._session.add(row)
+        self._session.flush()
+        return row
+
+
+class SqlGrantRepository(SqlPurchaseRepository):
+    def lock_bundle(self, bundle_id: int) -> BundleOffer | None:
+        bundle = self._session.get(BundleRow, bundle_id, with_for_update={"read": True})
+        return _bundle_offer(bundle) if bundle and bundle.state == "on_sale" else None
+
+    def find_grant(self, key: str) -> Grant | None:
+        prior = self._session.get(ComplimentaryGrant, key)
+        if prior is None:
+            return None
+        row = self._session.get_one(AllowanceBucket, prior.bucket_id)
+        request = GrantRequest(
+            prior.staff_id,
+            row.line_id,
+            row.source_id,
+            prior.offer_name,
+            row.data_bytes_total,
+            (_utc(row.valid_to) - _utc(row.valid_from)).days,
+            GrantReason(prior.reason),
+        )
+        return Grant(request, row.bucket_id, _utc(row.valid_to))
+
+    def issue(self, key: str, request: GrantRequest, bucket: Bucket) -> int:
+        line = self._session.get_one(Line, request.line_id)
+        row = self._insert_bucket(request.line_id, bucket)
+        self._session.add(
+            ComplimentaryGrant(
+                request_key=key,
+                staff_id=request.staff_id,
+                bucket_id=row.bucket_id,
+                offer_name=request.name,
+                reason=request.reason.value,
+            )
+        )
+        # Cross-line races on the same key must roll back the whole transaction.
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            if "complimentary_grant.request_key" in str(exc.orig) or getattr(
+                getattr(exc.orig, "diag", None), "constraint_name", None
+            ) in ("pk_complimentary_grant", "complimentary_grant_pkey"):
+                raise GrantConflict() from None
+            raise
+        sms = complimentary_sms(
+            bucket_id=row.bucket_id,
+            offer_name=request.name,
+            data_bytes=row.data_bytes_total,
+            valid_to=bucket.valid_to,
+        )
+        SqlCustomerSmsRepository(self._session).add(
+            line_id=line.line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
+        )
+        reason = request.reason.value.replace("_", " ")
+        self._session.add(
+            LineAudit(
+                line_id=line.line_id,
+                from_state=line.state,
+                to_state=line.state,
+                actor=f"staff:{request.staff_id}",
+                reason=(
+                    f"Complimentary data · {request.name} · {reason} · "
+                    f"expires {bucket.valid_to:%Y-%m-%d %H:%M UTC} · #{row.bucket_id}"
+                ),
+            )
+        )
         self._session.flush()
         return row.bucket_id
 
@@ -810,13 +1134,24 @@ class SqlMoneyReadRepository:
     def line_imsi(self, line_id: int) -> str | None:
         return self._session.scalar(select(Line.imsi).where(Line.line_id == line_id))
 
-    def line_allowance(self, line_id: int) -> list[AllowanceRow]:
+    def line_allowance(
+        self, line_id: int, *, active_at: datetime | None = None
+    ) -> list[AllowanceRow]:
         name = case(
             (AllowanceBucket.source_kind == "plan", PlanRow.name),
             else_=BundleRow.name,
         )
-        rows = self._session.execute(
-            select(AllowanceBucket, name)
+        # For phone balances use the name at sale, with the catalogue for older grants.
+        display_name = (
+            func.coalesce(AllowanceReceipt.offer_name, ComplimentaryGrant.offer_name, name)
+            if active_at is not None
+            else func.coalesce(ComplimentaryGrant.offer_name, name)
+        )
+        query = (
+            select(AllowanceBucket, display_name)
+            .outerjoin(
+                ComplimentaryGrant, ComplimentaryGrant.bucket_id == AllowanceBucket.bucket_id
+            )
             .outerjoin(
                 PlanRow,
                 and_(
@@ -834,11 +1169,20 @@ class SqlMoneyReadRepository:
             .where(AllowanceBucket.line_id == line_id)
             .order_by(AllowanceBucket.valid_to, AllowanceBucket.bucket_id)
         )
+        if active_at is not None:
+            query = query.outerjoin(
+                AllowanceReceipt, AllowanceReceipt.bucket_id == AllowanceBucket.bucket_id
+            ).where(
+                AllowanceBucket.valid_from <= active_at,
+                AllowanceBucket.valid_to > active_at,
+                AllowanceBucket.data_bytes_used < AllowanceBucket.data_bytes_total,
+            )
+        rows = self._session.execute(query)
         return [
             AllowanceRow(
                 bucket=Bucket(
                     bucket_id=row.bucket_id,
-                    source_kind=row.source_kind,  # validated by Bucket
+                    source_kind=SourceKind(row.source_kind),
                     source_id=row.source_id,
                     data_bytes_total=row.data_bytes_total,
                     data_bytes_used=row.data_bytes_used,
@@ -891,6 +1235,128 @@ class SqlMoneyReadRepository:
                 end_reason=r.end_reason,
             )
             for r in rows
+        ]
+
+    def receipts(
+        self,
+        line_id: int,
+        *,
+        kind: str,
+        start: datetime | None,
+        end: datetime | None,
+        search: str,
+        before: int | None,
+        limit: int,
+    ) -> list[ReceiptRow]:
+        # Compute running balances across the entire line before any date, kind or
+        # cursor filter. Calls, SMS and corrections still change the airtime shown.
+        e = LedgerEntry
+        history = (
+            select(
+                e.entry_id,
+                e.reference,
+                e.kind,
+                e.created_at,
+                e.amount_kobo,
+                func.sum(e.amount_kobo).over(order_by=e.entry_id).label("running"),
+            )
+            .where(e.line_id == line_id)
+            .subquery()
+        )
+        h = history.c
+        tax = aliased(LedgerEntry)
+        b = AllowanceBucket
+        r = AllowanceReceipt
+        renewal = and_(h.kind == "purchase", h.reference.startswith("auto-renew-"))
+        channel = case(
+            (h.kind == "welcome", "First activation"),
+            (and_(h.kind == "top_up", h.reference.startswith("voucher-")), "Voucher"),
+            (and_(h.kind == "top_up", h.reference.startswith("payment-")), "Online payment"),
+            (h.kind == "top_up", "Recharge"),
+            (renewal, "Automatic renewal"),
+            (h.reference.startswith("ussd:"), "USSD"),
+            (h.reference.startswith("sms:"), "SMS"),
+            (h.reference.startswith("desk:"), "RatelDesk"),
+            (h.reference.startswith("manual:"), "Manual"),
+            else_="Unknown",
+        )
+        stmt = (
+            select(
+                h.entry_id,
+                h.kind,
+                h.created_at,
+                h.amount_kobo,
+                h.running,
+                tax.amount_kobo.label("tax"),
+                channel.label("channel"),
+                func.coalesce(r.offer_name, WelcomeWindow.offer_name).label("offer_name"),
+                case((WelcomeWindow.line_id.is_not(None), "plan"), else_=b.source_kind).label(
+                    "source_kind"
+                ),
+                func.coalesce(b.data_bytes_total, WelcomeWindow.data_bytes).label(
+                    "data_bytes_total"
+                ),
+                b.data_bytes_used,
+                b.valid_from,
+                b.valid_to,
+            )
+            .select_from(history)
+            .outerjoin(
+                tax,
+                and_(
+                    h.kind == "purchase",
+                    tax.line_id == line_id,
+                    tax.kind == "vat",
+                    tax.reference == h.reference,
+                ),
+            )
+            .outerjoin(
+                WelcomeWindow,
+                and_(WelcomeWindow.entry_id == h.entry_id, WelcomeWindow.line_id == line_id),
+            )
+            .outerjoin(r, r.entry_id == h.entry_id)
+            .outerjoin(b, and_(b.bucket_id == r.bucket_id, b.line_id == line_id))
+            .where(h.kind.in_(("top_up", "purchase", "welcome")))
+        )
+        if kind == "renewal":
+            stmt = stmt.where(renewal)
+        elif kind != "all":
+            stmt = stmt.where(h.kind == kind)
+        if before is not None:
+            stmt = stmt.where(h.entry_id < before)
+        if start is not None:
+            stmt = stmt.where(h.created_at >= start)
+        if end is not None:
+            stmt = stmt.where(h.created_at < end)
+        if search:
+            # Search only values the agent sees, never the private idempotency reference.
+            ref = literal("RD-") + cast(h.entry_id, String)
+            name = case(
+                (h.kind == "welcome", "SIM welcome package"),
+                (h.kind == "top_up", "Airtime recharge"),
+                else_=func.coalesce(r.offer_name, "Plan or bundle"),
+            )
+            stmt = stmt.where(
+                or_(*(field.icontains(search, autoescape=True) for field in (name, channel, ref)))
+            )
+        rows = self._session.execute(stmt.order_by(h.entry_id.desc()).limit(limit))
+        return [
+            ReceiptRow(
+                entry_id=row.entry_id,
+                kind=row.kind,
+                channel=row.channel,
+                created_at=_utc(row.created_at),
+                amount_kobo=row.amount_kobo + (row.tax or 0),
+                vat_kobo=-(row.tax or 0),
+                balance_after_kobo=int(row.running) + (row.tax or 0),
+                offer_name=row.offer_name if row.source_kind is not None else None,
+                source_kind=row.source_kind,
+                data_bytes=row.data_bytes_total,
+                used_bytes=row.data_bytes_used,
+                valid_from=_utc_or_none(row.valid_from),
+                valid_to=_utc_or_none(row.valid_to),
+            )
+            for row in rows
         ]
 
     def wallet_figures(self, line_id: int) -> tuple[int, int]:
@@ -956,7 +1422,18 @@ class SqlMoneyReadRepository:
         money_in, money_out, entries = self._session.execute(
             select(
                 func.coalesce(
-                    func.sum(case((LedgerEntry.amount_kobo > 0, LedgerEntry.amount_kobo), else_=0)),
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    LedgerEntry.amount_kobo > 0,
+                                    LedgerEntry.kind != EntryKind.WELCOME.value,
+                                ),
+                                LedgerEntry.amount_kobo,
+                            ),
+                            else_=0,
+                        )
+                    ),
                     0,
                 ),
                 func.coalesce(
@@ -1044,9 +1521,57 @@ def _utc_or_none(moment: datetime | None) -> datetime | None:
     return None if moment is None else _utc(moment)
 
 
+def _event(row: VoiceTariffEvent) -> TariffEvent:
+    return TariffEvent(
+        row.revision,
+        type_cast(Action, row.action),
+        row.onnet,
+        row.offnet,
+        row.effective_at,
+        row.approval_ref,
+        row.actor,
+        row.reason,
+        row.recorded_at,
+    )
+
+
 class SqlCatalogueRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
+
+    def tariff_history(self, limit: int) -> list[TariffEvent]:
+        rows = self._session.scalars(
+            select(VoiceTariffEvent).order_by(VoiceTariffEvent.revision.desc()).limit(limit)
+        )
+        return [_event(row) for row in rows]
+
+    def tariff_at(self, at: int) -> TariffEvent | None:
+        # Only the last event may be withdrawn, and only before it takes effect.
+        # A withdrawal therefore always targets the immediately preceding revision.
+        event = VoiceTariffEvent
+        following = aliased(event)
+        withdrawn = exists().where(
+            following.revision == event.revision + 1, following.action == "withdraw"
+        )
+        row = self._session.scalar(
+            select(event)
+            .where(event.action == "approve", event.effective_at <= at, ~withdrawn)
+            .order_by(event.effective_at.desc(), event.revision.desc())
+            .limit(1)
+        )
+        return _event(row) if row else None
+
+    def append_tariff(self, event: TariffEvent) -> None:
+        # A unique revision serialises competing editors even on the first ever change.
+        dialect = postgresql if self._session.get_bind().dialect.name == "postgresql" else sqlite
+        insert = dialect.insert(VoiceTariffEvent).values(**asdict(event))
+        result = self._session.scalar(
+            insert.on_conflict_do_nothing(index_elements=["revision"]).returning(
+                VoiceTariffEvent.revision
+            )
+        )
+        if result is None:
+            raise RevisionConflict
 
     def offers(self) -> list[OfferView]:
         plans = self._session.scalars(select(PlanRow).order_by(PlanRow.plan_id))
@@ -1235,6 +1760,7 @@ class SqlCallChargeRepository:
                 call_id=r.call_id,
                 from_msisdn=r.from_msisdn,
                 to_msisdn=r.to_msisdn,
+                started_at=_utc(r.started_at),
                 answered_at=_utc_or_none(r.answered_at),
                 ended_at=_utc(r.ended_at),
             )
@@ -1279,6 +1805,14 @@ class SqlCallChargeRepository:
             )
         )
         self._session.flush()
+
+    def reserved_price(self, call_id: str, line_id: int) -> tuple[int, bool | None] | None:
+        row = self._session.execute(
+            select(CallReservation.rate_kobo_per_min, CallReservation.on_net).where(
+                CallReservation.call_id == call_id, CallReservation.line_id == line_id
+            )
+        ).first()
+        return (row[0], row[1]) if row else None
 
     def settle_reservation(self, call_id: str) -> None:
         self._session.execute(
@@ -1339,6 +1873,7 @@ class SqlPrepaidRepository:
         call_id: str,
         line_id: int,
         rate_kobo_per_min: int,
+        on_net: bool,
         max_seconds: int,
         reserved_kobo: int,
         expires_at: datetime,
@@ -1348,6 +1883,7 @@ class SqlPrepaidRepository:
                 call_id=call_id,
                 line_id=line_id,
                 rate_kobo_per_min=rate_kobo_per_min,
+                on_net=on_net,
                 max_seconds=max_seconds,
                 reserved_kobo=reserved_kobo,
                 state="open",
@@ -1379,3 +1915,595 @@ class SqlPrepaidRepository:
             )
         )
         self._session.flush()
+
+
+_AuditModel = (
+    type[DeskAudit]
+    | type[CustomerAudit]
+    | type[LineAudit]
+    | type[CatalogueAudit]
+    | type[VoucherEvent]
+)
+_AUDIT_MODELS: dict[AuditArea, _AuditModel] = {
+    AuditArea.STAFF: DeskAudit,
+    AuditArea.STOCK: DeskAudit,
+    AuditArea.REPORT: DeskAudit,
+    AuditArea.CUSTOMER: CustomerAudit,
+    AuditArea.LINE: LineAudit,
+    AuditArea.CATALOGUE: CatalogueAudit,
+    AuditArea.VOUCHER: VoucherEvent,
+}
+
+
+class SqlAuditLogRepository:
+    """The audit log (ADR 0020): the histories of every module, read by time. Writes nothing."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def staff(self) -> list[tuple[int, str, str]]:
+        rows = self._session.execute(select(StaffUser.staff_id, StaffUser.email, StaffUser.name))
+        return [(staff_id, email, name) for staff_id, email, name in rows]
+
+    def rows(
+        self, area: AuditArea, wanted: AuditFilter, before: AuditPlace | None, limit: int
+    ) -> list[AuditLogRow]:
+        model = _AUDIT_MODELS[area]
+        row_id = model.event_id if model is VoucherEvent else model.id  # type: ignore[union-attr]
+        at = model.created_at
+        where: list[ColumnElement[bool]] = []
+        if model is DeskAudit:
+            where.append(DeskAudit.area == area.value)
+        if wanted.actors is not None:
+            where.append(model.actor.in_(wanted.actors))
+        if wanted.actor_kind is not None:
+            where.append(_made_by(model, wanted.actor_kind))
+        if wanted.start is not None:
+            where.append(at >= wanted.start)
+        if wanted.end is not None:
+            where.append(at < wanted.end)
+        if before is not None:
+            if before.below_id is None:
+                where.append(at < before.at)
+            elif before.below_id == 0:
+                where.append(at <= before.at)
+            else:
+                where.append(or_(at < before.at, and_(at == before.at, row_id < before.below_id)))
+        found = self._session.scalars(
+            select(model).where(*where).order_by(at.desc(), row_id.desc()).limit(limit)
+        )
+        return [_audit_log_row(area, row) for row in found]  # type: ignore[arg-type]
+
+
+def _made_by(model: _AuditModel, kind: ActorKind) -> ColumnElement[bool]:
+    """The same rule as domain/audit_log.py actor_kind, in SQL."""
+    customer = model.actor.startswith(CUSTOMER_PREFIX)
+    staff = and_(~customer, or_(model.actor.startswith(STAFF_PREFIX), model.actor.contains("@")))
+    if kind is ActorKind.CUSTOMER:
+        return customer
+    return staff if kind is ActorKind.STAFF else and_(~customer, ~staff)
+
+
+def _audit_log_row(
+    area: AuditArea,
+    row: DeskAudit | CustomerAudit | LineAudit | CatalogueAudit | VoucherEvent,
+) -> AuditLogRow:
+    row_id = row.event_id if isinstance(row, VoucherEvent) else row.id
+    action, detail = "", ""
+    target: tuple[str, int | None] = (area.value, None)
+    if isinstance(row, DeskAudit):
+        action, detail = row.action, row.detail
+        target = (area.value, row.staff_id)
+    elif isinstance(row, CustomerAudit):
+        action, target = row.action, ("customer", row.customer_id)
+    elif isinstance(row, LineAudit):
+        # A plan change, a renewal and interconnect are recorded with the state unchanged.
+        moved = row.from_state != row.to_state
+        action = "state_changed" if moved else "line_changed"
+        detail = f"{row.from_state} to {row.to_state}" if moved else ""
+        target = ("line", row.line_id)
+    elif isinstance(row, CatalogueAudit):
+        action, detail = row.action, row.detail
+        target = (row.offer_kind or "settings", row.offer_id)
+    else:
+        action, detail = row.action, row.detail
+        target = (
+            ("voucher", row.voucher_id)
+            if row.voucher_id is not None
+            else ("voucher_batch", row.batch_id)
+        )
+    at = row.created_at if row.created_at.tzinfo else row.created_at.replace(tzinfo=UTC)
+    return AuditLogRow(row_id, area, at, action, row.actor, *target, row.reason, detail)
+
+
+class SqlCallHealthRepository:
+    """The NOC's Calls page (ADR 0021). Counts in the database and writes nothing."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def counts(self, window: Window, end: datetime, prefixes: tuple[str, ...]) -> list[CallCount]:
+        r = CallRecordModel
+        since = _seconds_since(window.start, r.started_at)
+        # Whole numbers on purpose: the remainder is taken away first, so no division rounds.
+        step = int(window.step.total_seconds())
+        inner = (
+            select(
+                (since - since % step).label("offset_seconds"),
+                _call_type(prefixes).label("call_type"),
+                r.end_reason,
+                r.sip_code,
+            )
+            .where(r.started_at >= window.start, r.started_at <= end)
+            .subquery()
+        )
+        keys = (inner.c.offset_seconds, inner.c.call_type, inner.c.end_reason, inner.c.sip_code)
+        rows = self._session.execute(select(*keys, func.count()).group_by(*keys))
+        return [
+            CallCount(int(offset) // step, CallType(kind), reason, code, calls)
+            for offset, kind, reason, code, calls in rows
+        ]
+
+    def calls(
+        self,
+        wanted: CallSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[NetworkCallRow]:
+        r = CallRecordModel
+        kind = _call_type(prefixes)
+        query = select(r, kind).where(r.started_at >= wanted.start, r.started_at <= wanted.end)
+        if wanted.end_reasons:
+            query = query.where(r.end_reason.in_(wanted.end_reasons))
+        if wanted.call_type is not None:
+            query = query.where(kind == wanted.call_type.value)
+        if wanted.number is not None:
+            query = query.where(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+        elif wanted.number_end is not None:
+            query = query.where(
+                or_(
+                    r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                    r.to_msisdn.endswith(wanted.number_end, autoescape=True),
+                )
+            )
+        if before is not None:
+            when, call_id = before
+            query = query.where(
+                or_(r.started_at < when, and_(r.started_at == when, r.call_id < call_id))
+            )
+        rows = self._session.execute(
+            query.order_by(r.started_at.desc(), r.call_id.desc()).limit(limit)
+        )
+        return [
+            NetworkCallRow(
+                call_id=c.call_id,
+                from_msisdn=c.from_msisdn,
+                to_msisdn=c.to_msisdn,
+                type=CallType(found),
+                started_at=_utc(c.started_at),
+                answered_at=None if c.answered_at is None else _utc(c.answered_at),
+                ended_at=_utc(c.ended_at),
+                end_reason=c.end_reason,
+                sip_code=c.sip_code,
+            )
+            for c, found in rows
+        ]
+
+    def live_received(self) -> datetime | None:
+        at = self._session.scalar(select(LiveCallReportModel.received_at))
+        return None if at is None else _utc(at)
+
+    def live_calls(self, prefixes: tuple[str, ...]) -> list[LiveCallRow]:
+        c = LiveCallModel
+        rows = self._session.execute(
+            select(c, _call_type(prefixes, c))
+            .where(_not_ended())
+            .order_by(c.answered_at.desc(), c.call_id.desc())
+        )
+        return [
+            LiveCallRow(
+                call_id=call.call_id,
+                from_msisdn=call.from_msisdn,
+                to_msisdn=call.to_msisdn,
+                type=CallType(found),
+                started_at=_utc(call.started_at),
+                answered_at=_utc(call.answered_at),
+            )
+            for call, found in rows
+        ]
+
+    def most_at_once(
+        self, window: Window, end: datetime, prefixes: tuple[str, ...], *, with_live: bool
+    ) -> MostAtOnce:
+        """Counts up at each answer and down at each hang-up, in time order, in the database."""
+        r, live = CallRecordModel, LiveCallModel
+        step = int(window.step.total_seconds())
+        talks = [
+            select(
+                _call_type(prefixes).label("call_type"),
+                _seconds_since(window.start, r.answered_at).label("began"),
+                _seconds_since(window.start, r.ended_at).label("ended"),
+            ).where(
+                r.started_at >= window.start - LONGEST_CALL,
+                r.answered_at <= end,
+                r.ended_at > window.start,
+                r.ended_at > r.answered_at,
+            )
+        ]
+        if with_live:
+            talks.append(
+                select(
+                    _call_type(prefixes, live),
+                    _seconds_since(window.start, live.answered_at),
+                    cast(null(), BigInteger),
+                ).where(live.answered_at <= end, _not_ended())
+            )
+        talk = union_all(*talks).cte("talk")
+        # Already talking when the period began: counted from its first second.
+        began = case((talk.c.began < 0, 0), else_=talk.c.began)
+        last = int(end.timestamp()) - int(window.start.timestamp())
+        event = union_all(
+            select(
+                began.label("at"), talk.c.call_type.label("call_type"), literal(1).label("change")
+            ),
+            select(talk.c.ended, talk.c.call_type, literal(-1)).where(talk.c.ended <= last),
+            # Nothing changes at a bar's edge, but the calls going on then belong to that bar too.
+            *(
+                select(literal(n * step, BigInteger), cast(null(), String), literal(0))
+                for n in range(window.bars)
+            ),
+        ).cte("event")
+        # At the same second hang-ups come first: one call after another is not two at once.
+        order = (event.c.at, event.c.change)
+        running = select(
+            (event.c.at - event.c.at % step).label("offset_seconds"),
+            event.c.call_type,
+            func.sum(event.c.change).over(order_by=order).label("going"),
+            func.sum(event.c.change)
+            .over(partition_by=event.c.call_type, order_by=order)
+            .label("going_of_type"),
+        ).subquery()
+        keys = (running.c.offset_seconds, running.c.call_type)
+        rows = self._session.execute(
+            select(*keys, func.max(running.c.going), func.max(running.c.going_of_type)).group_by(
+                *keys
+            )
+        )
+        bars = [0] * window.bars
+        by_type = dict.fromkeys(CallType, 0)
+        for offset, kind, going, going_of_type in rows:
+            bar = int(offset) // step
+            bars[bar] = max(bars[bar], int(going))
+            if kind is not None:
+                by_type[CallType(kind)] = max(by_type[CallType(kind)], int(going_of_type))
+        return MostAtOnce(tuple(bars), by_type)
+
+    def last_received(self) -> datetime | None:
+        r = CallRecordModel
+        at = self._session.scalar(select(r.created_at).order_by(r.id.desc()).limit(1))
+        return None if at is None else _utc(at)
+
+
+def _seconds_since(start: datetime, at: InstrumentedAttribute[Any]) -> ColumnElement[int]:
+    return cast(func.extract("epoch", at), BigInteger) - int(start.timestamp())
+
+
+def _not_ended() -> ColumnElement[bool]:
+    """A live call whose finished record has not arrived since the voice VM listed it."""
+    return ~exists().where(CallRecordModel.call_id == LiveCallModel.call_id)
+
+
+def _call_type(
+    prefixes: tuple[str, ...],
+    call: type[CallRecordModel] | type[LiveCallModel] = CallRecordModel,
+) -> ColumnElement[str]:
+    """Which networks a call joined, from its two numbers. Ours: in our ranges, or a live line's."""
+    lines = select(Line.msisdn).where(
+        Line.msisdn.is_not(None), Line.state != LineState.TERMINATED.value
+    )
+
+    def ours(number: InstrumentedAttribute[str]) -> ColumnElement[bool]:
+        return or_(*(number.startswith(p, autoescape=True) for p in prefixes), number.in_(lines))
+
+    caller, callee = ours(call.from_msisdn), ours(call.to_msisdn)
+    return case(
+        (and_(caller, callee), CallType.ON_NET.value),
+        (callee, CallType.INCOMING.value),
+        # Shorter than a phone number: a short code such as 112 or 555, not another network.
+        (and_(caller, func.length(call.to_msisdn) >= 7), CallType.OUTGOING.value),
+        else_=CallType.OTHER.value,
+    )
+
+
+class SqlCallRecordsRepository:
+    """The Call records page (ADR 0023). Reads, and writes only the audit line of an export."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def page(
+        self,
+        wanted: CallRecordSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CallLine]:
+        r = CallRecordModel
+        query = _call_lines(prefixes).where(*_wanted_calls(wanted, prefixes))
+        if before is not None:
+            when, call_id = before
+            query = query.where(
+                or_(r.started_at < when, and_(r.started_at == when, r.call_id < call_id))
+            )
+        rows = self._session.execute(
+            query.order_by(r.started_at.desc(), r.call_id.desc()).limit(limit)
+        )
+        return [_call_line(*row) for row in rows]
+
+    def by_route(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[RouteCount]:
+        r, rating = CallRecordModel, CallRating
+        answered = case((r.end_reason == "completed", 1), else_=0)
+        # The rated seconds when there are any; until the job has rated a call, its own times.
+        talk = func.coalesce(
+            rating.seconds,
+            case((r.answered_at.is_not(None), _epoch(r.ended_at) - _epoch(r.answered_at)), else_=0),
+        )
+        rows = self._session.execute(
+            select(
+                r.route,
+                func.count(),
+                func.sum(answered),
+                func.sum(talk),
+                func.sum(func.coalesce(rating.rated_kobo, 0)),
+                func.sum(case((rating.call_record_id.is_(None), 1), else_=0)),
+            )
+            .select_from(r)
+            .outerjoin(rating, rating.call_record_id == r.id)
+            .where(*_wanted_calls(wanted, prefixes))
+            .group_by(r.route)
+        )
+        return [
+            RouteCount(route, int(calls), int(answered), int(seconds), int(rated), int(unrated))
+            for route, calls, answered, seconds, rated, unrated in rows
+        ]
+
+    def not_answered(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...]
+    ) -> list[RouteOutcome]:
+        r = CallRecordModel
+        keys = (r.route, r.route_attempts, r.end_reason, r.sip_code)
+        rows = self._session.execute(
+            select(*keys, func.count())
+            .where(*_wanted_calls(wanted, prefixes), r.end_reason != "completed")
+            .group_by(*keys)
+        )
+        return [RouteOutcome(*row) for row in rows]
+
+    def count(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> int:
+        found = self._session.scalar(
+            select(func.count())
+            .select_from(CallRecordModel)
+            .where(*_wanted_calls(wanted, prefixes))
+        )
+        return int(found or 0)
+
+    def each(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...], batch: int
+    ) -> Iterator[CallLine]:
+        r = CallRecordModel
+        query = _call_lines(prefixes).where(*_wanted_calls(wanted, prefixes))
+        after: tuple[datetime, str] | None = None
+        while True:
+            step = query
+            if after is not None:
+                when, call_id = after
+                step = step.where(
+                    or_(r.started_at > when, and_(r.started_at == when, r.call_id > call_id))
+                )
+            rows = self._session.execute(step.order_by(r.started_at, r.call_id).limit(batch)).all()
+            for row in rows:
+                yield _call_line(*row)
+            if len(rows) < batch:
+                return
+            after = (rows[-1][0].started_at, rows[-1][0].call_id)
+
+    def record_export(self, *, actor: str, reason: str, detail: str) -> None:
+        self._session.add(
+            DeskAudit(
+                area=AuditArea.REPORT.value,
+                action="call_records_exported",
+                actor=actor,
+                staff_id=None,
+                reason=reason,
+                detail=detail,
+            )
+        )
+        self._session.flush()
+
+
+class SqlCallRatingRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def unrated_calls(self, limit: int) -> list[CallToRate]:
+        rated = exists().where(CallRating.call_record_id == CallRecordModel.id)
+        rows = self._session.scalars(
+            select(CallRecordModel).where(~rated).order_by(CallRecordModel.id).limit(limit)
+        )
+        return [
+            CallToRate(
+                record_id=r.id,
+                from_msisdn=r.from_msisdn,
+                to_msisdn=r.to_msisdn,
+                started_at=_utc(r.started_at),
+                answered_at=_utc_or_none(r.answered_at),
+                ended_at=_utc(r.ended_at),
+            )
+            for r in rows
+        ]
+
+    def is_ratel_number(self, msisdn: str) -> bool:
+        found = self._session.scalar(
+            select(Line.line_id).where(
+                Line.msisdn == msisdn, Line.state != LineState.TERMINATED.value
+            )
+        )
+        return found is not None
+
+    def first_tariff(self) -> TariffEvent | None:
+        event = VoiceTariffEvent
+        following = aliased(event)
+        withdrawn = exists().where(
+            following.revision == event.revision + 1, following.action == "withdraw"
+        )
+        row = self._session.scalar(
+            select(event)
+            .where(event.action == "approve", event.effective_at.is_not(None), ~withdrawn)
+            .order_by(event.effective_at, event.revision)
+            .limit(1)
+        )
+        return _event(row) if row else None
+
+    def save_rating(self, record_id: int, rated: Rated) -> None:
+        self._session.add(
+            CallRating(
+                call_record_id=record_id,
+                seconds=rated.seconds,
+                rate_kobo_per_min=rated.rate_kobo_per_min,
+                rated_kobo=rated.rated_kobo,
+                tariff_revision=rated.tariff_revision,
+            )
+        )
+        self._session.flush()
+
+
+class SqlCallRouteRepository:
+    """Names the carrier of calls made before the route was kept (ADR 0023)."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def without_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...]
+    ) -> RouteBackfill:
+        r = CallRecordModel
+        rows = self._session.execute(
+            select(r.end_reason, func.count())
+            .where(*_old_outgoing(start, end, prefixes))
+            .group_by(r.end_reason)
+        )
+        return RouteBackfill({reason: int(calls) for reason, calls in rows})
+
+    def name_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...], route: str
+    ) -> int:
+        r = CallRecordModel
+        ids = select(r.id).where(*_old_outgoing(start, end, prefixes)).scalar_subquery()
+        changed = self._session.execute(
+            update(r)
+            .where(r.id.in_(ids))
+            .values(route_attempts=route, route=route)
+            .execution_options(synchronize_session=False)
+        )
+        return int(type_cast(Any, changed).rowcount or 0)
+
+
+def _epoch(at: InstrumentedAttribute[Any]) -> ColumnElement[int]:
+    return cast(func.extract("epoch", at), BigInteger)
+
+
+def _old_outgoing(
+    start: datetime, end: datetime, prefixes: tuple[str, ...]
+) -> list[ColumnElement[bool]]:
+    """What the S-CSCF hands to the trunk gateway: from one of ours to a whole Nigerian number of
+    another network. A misdialled number never left the IMS, so it names no carrier."""
+    r = CallRecordModel
+    return [
+        r.started_at >= start,
+        r.started_at < end,
+        r.route.is_(None),
+        _call_type(prefixes) == CallType.OUTGOING.value,
+        func.length(r.to_msisdn) == 13,
+        r.to_msisdn.startswith("234", autoescape=True),
+    ]
+
+
+def _wanted_calls(wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[ColumnElement[bool]]:
+    r = CallRecordModel
+    where: list[ColumnElement[bool]] = [r.started_at >= wanted.start, r.started_at < wanted.end]
+    if wanted.end_reasons:
+        where.append(r.end_reason.in_(wanted.end_reasons))
+    if wanted.call_type is not None:
+        where.append(_call_type(prefixes) == wanted.call_type.value)
+    if wanted.no_route:
+        where.append(r.route.is_(None))
+    elif wanted.route is not None:
+        where.append(r.route == wanted.route)
+    if wanted.number is not None:
+        where.append(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+    elif wanted.number_end is not None:
+        where.append(
+            or_(
+                r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                r.to_msisdn.endswith(wanted.number_end, autoescape=True),
+            )
+        )
+    elif wanted.number_start is not None:
+        where.append(
+            or_(
+                r.from_msisdn.startswith(wanted.number_start, autoescape=True),
+                r.to_msisdn.startswith(wanted.number_start, autoescape=True),
+            )
+        )
+    return where
+
+
+def _call_lines(prefixes: tuple[str, ...]) -> Any:
+    """Each call with its type, its rating and the money taken for it, where there is any."""
+    r, rating, charge = CallRecordModel, CallRating, CallCharge
+    return (
+        select(
+            r,
+            _call_type(prefixes),
+            rating.seconds,
+            rating.rate_kobo_per_min,
+            rating.rated_kobo,
+            rating.tariff_revision,
+            charge.charged_kobo,
+        )
+        .select_from(r)
+        .outerjoin(rating, rating.call_record_id == r.id)
+        .outerjoin(charge, charge.call_record_id == r.id)
+    )
+
+
+def _call_line(
+    c: CallRecordModel,
+    kind: str,
+    seconds: int | None,
+    rate: int | None,
+    rated: int | None,
+    revision: int | None,
+    charged: int | None,
+) -> CallLine:
+    answered = _utc_or_none(c.answered_at)
+    ended = _utc(c.ended_at)
+    return CallLine(
+        call_id=c.call_id,
+        from_msisdn=c.from_msisdn,
+        to_msisdn=c.to_msisdn,
+        type=CallType(kind),
+        started_at=_utc(c.started_at),
+        answered_at=answered,
+        ended_at=ended,
+        end_reason=c.end_reason,
+        sip_code=c.sip_code,
+        route=c.route,
+        route_attempts=c.route_attempts,
+        seconds=answered_seconds(answered, ended) if seconds is None else seconds,
+        rate_kobo_per_min=rate,
+        rated_kobo=rated,
+        tariff_revision=revision,
+        charged_kobo=charged,
+    )

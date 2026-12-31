@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
     ratel_link_base_url: str = "http://127.0.0.1:4010"
     ratel_link_api_key: SecretStr | None = None
+    # The NIN check for KYC (BIA, decided 2026-12-14). Each lookup is charged to the BIA wallet.
+    # Unset: the check is off and RatelDesk says so.
+    bia_base_url: str = "https://verifyapi.bia.com.ng"
+    bia_api_key: SecretStr | None = None
     # No default. Unset (or empty, or the CHANGE_ME placeholder) means the usage API refuses every
     # request, and outside local and test the app refuses to start (see app/main.py).
     meter_api_key: SecretStr | None = None
@@ -26,6 +30,15 @@ class Settings(BaseSettings):
     # is not used yet unredeemable by PIN alone. Kept like the other keys, outside the database and
     # its backups. Unset: RatelDesk cannot print cards, and a PIN alone is not accepted.
     voucher_pin_key: SecretStr | None = None
+    # Separate LTE merchant. No fallback to VoIP or another provider.
+    lte_opay_mode: Literal["off", "sandbox", "live"] = "off"
+    lte_opay_merchant_id: SecretStr | None = None
+    lte_opay_public_key: SecretStr | None = None
+    lte_opay_private_key: SecretStr | None = None
+    lte_opay_transfer: bool = False
+    lte_opay_ussd_banks: dict[str, str] = {}
+    lte_pay_origin: str = "https://pay.ratelplus.net.ng"
+
     # Paystack, the first payment gateway (decision 6; OPay after the demo). Payments stay switched
     # off, and their routes answer 503, until the key, the page to return to and the email domain
     # are all set. The key is a secret: only ever in the env file, never in Git or a log.
@@ -42,6 +55,9 @@ class Settings(BaseSettings):
 
     # The staff cookie is sent over HTTPS only. Off for local and test, where there is no TLS.
     staff_cookie_secure: bool = True
+    # Existing Ratel Week (3 GB, 7 days) plan used as the network profile for new SIMs.
+    # Omit to leave the existing paid flow in place until rollout.
+    welcome_plan_id: int = Field(default=0, ge=0)
     # VAT in basis points (750 = 7.5%), recorded as its own ledger entry on every purchase.
     # TODO(finance): the rate is finance's to confirm (decision 7).
     vat_rate_bps: int = Field(default=750, ge=0, le=10_000)
@@ -60,6 +76,11 @@ class Settings(BaseSettings):
     # A number in them is a Ratelplus number for call rates and texts even without a line in
     # RatelBSS, as SIMs put straight into the HSS have none. Empty: only live lines count.
     ratel_number_prefixes: str = ""
+    # SIMs with no line in RatelBSS (test SIMs put straight into the HSS) that may still call other
+    # networks once call charging is on, as 234-form numbers, comma separated. Every other such SIM
+    # is refused off-net then: nobody would pay the carrier for its calls (ADR 0018). Before
+    # CALL_CHARGING_FROM it changes nothing.
+    offnet_unbilled_callers: str = ""
     # The network page (ADR 0014). Each network VM's collector key, as host=key pairs, comma
     # separated: core-cp=..., core-up=..., voice=... A key names its VM, so one VM cannot report for
     # another. Unset: every report is refused and the page shows every VM as silent.
@@ -67,6 +88,7 @@ class Settings(BaseSettings):
     # eNB sites by name, so the page says "Bayero" and not an address: Name=address,address;Name=...
     # Real addresses live only in the settings file on bss-app, never in this repository.
     network_sites: str = ""
+    welcome_attach_key: SecretStr | None = None
 
     @field_validator("call_charging_from", mode="before")
     @classmethod
@@ -117,6 +139,14 @@ class Settings(BaseSettings):
         if self.paystack_secret_key is None:
             return None
         value = self.paystack_secret_key.get_secret_value().strip()
+        return None if value in ("", "CHANGE_ME") else value
+
+    @property
+    def bia_api_key_value(self) -> str | None:
+        """The BIA key for the NIN check, or None when it is unset, empty or the placeholder."""
+        if self.bia_api_key is None:
+            return None
+        value = self.bia_api_key.get_secret_value().strip()
         return None if value in ("", "CHANGE_ME") else value
 
     @property

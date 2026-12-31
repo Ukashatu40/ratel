@@ -2,8 +2,9 @@
 
 `POST /v1/lines/{line_id}/purchases` (contract `bss_buy_offer`). The wallet is debited, VAT is its
 own ledger entry, and the line gets an allowance bucket; a line that was out of data or expired
-comes back by itself on the rating job's next run. RatelPay cannot call this: it is a staff
-session route, and letting an anonymous caller spend a customer's wallet is a decision for the PRD.
+comes back at once (`restore_after_purchase`), or on the rating job's next run if that fails.
+RatelPay cannot call this: it is a staff session route, and letting an anonymous caller spend a
+customer's wallet is a decision for the PRD.
 
 The Idempotency-Key is required and becomes the ledger reference, so a repeat returns the first
 purchase and changes nothing; the same key for a different price is refused.
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
+from app.bss_lines.services.plan_change import PlanNotOnSale
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import PurchaseScope
 from app.bss_money.services import purchase
@@ -64,6 +66,7 @@ def buy(
             scope,
             line_id=line_id,
             kind=body.offer_kind,
+            staff_id=_staff.staff_id,
             offer_id=body.offer_id,
             reference=f"desk:{idempotency_key}",
             now=now_utc(request),
@@ -73,7 +76,7 @@ def buy(
         raise ApiError(404, "not_found", "No such line.") from None
     except purchase.LineCannotBuy:
         raise ApiError(409, "conflict", "This line cannot buy in its current state.") from None
-    except purchase.OfferNotAvailable:
+    except (purchase.OfferNotAvailable, PlanNotOnSale):
         raise ApiError(409, "conflict", "That plan or bundle is not on sale.") from None
     except purchase.ReferenceReused:
         raise ApiError(
@@ -85,6 +88,9 @@ def buy(
             "insufficient_funds",
             f"The wallet is {exc.shortfall_kobo} kobo short of the price.",
         ) from None
+    # Data back now, not at the next rating run. It never fails the purchase (rating_job.py).
+    if not result.replayed:
+        request.app.state.restore_line_now(line_id, now_utc(request))
     return PurchaseOut(
         price_kobo=result.price_kobo,
         net_kobo=result.net_kobo,

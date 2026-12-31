@@ -122,6 +122,23 @@ bss app.meter_api.reconcile_cli --from 1793620800 --to 1793624400 --network-tota
 Exit 0 within 1%, exit 1 outside it, exit 2 if it could not run. Take both snapshots just after a 5-minute
 boundary, and wait for the agent's post after the end snapshot before comparing, or the last interval is missing. The record the agent posts at a boundary is for the interval that just ended, so a window `[from, to)` rounded down from the snapshot times holds exactly the traffic between the snapshots. Records stored before 2026-11-09 are labelled one interval late: do not compare windows over them.
 
+## The data gate (ADR 0016)
+
+`ratel-gate.service` on core-up is the same agent with `--mode gate`: it stops the internet of the
+lines bss-app lists (`GET /v1/data-blocks`) by keeping the `blocked` set of `inet ratel_gate` equal
+to their addresses. Calls and texts are never touched. Install and modes: deploy/core-up/README.md.
+
+| Symptom | Likely cause | What to do |
+| ------- | ------------ | ---------- |
+| A customer with a bundle cannot browse | Their line is `expired` or out of data in RatelDesk, or the address belongs to another line | Check the line state; `sudo nft list set inet ratel_gate blocked`. To unblock everyone at once: set `METER_AGENT_GATE_MODE=off` and restart `ratel-gate.service`. A flush by hand (`sudo nft flush set inet ratel_gate blocked`) lasts only until the next pass, within 30 seconds |
+| An expired line still browses | Mode is `off` or `report`, the line has no address in RatelLink's assignments (`meter.gate.unresolved`), or the agent cannot read bss-app (`meter.gate.kept`) | `journalctl -u ratel-gate.service --since "10 min ago"` |
+| `meter.gate.nft_failed` | The table is not loaded | `sudo systemctl start ratel-gate-nft.service` |
+| `meter.gate.blocks_refused` with 401 or 403 | The key differs from bss-app's `METER_API_KEY`, or nginx does not list core-up for `/v1/data-blocks` | Same checks as for `/v1/usage` |
+
+Log events: `meter.gate.applied` (mode, blocked, allowed), `meter.gate.report` (would_block, lines,
+unresolved), `meter.gate.kept` (reason), `meter.gate.unresolved`, `meter.gate.nft_failed`. Counts
+only, never IMSIs or addresses.
+
 ## Recovery
 
 1. Check configuration and permissions:

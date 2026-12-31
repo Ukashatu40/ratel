@@ -51,6 +51,7 @@ class StateStore:
                     "to_msisdn": c.to_msisdn,
                     "started_at": c.started_at,
                     "answered_at": c.answered_at,
+                    "route": c.route,
                 }
                 for key, c in state.open_calls.items()
             },

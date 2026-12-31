@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from ..domain import CallRecord, UsageRecord
+from ..domain import CallRecord, LiveCall, UsageRecord
 
 
 class UsageRepository(Protocol):
@@ -68,5 +68,14 @@ class CallRepository(Protocol):
         """Calls with `from_time <= started_at <= to_time`, oldest first, at most `limit`.
 
         With `msisdn`, only calls that number made or received.
+        """
+        ...
+
+    def replace_live_calls(
+        self, calls: Sequence[LiveCall], taken_at: datetime, received_at: datetime
+    ) -> bool:
+        """These are the calls going on now: the ones kept before are gone.
+
+        False, and nothing changes, when a report as new as this one is kept already.
         """
         ...

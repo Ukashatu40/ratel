@@ -26,13 +26,14 @@ Owner: Software team (project lead). TODO: confirm host details and how deployme
 | `ratel-app.service` | The app. Runs as the unprivileged user `ratelbss`, no capabilities, listens on `127.0.0.1:8000` |
 | `ratel-app.env.example` | The app's settings, with placeholders |
 | `ratel-rating.service`, `.timer` | The rating job every five minutes (usage, out of data, restore, and renewal if turned on) |
-| `ratel-calls.service`, `.timer` | Call charging every minute: calls paid from airtime and the SMS after each one (off until `CALL_CHARGING_FROM` is set) |
+| `ratel-calls.service`, `.timer` | The call job every minute. It rates every call (what it costs under the tariff of its start, no money taken, ADR 0023), and charges calls from airtime with the SMS after each one (charging is off until `CALL_CHARGING_FROM` is set) |
 | `ratel-ledger-check.service`, `.timer` | The nightly check that every wallet equals its ledger |
 | `ratel-pgbackup.sh`, `ratel-pgbackup.service`, `.timer` | The nightly dump of the PostgreSQL database, kept on the VM (see "Backups") |
 | `postgres-roles.sql` | The two database roles: an owner for migrations, and a runtime role that cannot change the schema |
 | `nginx/ratel-app.conf.example` | A TLS reverse proxy template. RatelDesk (static files, office and VPN only) and the public paths: the RatelPay page (`/pay`, one static file from the release), the three calls the page makes, and Paystack's webhook |
 | `nginx/add-pay-page-and-desk.py` | Brings a live nginx config made from an older template up to date: adds the RatelPay page and RatelDesk blocks and changes nothing else |
 | `nginx/make-desk-public.py` | Serves RatelDesk publicly under its own name (decision 61): first a plain-HTTP server for the certificate check, then, once the certificate exists, the name, the certificate and no address list on the Desk, sign-in and the staff API. Every other path keeps its addresses ([runbook](../../docs/runbooks/desk-public-domain.md)) |
+| `nginx/add-staff-password-path.py` | Gives `/v1/auth/password` (a new staff member choosing a password, ADR 0020) the sign-in path's rate limit in the live file, in every server that has a sign-in block |
 | `nginx/ratel-pay-key.conf.example` | The one line that adds the redemption key (`PAY_API_KEY`) to that public path. Real file: root-owned, never committed |
 
 ## Layout on bss-app
@@ -142,7 +143,7 @@ needed), PostgreSQL 16 (the version CI tests against) and Redis 7. On another OS
    The proxy serves `/var/www/ratel-desk` (the link) to the office range and the VPN only. To go back to the previous
    release, point the link at its folder again. Old folders are never deleted by these steps. The Desk calls the API
    on the host it is served from, so it needs no setting. Open `https://<host>/` from inside the range and sign in with a
-   staff account (`staff_cli create`). From outside the range the answer is 403, which is right.
+   staff account (step 10 makes the first; an admin adds the rest under Staff & Audit). From outside the range the answer is 403, which is right.
 
 9. **The timers** (after the app answers `healthz` and the migrations are done). Copy the six files, check them, and
    enable the timers (not the services, which the timers start):
@@ -208,6 +209,25 @@ previous release in `/opt/ratel-app/releases/` (`sudo ln -sfn <old release> /opt
 Old releases are never deleted by the script. A code rollback changes no data. **A migration is not undone by
 pointing at an old release:** `alembic downgrade -1` refuses to drop tables that hold rows, so restore from a
 backup instead.
+
+## Giving back the data APN (once, ADR 0016 step 5)
+
+Until the release of 2026-12-11 the state machine removed the data APN (`ratelplus.net`) when a line expired or ran
+out on a plan that stops, and Open5GS then refused the phone's whole attach ("Emergency calls only"). Run this once,
+**only after the data gate on core-up is in `enforce`** (deploy/core-up/README.md) and this release is installed:
+otherwise the expired lines get their internet back for free.
+
+```bash
+sudo -u ratelbss env PYTHONPATH=/opt/ratel-app/current/services \
+  bash -c 'set -a; . /etc/ratel-app/ratel-app.env; set +a; exec "$@"' _ \
+  /opt/ratel-app/current/venv/bin/python -m app.bss_lines.data_repair_cli            # counts only
+# then the same line with --apply at the end
+```
+
+It sends RatelLink `/data` with the plan's speeds for every line in service (`slow` for one out of data on a plan that
+slows, `full` for the rest) and leaves suspended and terminated lines alone. Safe to repeat. It prints counts and line
+ids, never an IMSI. A line RatelLink refuses (listed with its status) is usually one deleted from the HSS by the old
+`/deactivate` rule: buy it a plan in RatelDesk. Phones pick the APN up at their next attach (airplane mode toggle).
 
 ## Verification
 

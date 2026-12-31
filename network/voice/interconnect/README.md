@@ -12,7 +12,7 @@ Out (one of our lines calls an MTN number, say):
 2. the S-CSCF sees a Nigerian number outside our IMS block and sends the call to its dispatcher
    set 1, the trunk gateway's IMS side (`172.22.0.1:5070`);
 3. the trunk gateway (`trunk` container) checks the caller is one of our numbers and is allowed
-   off-net (`OFFNET_ALLOWED_CALLERS`), turns both numbers into `+234...` with `user=phone`, puts the
+   off-net (the RatelDesk per-line setting), turns both numbers into `+234...` with `user=phone`, puts the
    caller in `P-Asserted-Identity`, removes the IMS-only headers, and asks the trunk rtpengine to
    offer the carrier G.711 A-law only;
 4. the call leaves the voice VM's public address for the carrier.
@@ -20,11 +20,17 @@ Out (one of our lines calls an MTN number, say):
 In (an MTN number calls one of ours):
 
 1. the carrier sends the call to the voice VM's public address, port 5060; only its signalling
-   addresses get through the firewall and the trunk gateway;
-2. the trunk gateway accepts only numbers in our IMS block, sends the call to the I-CSCF as
-   `tel:<msisdn>` (the identity the HSS knows), with the caller as `+234...`, and asks the trunk
+   addresses get through the firewall and the trunk gateway. ICN sends inbound calls from a
+   different address than the one we send to (2026-12-11), so `TRUNK_CARRIER_SIP_B` is that
+   inbound address; a call from an address not listed is dropped and the caller hears silence;
+2. the trunk gateway accepts only numbers in our IMS block (`+234206473...`, `0206473...`,
+   `206473...`, and ICN's own `+0206473...`), sends the call to the I-CSCF as
+   `tel:<msisdn>` (the identity the HSS knows), with the caller as `+234...` (ICN sends a
+   Nigerian caller as ten digits), and asks the trunk
    rtpengine to offer the phone AMR-WB and AMR only;
-3. I-CSCF, S-CSCF, P-CSCF, phone, as for any call to one of our lines.
+3. I-CSCF, S-CSCF, P-CSCF, phone, as for any call to one of our lines. The S-CSCF had refused
+   every `tel:` request for a registered user with `403 Forbidden - Domain not served` (its `else`
+   sat on the wrong `if`); fixed 2026-12-11. First inbound call through: 2026-12-11, MTN to 455.
 
 The trunk rtpengine (`rtpengine_trunk`) converts between the phones' AMR-WB or AMR and the
 carrier's G.711 A-law. It is the stack's rtpengine image plus Debian's `libavcodec-extra59` (the
@@ -51,7 +57,7 @@ our address. Only the first carrier is configured here.
 | `../stack/trunk/trunk_init.sh` | fills the placeholders from `.env`, checks the config with `kamailio -c`, starts it |
 | `../stack/rtpengine-trunk/Dockerfile` | the trunk rtpengine image (`ratel_rtpengine_trunk`) |
 | `../stack/ratel-ims.yaml` | the two services, both on the host's network |
-| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `OFFNET_ALLOWED_CALLERS`, the audio port range |
+| `../stack/env.example` | `TRUNK_IMS_IP`, `TRUNK_CARRIER_SIP_A` and `_B`, `TRUNK_CARRIER_NAME_A` and `_B`, `TRUNK_POLICY_URL`, the audio port range |
 | `../stack/scscf/dispatcher.list` | dispatcher set 1: the trunk gateway |
 | `apply-scscf-offnet.py` | puts the S-CSCF rule (phase B) into `~/docker_open5gs/scscf/kamailio_scscf.cfg`; safe to run again |
 | `trunk-firewall.sh` | the firewall table `inet ratel_trunk`, loaded at boot by `ratel-trunk-nft.service` |
@@ -75,8 +81,11 @@ done off-peak.
    If `diff` prints anything, stop: the VM has a change the repository does not, and the two
    services must be added by hand.
 3. Add to `~/docker_open5gs/.env` (real values; `.env` never leaves the VM): `TRUNK_IMS_IP=172.22.0.1`,
-   `TRUNK_CARRIER_SIP_A=` and `TRUNK_CARRIER_SIP_B=` (the carrier's signalling addresses),
-   `OFFNET_ALLOWED_CALLERS=` (the test numbers, `234206473XXXX` separated by commas),
+   `TRUNK_CARRIER_SIP_A=` (where calls out go) and `TRUNK_CARRIER_SIP_B=` (where the carrier's
+   calls in come from; for ICN not the same address),
+   `TRUNK_CARRIER_NAME_A=` and `TRUNK_CARRIER_NAME_B=` (what each is called on call records, see
+   [`../call-route/`](../call-route/)),
+   `TRUNK_POLICY_URL=https://<desk-host>/v1/pay/calls/interconnect`,
    `TRUNK_RTP_PORT_MIN=40000`, `TRUNK_RTP_PORT_MAX=40999`.
 4. Firewall: `sudo sh ~/ratel-ussd/network/voice/interconnect/trunk-firewall.sh` (shows the rules and
    checks them), then the same with `--apply`. Before anything listens on port 5060.
@@ -107,11 +116,22 @@ done off-peak.
    once. Check with `docker exec scscf kamcmd ulscscf.showimpu tel:<msisdn>`.
 4. Test from an allowed test phone: dial a mobile number as `0803...` and as `+234803...`.
 
-### Opening it to every line
+### Managing outgoing access
 
-Only after call charging is live on bss-app (`CALL_CHARGING_FROM`) and the off-net rates are set:
-`OFFNET_ALLOWED_CALLERS=all` in `.env`, then `docker compose -f ratel-ims.yaml up -d --no-deps trunk`.
-That restarts the trunk gateway only (calls in progress through it are dropped; nothing else is).
+An admin opens **Lines → line → Overview → Outgoing interconnect** and confirms On or Off.
+New lines start off. The next outgoing off-net call uses the recorded setting. Existing calls,
+incoming calls, on-net service and SMS do not consult this setting. Changes are audited.
+An expired data bundle is fine. A suspended line cannot use a grant. A new assignment of a
+number requires a new grant. While voice charging is off, the operator still bears carrier costs.
+
+Install the database migration, billing API and exact voice-only nginx location first. Import
+the previous finite caller list once over a private pipe into `interconnect_access`, binding
+each number to its existing line. Reserve a null line ID only for verified network-only SIMs.
+Check the exact set and a negative case from the voice host before switching the gateway at idle.
+Keep the old config privately for rollback and reconcile any later Desk changes before reuse.
+The old `OFFNET_ALLOWED_CALLERS` option in ADR 0018 is superseded. No wildcard is supported.
+A failed policy check returns 503 for new outbound off-net calls. Monitor the voice-to-Desk
+HTTPS path. The separate prepaid check and `CALL_CHARGING_FROM` remain independent.
 
 ## Rollback
 
@@ -131,6 +151,13 @@ None of these touches the phones' calls between our lines.
 - `sudo nft list table inet ratel_trunk`: the drop counters grow when strangers knock on 5060.
 - `docker logs trunk 2>&1 | grep -E "trunk: (off-net|call from|refused)"`: one line per call, with
   the last four digits of our number only.
+- `docker logs trunk 2>&1 | grep "trunk: ended"`: one line per call that failed, saying how it
+  ended. "far side answered 503 Service Unavailable (...)" is a refusal, with the carrier's own
+  Reason when it sent one. "no reply at all from the far side" is silence: the carrier never
+  answered and the 10 second timer ran out. "no final answer in time after a provisional reply" is
+  a call that started and then hung. A cancelled call logs nothing. A carrier's 503 reaches the
+  S-CSCF as "500 Service Unavailable", because a proxy never passes a 503 on, so that is what the
+  call records and the NOC's Calls tab show for it.
 - The audio: on the first real call, note the carrier's media address (the `c=` line in its SDP,
   `docker logs rtpengine_trunk`) and narrow the firewall's audio ports to it.
 

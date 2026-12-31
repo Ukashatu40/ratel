@@ -57,7 +57,7 @@ cassettes/
 .DS_Store
 Thumbs.db
 *.swp
-
+.claude
 # Source documents with internal details (the Build Plan) are shared privately, not in Git.
 # See docs/source/README.md.
 docs/source/*.pdf

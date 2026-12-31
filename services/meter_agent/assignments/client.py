@@ -102,6 +102,10 @@ class HttpAssignmentCache:
             )
             return False
 
+    def addresses(self) -> dict[str, str]:
+        """A copy of address -> IMSI from the last successful refresh (the data gate uses it)."""
+        return dict(self._cache)
+
     def imsi_for(self, ue_ip: str) -> str | None:
         """Return the IMSI mapped to ue_ip, or None if unknown."""
         return self._cache.get(ue_ip)

@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 
+from app.bss_lines.domain.welcome import AIRTIME_KOBO, DATA_GB, VALIDITY_DAYS
+
 SMS_LIMIT = 160
 _MSISDN = re.compile(r"^234[0-9]{10}$")
 
@@ -17,6 +19,15 @@ _MSISDN = re.compile(r"^234[0-9]{10}$")
 class SmsKind(StrEnum):
     WELCOME = "welcome"  # once per line, after activation
     CALL = "call"  # after each charged call: duration, cost, balance
+    DATA_LOW = "data_low"  # a fifth or less of the data left (bss_money/domain/data_warnings.py)
+    DATA_FINISHED = "data_finished"  # the data ran out
+    PLAN_ENDING = "plan_ending"  # the plan ends within a day
+    PLAN_ENDED = "plan_ended"  # the plan ended
+    RENEW_LOW = "renew_low"
+    RENEW_ENDING = "renew_ending"
+    RENEW_SHORT = "renew_short"
+    TOP_UP = "top_up"  # money added to the wallet (voucher, payment, manual credit)
+    PURCHASE = "purchase"  # a plan or bundle bought (desk, 555, RatelPay, auto-renew)
 
 
 def national_number(msisdn: str) -> str:
@@ -33,7 +44,13 @@ def check_text(text: str) -> str:
     return text
 
 
-def welcome_text(msisdn: str) -> str:
+def welcome_text(msisdn: str, *, welcome: bool = False) -> str:
+    if welcome:
+        return check_text(
+            f"Welcome to Ratelplus! {national_number(msisdn)} includes {DATA_GB} GB "
+            f"for {VALIDITY_DAYS} days from first connection and N{AIRTIME_KOBO // 100} airtime. "
+            "Text MENU to 555 for options."
+        )
     return check_text(
         f"Welcome to Ratelplus! Your number is {national_number(msisdn)}. "
         "Text MENU to 555 for balance, bundles and top-up."

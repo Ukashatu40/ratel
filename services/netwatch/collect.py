@@ -3,13 +3,17 @@ parsing is tested without a network VM.
 
 Each VM's report holds only the counters bss-app accepts from it (app/network_watch/domain):
 core-cp the core's counters and the eNBs with an S1 connection, the voice VM the IMS counters, every
-VM the state of its services. A number that cannot be read is sent as null, never guessed.
+VM the state of its services and of the routes it must have (NETWATCH_ROUTES). A number that cannot
+be read is sent as null, never guessed.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
+import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 Run = Callable[[Sequence[str]], str]  # runs a command, returns its standard output
 Fetch = Callable[[str], str]  # GETs a URL, returns the body
@@ -111,6 +115,80 @@ def container_states(text: str) -> list[dict[str, str]]:
     return sorted(found, key=lambda s: s["name"])
 
 
+def parse_routes(text: str) -> list[tuple[str, str, str]]:
+    """`NETWATCH_ROUTES`: `ims-pool=10.46.0.0/16,192.0.2.43;other=...` -> (name, network, gateway).
+
+    The routes this VM must have for the service to work, each to a network through one gateway.
+    A malformed entry raises ValueError, so a typo is found at the first dry run, not as a route
+    that is silently never checked.
+    """
+    routes: list[tuple[str, str, str]] = []
+    for part in filter(None, (p.strip() for p in text.split(";"))):
+        name, sep, rest = part.partition("=")
+        network, comma, gateway = rest.partition(",")
+        name, network, gateway = name.strip(), network.strip(), gateway.strip()
+        if not sep or not comma or not name or not _SERVICE_NAME.match(f"route:{name}"):
+            raise ValueError("NETWATCH_ROUTES: each route is name=network,gateway")
+        try:
+            network = str(ipaddress.IPv4Network(network))
+            gateway = str(ipaddress.IPv4Address(gateway))
+        except ValueError:
+            raise ValueError(f"NETWATCH_ROUTES: {name} is not network,gateway") from None
+        routes.append((name, network, gateway))
+    return routes
+
+
+def _read_routes() -> str:
+    # The unit forbids capset, which some versions of ip invoke even for a read.
+    # This is the main IPv4 table of our network namespace. No subprocess or privileges.
+    return Path("/proc/net/route").read_text(encoding="ascii")
+
+
+def _ipv4(field: str) -> ipaddress.IPv4Address:
+    # Linux prints the four address bytes as a native-endian hexadecimal word.
+    if not re.fullmatch(r"[0-9a-fA-F]{8}", field):
+        raise ValueError("invalid IPv4 route field")
+    return ipaddress.IPv4Address(int(field, 16).to_bytes(4, sys.byteorder))
+
+
+def route_state(table: str | None, network: str, gateway: str) -> str:
+    """Check the lowest-metric exact route. Never infer health from a default route."""
+    lines = table.splitlines() if table else []
+    header = "Iface Destination Gateway Flags RefCnt Use Metric Mask".split()
+    if not lines or lines[0].split()[:8] != header:
+        return "unknown"
+    target = ipaddress.IPv4Network(network)
+    best: int | None = None
+    matches: set[bool] = set()
+    for line in lines[1:]:
+        if not line.strip():
+            continue
+        fields = line.split()
+        if (
+            len(fields) < 8
+            or not re.fullmatch(r"[0-9a-fA-F]+", fields[3])
+            or not fields[6].isdigit()
+        ):
+            return "unknown"
+        try:
+            destination, via, mask = map(_ipv4, (fields[1], fields[2], fields[7]))
+            flags, metric = int(fields[3], 16), int(fields[6])
+        except ValueError:
+            return "unknown"
+        if destination != target.network_address or mask != target.netmask:
+            continue
+        if best is None or metric < best:
+            best = metric
+            matches.clear()
+        if metric == best:
+            # RTF_UP and RTF_GATEWAY must both be set, RTF_REJECT must be clear.
+            usable = flags & 0x3 == 0x3 and not flags & 0x200
+            matches.add(usable and str(via) == gateway)
+    if len(matches) > 1:  # equally preferred routes disagree
+        return "unknown"
+    return "active" if matches == {True} else "inactive"
+
+
 def _safe(read: Callable[[], str]) -> str | None:
     try:
         return read()
@@ -123,7 +201,15 @@ def _metrics(fetch: Fetch, url: str) -> dict[str, int]:
     return {} if body is None else prometheus(body)
 
 
-def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) -> dict[str, object]:
+def gather(
+    role: str,
+    conf: dict[str, str],
+    run: Run,
+    fetch: Fetch,
+    now: int,
+    *,
+    read_routes: Callable[[], str] = _read_routes,
+) -> dict[str, object]:
     """One report for this VM, in the shape POST /v1/network/reports takes."""
     if role not in ROLES:
         raise ValueError(f"NETWATCH_ROLE must be one of {', '.join(ROLES)}")
@@ -134,6 +220,10 @@ def gather(role: str, conf: dict[str, str], run: Run, fetch: Fetch, now: int) ->
     if units:
         states = _safe(lambda: run(["systemctl", "is-active", *units]))
         services += unit_states(units, states or "")
+    routes = parse_routes(conf.get("NETWATCH_ROUTES") or "")
+    table = _safe(read_routes) if routes else None
+    for name, network, gateway in routes:
+        services.append({"name": f"route:{name}", "state": route_state(table, network, gateway)})
     if role == "core-cp":
         s1 = _safe(lambda: run(["ss", "-Hn", "--sctp"]))
         report["enbs"] = None if s1 is None else s1_peers(s1)

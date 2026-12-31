@@ -22,6 +22,9 @@ def _validate_non_negative_int(v: Any) -> int:
 NonNegativeInt = Annotated[int, BeforeValidator(_validate_non_negative_int), Field(ge=0)]
 
 
+SipCode = Annotated[int, BeforeValidator(_validate_non_negative_int), Field(ge=100, le=699)]
+
+
 class UsageRecordSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -62,12 +65,45 @@ class CallRecordSchema(BaseModel):
     )
     ended_at: NonNegativeInt = Field(..., description="Unix epoch seconds, UTC.")
     end_reason: EndReason = Field(...)
+    sip_code: SipCode | None = Field(
+        default=None, description="The network's own code for the outcome."
+    )
+    route_attempts: str | None = Field(
+        default=None,
+        max_length=96,
+        pattern=r"^[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?(,[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?){0,5}$",
+        description=(
+            "The carriers the call was offered to, in order, each with its own final code once "
+            "it gave one. The last carried or ended the call. Null for a call that touched none."
+        ),
+    )
 
 
 class CallBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     records: list[CallRecordSchema] = Field(..., min_length=1, max_length=5000)
+
+
+class LiveCallSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    call_id: str = Field(..., pattern=r"^[!-~]{1,128}$")
+    from_msisdn: str = Field(..., pattern=r"^[!-~]{1,32}$")
+    to_msisdn: str = Field(..., pattern=r"^[!-~]{1,32}$")
+    started_at: NonNegativeInt
+    answered_at: NonNegativeInt
+
+
+class LiveCallsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    taken_at: NonNegativeInt
+    calls: list[LiveCallSchema] = Field(..., max_length=5000)
+
+
+class LiveCallsKept(BaseModel):
+    kept: bool
 
 
 class CallListResponse(BaseModel):

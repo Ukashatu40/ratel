@@ -171,3 +171,69 @@ def test_nothing_is_logged_that_is_a_number_or_a_call_id(
     text = " ".join(r.getMessage() + str(r.__dict__) for r in ours)
     for secret in ("secret-call-id", "2348000000001", "08000000002", "2348000000002"):
         assert secret not in text
+
+
+def test_the_calls_still_going_on_are_sent_after_the_finished_ones(tmp_path: Path) -> None:
+    order: list[str] = []
+    lists: list[tuple[dict[str, object], int]] = []
+
+    def post(batch: object) -> bool:
+        order.append("finished")
+        return True
+
+    def live(report: dict[str, object], count: int) -> bool:
+        order.append("live")
+        lists.append((report, count))
+        return False  # refused, as by an API that is not updated yet: the pass still succeeds
+
+    source = FakeSource(
+        [
+            row("acc", 1, "INVITE", 200, "c1", T + 6, T),
+            row("acc", 2, "INVITE", 200, "c2", T + 9, T + 2),
+            row("missed", 1, "INVITE", 603, "c3", T + 9, T),
+        ],
+        [row("acc", 3, "BYE", 200, "c1", T + 66), row("acc", 4, "BYE", 200, "c2", T + 70)],
+    )
+    a = CallAgent(
+        source, post, Spool(tmp_path / "spool"), StateStore(tmp_path / "state"), send_live=live
+    )
+    a.run_once(NOW)
+    assert order == ["finished", "live"]
+    report, count = lists[0]
+    assert count == 2 and report["taken_at"] == NOW
+    assert report["calls"] == [
+        {
+            "call_id": "c2",
+            "from_msisdn": "2348000000001",
+            "to_msisdn": "2348000000002",
+            "started_at": T + 2,
+            "answered_at": T + 9,
+        },
+        {
+            "call_id": "c1",
+            "from_msisdn": "2348000000001",
+            "to_msisdn": "2348000000002",
+            "started_at": T,
+            "answered_at": T + 6,
+        },
+    ]
+    a.run_once(NOW + 60)
+    assert lists[1] == ({"taken_at": NOW + 60, "calls": []}, 0)  # nobody talking is said too
+    assert Spool(tmp_path / "spool").pending() == []
+
+
+def test_when_the_export_fails_no_list_is_sent_so_the_page_says_it_does_not_know(
+    tmp_path: Path,
+) -> None:
+    class Broken:
+        def fetch(self, *_: int) -> tuple[list[CallRow], int]:
+            raise RuntimeError("export failed")
+
+    lists: list[object] = []
+    a = CallAgent(
+        Broken(), FakePoster(), Spool(tmp_path / "spool"), StateStore(tmp_path / "state"),
+        send_live=lambda report, count: bool(lists.append(report)),
+    )  # fmt: skip
+    with pytest.raises(RuntimeError):
+        a.run_once(NOW)
+    assert lists == []

@@ -9,6 +9,7 @@ Starts the service with a fake payments API, runs whole USSD sessions and checks
 import json
 import os
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -27,6 +28,32 @@ BOUNDARY = "ratelboundary"
 class FakePay(BaseHTTPRequestHandler):
     redeems: ClassVar[list] = []  # the bodies of the redeem calls
     calls: ClassVar[list] = []
+    plans: ClassVar[list] = []
+    balance: ClassVar[dict] = {
+        "balance_kobo": 123450,
+        "data_bytes_left": 2_500_000_000,
+        "data_valid_to": 1795996800,
+        "bundles": [
+            dict(name="Ratel Week", data_bytes_left=1_000_000_000, valid_to=1795908600),
+            dict(name="Ratel Plus", data_bytes_left=1_500_000_000, valid_to=1795996800),
+        ],
+    }
+    offers: ClassVar[list] = [
+        {
+            "bundle_id": 7,
+            "name": "Weekly 3GB",
+            "price_kobo": 60000,
+            "data_bytes": 3_000_000_000,
+            "validity_days": 7,
+        },
+        {
+            "bundle_id": 4,
+            "name": "Daily 500MB",
+            "price_kobo": 10000,
+            "data_bytes": 500_000_000,
+            "validity_days": 1,
+        },
+    ]
 
     def log_message(self, *a):
         pass
@@ -39,27 +66,21 @@ class FakePay(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    renewal = dict(  # noqa: RUF012 (shared simulated server state)
+        plan_id=6, name="Ratel Week", price_kobo=70000, enabled=False, version=0, can_enable=True
+    )
+
     def do_GET(self):
         FakePay.calls.append(("GET", self.path, self.headers.get("Authorization")))
-        if self.path.endswith("/balance"):
-            return self._send(
-                200,
-                {
-                    "balance_kobo": 123450,
-                    "data_bytes_left": 2_500_000_000,
-                    "data_valid_to": 1795996800,
-                },
-            )  # 30 Nov 2026
-        if self.path in ("/v1/pay/bundles?channel=sms", "/v1/pay/bundles?channel=ussd"):
-            return self._send(
-                200,
-                {
-                    "bundles": [
-                        {"bundle_id": 7, "name": "Weekly 3GB", "price_kobo": 60000},
-                        {"bundle_id": 4, "name": "Daily 500MB", "price_kobo": 10000},
-                    ]
-                },
-            )
+        if self.path.endswith("/balance?include_renewal=true"):
+            return self._send(200, {"renewal": FakePay.renewal})
+        if self.path.endswith("/balance?include_bundles=true"):
+            return self._send(200, FakePay.balance)
+        if self.path in (
+            "/v1/pay/bundles?channel=sms&include_plans=true",
+            "/v1/pay/bundles?channel=ussd&include_plans=true",
+        ):
+            return self._send(200, {"bundles": FakePay.offers, "plans": FakePay.plans})
         if self.path == "/v1/pay/airtime":
             return self._send(
                 200,
@@ -84,7 +105,19 @@ class FakePay(BaseHTTPRequestHandler):
                     "checkout_url": "https://checkout.paystack.com/abc123",
                 },
             )
+        if self.path.endswith("/balance"):
+            if body["version"] != FakePay.renewal["version"]:
+                return self._send(409, {})
+            FakePay.renewal.update(enabled=body["enabled"], version=body["version"] + 1)
+            return self._send(200, FakePay.renewal)
         if self.path.endswith("/purchases"):
+            if "plan_id" in body:
+                plan = next((p for p in FakePay.plans if p["plan_id"] == body["plan_id"]), None)
+                if not plan or body.get("expected_price_kobo") != plan["price_kobo"]:
+                    return self._send(409, {"error": {"code": "conflict"}})
+                return self._send(
+                    200, {"name": plan["name"], "balance_kobo": 40000, "replayed": False}
+                )
             if body["bundle_id"] == 7 and body["channel"] == "sms":
                 return self._send(
                     409, {"error": {"code": "insufficient_funds", "message": "short"}}
@@ -288,8 +321,21 @@ def run(env_extra):
         stderr=subprocess.STDOUT,
         text=True,
     )
-    time.sleep(1)
-    return proc
+    # On a CPU-limited test server the first UDP request can arrive before bind().
+    # Wait for the relevant listener, keeping the actual call and SMS timeouts intact.
+    marker = b"listening on tcp " if env.get("SMS_PORT") else b"listening on udp "
+    deadline = time.monotonic() + 10
+    startup = b""
+    while select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+        chunk = os.read(proc.stdout.fileno(), 4096)
+        if not chunk:
+            break
+        startup += chunk
+        if marker in startup:
+            return proc
+    proc.kill()
+    proc.communicate()
+    raise RuntimeError(f"Test service failed to start: {startup.decode(errors='replace')}")
 
 
 class FakeSmsc(BaseHTTPRequestHandler):
@@ -464,6 +510,200 @@ def sms_case(msisdn, text):
     return status, None
 
 
+def bundle_balances(me):
+    original = FakePay.balance
+    before = len(FakePay.calls)
+    try:
+        # A single aggregate expiry from an older server would be misleading.
+        FakePay.balance = {k: v for k, v in original.items() if k != "bundles"}
+        assert sms_case(me, "BAL")[1]["text"] == "Airtime N1,234.50. Total data 2.5GB"
+        FakePay.balance = dict(original, bundles=[], data_bytes_left=0, data_valid_to=None)
+        assert "No data bundle" in sms_case(me, "1")[1]["text"]
+        rows = [
+            dict(name=f"Test {n} " + "x" * 40, data_bytes_left=500_000_000, valid_to=1795996800)
+            for n in range(1, 10)
+        ]
+        FakePay.balance = dict(original, bundles=rows, data_bytes_left=4_500_000_000)
+        sms = []
+        for page in range(1, 10):
+            status, sent = sms_case(me, f" BaLaNcE  {page} ")
+            text = sent["text"]
+            assert status == 200 and text.isascii() and len(text) <= 160
+            sms.append(text)
+            if not text.endswith("for more"):
+                break
+            assert f"Send BAL {page + 1} for more" in text
+        assert "No more" in sms_case(me, "BAL 99")[1]["text"]
+        screens = session("*123#", ["1"] + ["9"] * 9)[1:]
+        assert screens[-1][0] == "BYE" and len(screens) > 1
+        assert all(len(text) <= 182 for _, text in screens)
+        for pages in (sms, [text for _, text in screens]):
+            combined = " ".join(pages)
+            assert re.findall(r"Test (\d+) ", combined) == [str(i) for i in range(1, 10)]
+            assert combined.count("500MB expires 30 Nov 01:00 WAT") == 9
+        assert all(call[0] == "GET" for call in FakePay.calls[before:])
+        print("   ok  balance pages, no data, old billing, no purchases")
+    finally:
+        FakePay.balance = original
+
+
+def sms_listing_tests(me):
+    """Reading the menu and all pages must never buy anything."""
+    before = len(FakePay.calls)
+    original = FakePay.offers
+    try:
+        # One offer on sale. No reference to a second bundle, even in the help text.
+        weekly = dict(original[0], name="Weekly 2GB", data_bytes=2_000_000_000, price_kobo=100_000)
+        FakePay.offers = [weekly]
+        status, sent = sms_case(me, "bUnDLeS")
+        assert status == 200 and sent["text"] == (
+            "To buy data with airtime, reply with a code. \r\n\r\n"
+            "BUNDLE 1 - 2GB for 7 days, N1,000."
+        )
+        # Long names should not push the purchase code or the price out of one SMS.
+        FakePay.offers = [
+            dict(weekly, name="x" * 80, bundle_id=i, price_kobo=i * 100_000)
+            for i in range(6, 0, -1)
+        ]
+        codes = []
+        for page, command in enumerate(("DATA", " mOrE   2 ", "MORE 3"), 1):
+            status, sent = sms_case(me, command)
+            reply = sent["text"]
+            assert status == 200 and len(reply) <= 160 and reply.isascii()
+            assert not reply.endswith("...")
+            assert reply.endswith(f"More? Send MORE {page + 1}.") == (page < 3)
+            codes.extend(re.findall(r"BUNDLE (\d+) - 2GB for 7 days, N(\d+),000\.", reply))
+        assert codes == [(str(i), str(i)) for i in range(1, 7)]
+        for command in ("MORE 0", "MORE 4"):
+            status, sent = sms_case(me, command)
+            assert status == 200 and sent["text"].startswith("No such page.")
+        assert all(call[0] == "GET" for call in FakePay.calls[before:])
+        print("   ok  one and six offers, complete pages, no purchase while browsing")
+        return 0
+    except (AssertionError, TypeError, KeyError):
+        print("   FAIL SMS bundle listing or unexpected purchase")
+        return 1
+    finally:
+        FakePay.offers = original
+
+
+def plan_tests(me):
+    """Go through the real SMS and USSD listeners with overlapping IDs and multiple pages."""
+    before = len(FakePay.calls)
+    old = FakePay.offers
+    amounts = [
+        (1, 1, 200),
+        (3, 7, 700),
+        (3, 30, 1000),
+        (5, 30, 1250),
+        (10, 30, 2400),
+        (15, 30, 3500),
+        (30, 30, 6000),
+        (75, 30, 12000),
+        (1000, 30, 25000),
+    ]
+    FakePay.plans = [
+        dict(
+            plan_id=n,
+            name=f"Plan {n}",
+            data_bytes=gb * 10**9,
+            price_kobo=price * 100,
+            validity_days=days,
+        )
+        for n, (gb, days, price) in enumerate(amounts, 5)
+    ]
+    FakePay.offers = []
+
+    def reply(text, who=me):
+        status, sent = sms_case(who, text)
+        assert status == 200 and sent and sent["to"] == who
+        answer = sent["text"]
+        assert len(answer) <= 160 and answer.isascii() and not answer.endswith("...")
+        return answer
+
+    def orders():
+        return [c for c in FakePay.calls[before:] if c[0] == "POST"]
+
+    def code():
+        match = re.search(r"YES ([0-9]{6})", reply("pLaN 6"))
+        assert match
+        return match[1]
+
+    try:
+        page = reply("bundles")
+        assert reply("pLaNs") == page
+        rows = []
+        for i in range(1, 11):
+            rows.extend(int(n) for n in re.findall(r"PLAN ([0-9]+) -", page))
+            if "Send MORE" not in page:
+                break
+            assert page.endswith(f"MORE {i + 1}.")
+            page = reply(f"more {i + 1}")
+        assert rows == list(range(5, 14))
+        assert "No bundle" in reply("BUNDLE 6")
+        assert "unavailable" in reply("PLAN 4")
+        assert "No matching" in reply("YES")
+        first = code()
+        assert "No matching" in reply("YES " + first, "2348000000905")
+        assert "cancelled" in reply("no")
+        assert "No matching" in reply("YES " + first)
+        assert not orders()
+        second = code()
+        confirmation = "yEs " + second
+        assert reply(confirmation).startswith("Plan 6 is active")
+        assert "No matching" in reply(confirmation)
+        assert len(orders()) == 1 and orders()[0][2] == {
+            "channel": "sms",
+            "plan_id": 6,
+            "expected_price_kobo": 70000,
+            "auto_renew": False,
+        }
+        assert "1TB" in reply("PLAN 13")
+        FakePay.plans[-1]["price_kobo"] += 1
+        pending = reply("PLAN 13")
+        FakePay.plans[-1]["price_kobo"] -= 1
+        assert "declined" in reply("YES " + re.search(r"YES ([0-9]{6})", pending)[1])
+        FakePay.offers = old
+        assert "PLAN asks first. BUNDLE buys now." in reply("plans")
+        assert "Daily 500MB is active" in reply("BUNDLE 1")
+        assert orders()[-1][2] == {"bundle_id": 4, "channel": "sms"}
+        FakePay.offers = []
+        # Session indexes refer to the displayed page. 9 and 0 navigate without charging.
+        n = len(orders())
+        pages = session("*123#", ["3", "9", "0", "2", "0"])
+        assert pages[-1][1] == "Purchase cancelled. No charge." and len(orders()) == n
+        assert "3GB, 7 days, N700" in pages[1][1] and pages[1] == pages[3]
+        pages = session("*123#", ["3", "9", "9", "3", "1"])
+        assert all(len(t) <= 182 for _, t in pages)
+        assert "1TB, 30 days, N25,000" in pages[-2][1] and "Confirm" in pages[-2][1]
+        assert pages[-1][1].startswith("Plan 13 is active")
+        assert len(orders()) == n + 1 and orders()[-1][2] == {
+            "channel": "ussd",
+            "plan_id": 13,
+            "expected_price_kobo": 2500000,
+            "auto_renew": False,
+        }
+        assert "OFF" in reply("sTaTuS")
+        on = re.search(r"ON (\d{6})", reply("renew  On"))[1]
+        assert "No matching" in reply("YES " + on)
+        assert "ON." in reply("on " + on)
+        assert "ON." in session("*123#", ["5", "0"])[1][1]
+        assert "OFF." in session("*123#", ["5", "1"])[-1][1]
+        assert "ON." in session("*123#", ["5", "2", "1"])[-1][1]
+        pending = code()
+        assert "OFF." in reply("sToP")
+        assert "No matching" in reply("AUTO " + pending)
+        assert "ON." in reply("auto " + code()) and orders()[-1][2]["auto_renew"]
+        assert "ON." in session("*123#", ["3", "2", "2"])[-1][1] and orders()[-1][2]["auto_renew"]
+        print(
+            "   ok  nine plans, SMS confirmation, replay, prices, USSD navigation and cancellation"
+        )
+        return 0
+    finally:
+        FakePay.plans = []
+        FakePay.offers = old
+
+
 def sms_tests():
     failures = 0
     smsc = HTTPServer(("127.0.0.1", 17090), FakeSmsc)
@@ -478,18 +718,43 @@ def sms_tests():
         }
     )
     me = "2348000000902"
+    menu = [
+        "Ratelplus 555",
+        "BAL - Balance",
+        "BUY 500 - Top up",
+        "PLANS - Buy data",
+        "CARD PIN - Recharge",
+        "Auto-renewal",
+        "STATUS / STOP / RENEW ON",
+    ]
+
+    def complete_menu(answer):
+        return answer == " \r\n\r\n".join(menu) and answer.replace("\r\n", "") == " ".join(menu)
+
     cases = [
-        ("menu", lambda a: a.startswith("Ratelplus 555\nBAL")),
-        ("bal", lambda a: a == "Airtime N1,234.50. Data 2.5GB until 30 Nov"),
-        ("Buy 500", lambda a: a == "Pay N500 at https://checkout.paystack.com/abc123"),
+        ("menu", complete_menu),
+        ("MENU", complete_menu),
+        (" \tMeNu\r\n", complete_menu),
+        ("hElP", complete_menu),
+        (
+            "bAl",
+            lambda a: (
+                a == "Airtime N1,234.50. Total data 2.5GB \r\n\r\n"
+                "Ratel Week 1GB expires 29 Nov 00:30 WAT \r\n\r\n"
+                "Ratel Plus 1.5GB expires 30 Nov 01:00 WAT"
+            ),
+        ),
+        ("bUy   500", lambda a: a == "Pay N500 at https://checkout.paystack.com/abc123"),
         ("BUY 20", lambda a: a.startswith("The amount must be between")),
         (
             "bundles",
             lambda a: (
-                a == "Bundles\n1 Daily 500MB N100\n2 Weekly 3GB N600\nReply BUNDLE and the number"
+                a == "To buy data with airtime, reply with a code. \r\n\r\n"
+                "BUNDLE 1 - 500MB for 1 day, N100. \r\n\r\n"
+                "BUNDLE 2 - 3GB for 7 days, N600."
             ),
         ),
-        ("bundle 1", lambda a: a == "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
+        ("bUnDlE  1", lambda a: a == "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
         ("BUNDLE 2", lambda a: a.startswith("Not enough airtime")),
         ("BUNDLE 9", lambda a: a.startswith("No bundle with that number")),
         (
@@ -498,13 +763,15 @@ def sms_tests():
         ),
         ("*12345678901234567890*11111111111111#", lambda a: a == "This card cannot be used."),
         # ADR 0015: the 16 digit PIN alone, with or without the word CARD, spaces or not
-        ("CARD 1234 5678 9012 3452", lambda a: a.startswith("Recharge of N500.00 successful")),
+        ("cArD 1234 5678 9012 3452", lambda a: a.startswith("Recharge of N500.00 successful")),
         ("1234567890123452", lambda a: a.startswith("Recharge of N500.00 successful")),
         ("card 9999 9999 9999 9999", lambda a: a.startswith("That PIN does not look right")),
-        ("card 123", lambda a: a.startswith("Send CARD and the 16-digit PIN")),
-        ("hello there & more = 100%", lambda a: a.startswith("Sorry, that is not a 555 command.")),
+        ("card 123", lambda a: "16-digit PIN" in a and a.endswith("send just the PIN.")),
+        ("hello there & more = 100%", lambda a: "Reply MENU" in a and "BAL" in a),
     ]
     try:
+        failures += sms_listing_tests(me)
+        failures += plan_tests(me)
         for text, check in cases:
             status, sent = sms_case(me, text)
             ok = (
@@ -514,9 +781,12 @@ def sms_tests():
                 and sent.get("to") == me
                 and check(sent.get("text", ""))
                 and len(sent["text"]) <= 160
+                and sent["text"].isascii()
+                and not sent["text"].endswith("...")
             )
             print(f"   {'ok ' if ok else 'FAIL'} {text!r} -> {sent and sent.get('text')!r}")
             failures += not ok
+        bundle_balances(me)
         alone = [r for r in FakePay.redeems if r.get("pin") == "1234567890123452"]
         ok = len(alone) == 2 and all("card_number" not in r for r in alone)
         print(f"   {'ok ' if ok else 'FAIL'} a PIN alone is sent without a card number")
@@ -608,7 +878,8 @@ def main():
         print("  ", t)
         assert t[0] == (
             "INFO",
-            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy a bundle\n4. Recharge card",
+            "Ratelplus\n1. My balance\n2. Buy airtime\n3. Buy data\n4. Recharge card"
+            "\n5. Manage auto-renewal",
         )
         assert t[1][0] == "BYE" and "not available yet" in t[1][1]
     except AssertionError as e:
@@ -621,9 +892,15 @@ def main():
     print("== with the payments API")
     proc = run({"RATEL_PAY_URL": "http://127.0.0.1:18080", "RATEL_PAY_KEY_FILE": keyfile})
     cases = [
-        ("*123#", ["1"], "Airtime N1,234.50. Data 2.5GB until 30 Nov"),
+        (
+            "*123#",
+            ["1"],
+            "Airtime N1,234.50. Total data 2.5GB\n"
+            "Ratel Week 1GB expires 29 Nov 00:30 WAT\n"
+            "Ratel Plus 1.5GB expires 30 Nov 01:00 WAT",
+        ),
         ("*123#", ["2", "3"], "Pay N500 at https://checkout.paystack.com/abc123"),
-        ("*123#", ["3", "1"], "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
+        ("*123#", ["3", "1", "1"], "Daily 500MB is active until 25 Nov. Airtime left N1,134.50"),
         (
             "*123#",
             ["4", "12345678901234567890*22222222222222"],

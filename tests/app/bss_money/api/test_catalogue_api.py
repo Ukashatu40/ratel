@@ -151,9 +151,12 @@ def test_settings_stay_inside_the_gateway_and_every_change_is_audited(admin: Tes
     below = admin.put("/v1/catalogue/settings", json={**good, "card_min_kobo": 5_000})
     assert below.status_code == 422
     assert "gateway" in below.text
+    # A legacy settings form cannot publish new call prices outside the approval workflow.
+    assert admin.put("/v1/catalogue/settings", json=good).status_code == 422
+    good.update(voice_onnet_kobo_per_min=1000, voice_offnet_kobo_per_min=2000)
     saved = admin.put("/v1/catalogue/settings", json=good)
     assert saved.status_code == 200, saved.text
-    assert saved.json()["voice_onnet_kobo_per_min"] == 800
+    assert saved.json()["voice_onnet_kobo_per_min"] == 1000
     assert admin.get("/v1/catalogue").json()["settings"]["airtime_presets_kobo"] == [10_000, 50_000]
 
     _create(admin, WEEKLY, "k1")
@@ -162,7 +165,96 @@ def test_settings_stay_inside_the_gateway_and_every_change_is_audited(admin: Tes
     assert items[0]["actor"] == "admin@example.test"
     assert items[0]["reason"] == "launch price list"
     assert "600.00 naira" in items[0]["detail"]
-    assert "voice_onnet_kobo_per_min 1000 -> 800" in items[1]["detail"]
+    assert "voice_onnet_kobo_per_min" not in items[1]["detail"]
     assert "sms_onnet_kobo 200 -> 250" in items[1]["detail"]
     negative = admin.put("/v1/catalogue/settings", json={**good, "sms_onnet_kobo": -1})
     assert negative.status_code == 422
+
+
+TARIFF = "/v1/catalogue/voice-tariffs"
+DRAFT = {"revision": 0, "action": "draft", "onnet": 500, "offnet": 1000, "reason": "Trial"}
+APPROVE = {"revision": 1, "action": "approve", "approval_ref": "TEST-ONLY", "reason": "Trial"}
+
+
+def test_voice_tariffs_are_separate_and_conditional(admin: TestClient, agent: TestClient) -> None:
+    initial = admin.get(TARIFF).json()
+    assert initial["charging_from"] is None and initial["history"] == []
+    assert agent.get(TARIFF).status_code == 200
+    assert agent.put(TARIFF, json=DRAFT).status_code == 403
+    original = admin.get("/v1/catalogue").json()["settings"]
+    result = admin.put(TARIFF, json=DRAFT)
+    assert result.status_code == 200, result.text
+    assert (result.json()["onnet"], result.json()["offnet"]) == (1000, 2000)
+    assert len(admin.put(TARIFF, json=DRAFT).json()["history"]) == 1
+    assert admin.put(TARIFF, json={**DRAFT, "onnet": 501}).status_code == 409
+    for invalid in (
+        {"approval_ref": " "},
+        {"onnet": 650},
+        {"effective_at": 1},
+        {"reason": " "},
+        {"charging_from": 1},
+    ):
+        assert admin.put(TARIFF, json={**APPROVE, **invalid}).status_code == 422
+    assert agent.put(TARIFF, json=APPROVE).status_code == 403
+    for _ in range(2):
+        status = admin.put(TARIFF, json=APPROVE).json()
+        assert (status["onnet"], status["offnet"]) == (500, 1000)
+        assert status["active"]["approval_ref"] == "TEST-ONLY"
+        assert status["charging_from"] is None and len(status["history"]) == 2
+    assert (
+        admin.put(TARIFF, json={"revision": 2, "action": "withdraw", "reason": "late"}).status_code
+        == 422
+    )
+    assert (
+        admin.put("/v1/catalogue/settings", json={**original, "reason": "stale"}).status_code == 422
+    )
+    current = admin.get("/v1/catalogue").json()["settings"]
+    assert current == {
+        **original,
+        "voice_onnet_kobo_per_min": 500,
+        "voice_offnet_kobo_per_min": 1000,
+    }
+    changed = admin.put(
+        "/v1/catalogue/settings", json={**current, "sms_onnet_kobo": 250, "reason": "SMS"}
+    )
+    assert changed.status_code == 200
+    assert admin.get(TARIFF).json()["onnet"] == 500
+    audit = admin.get("/v1/catalogue/audit").json()["items"]
+    assert [a["action"] for a in audit] == ["update_settings", "voice_approve", "voice_draft"]
+    assert "1000/2000" in audit[1]["detail"] and "500/1000" in audit[1]["detail"]
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.25, "500", True, 2147483648, None])
+def test_voice_rate_requires_positive_integer_kobo(admin: TestClient, bad: object) -> None:
+    for key in ("onnet", "offnet"):
+        assert admin.put(TARIFF, json={**DRAFT, key: bad}).status_code == 422
+    assert not admin.get(TARIFF).json()["history"]
+
+
+def test_schedule_withdraw_and_change_at_boundary(factory: sessionmaker[Session]) -> None:
+    from datetime import UTC, datetime
+
+    now = 1800000000
+    app = make_app(factory, lambda: datetime.fromtimestamp(now, UTC))
+    admin = signed_in(app, add_staff(factory, "admin"))
+    assert admin.put(TARIFF, json=DRAFT).status_code == 200
+    assert admin.put(TARIFF, json={**APPROVE, "effective_at": now + 10}).json()["active"] is None
+    assert admin.put(TARIFF, json={**DRAFT, "revision": 2}).status_code == 422
+    assert (
+        admin.put(TARIFF, json={"action": "withdraw", "reason": "Delay", "revision": 2}).status_code
+        == 200
+    )
+    now += 11
+    assert admin.get(TARIFF).json()["active"] is None
+    assert admin.put(TARIFF, json={**DRAFT, "revision": 3}).status_code == 200
+    assert admin.put(TARIFF, json={**DRAFT, "revision": 4, "onnet": 720}).status_code == 200
+    assert admin.put(TARIFF, json={**APPROVE, "revision": 4}).status_code == 409
+    assert (
+        admin.put(TARIFF, json={**APPROVE, "revision": 5, "effective_at": now + 10}).status_code
+        == 200
+    )
+    now += 9
+    assert admin.get(TARIFF).json()["onnet"] == 1000
+    now += 1
+    assert admin.get(TARIFF).json()["onnet"] == 720
+    assert admin.get(TARIFF).json()["charging_from"] is None

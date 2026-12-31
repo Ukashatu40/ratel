@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
+
+from app.bss_lines.domain.nin_match import NimcIdentity
 
 
 class DuplicateStaff(Exception):
@@ -31,6 +33,18 @@ class StaffRecord:
     active: bool
     failed_logins: int
     locked_until: datetime | None
+    created_at: datetime
+    last_sign_in_at: datetime | None = None
+    setup_pending: bool = False
+    setup_code_expires_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StaffEvent:
+    """The first history row of an account change, found again by its Idempotency-Key."""
+
+    staff_id: int
+    request_hash: str
 
 
 @dataclass(frozen=True)
@@ -50,7 +64,15 @@ class StaffRepository(Protocol):
         """The account with this (already normalised) email. `lock` holds it for the transaction."""
         ...
 
-    def by_id(self, staff_id: int) -> StaffRecord | None: ...
+    def by_id(self, staff_id: int, *, lock: bool = False) -> StaffRecord | None: ...
+
+    def by_setup_code(self, code_hash: str) -> StaffRecord | None:
+        """The account holding this setup code, locked for the transaction."""
+        ...
+
+    def lock_active_admins(self) -> list[StaffRecord]:
+        """Every active admin, locked in one fixed order, so account changes take turns."""
+        ...
 
     def all_staff(self) -> list[StaffRecord]: ...
 
@@ -60,7 +82,29 @@ class StaffRepository(Protocol):
 
     def clear_failures(self, staff_id: int) -> None: ...
 
-    def set_password_hash(self, staff_id: int, password_hash: str) -> None: ...
+    def record_sign_in(self, staff_id: int, now: datetime) -> None: ...
+
+    def set_password_hash(self, staff_id: int, password_hash: str) -> None:
+        """Also clears a lockout and any setup code."""
+        ...
+
+    def set_setup_code(self, staff_id: int, code_hash: str, expires_at: datetime) -> None: ...
+
+    def add_event(
+        self,
+        staff_id: int,
+        *,
+        action: str,
+        actor: str,
+        reason: str = "",
+        detail: str = "",
+        request_key: str | None = None,
+        request_hash: str | None = None,
+    ) -> None:
+        """Append to the history of this account."""
+        ...
+
+    def event_by_key(self, request_key: str) -> StaffEvent | None: ...
 
     def set_active(self, staff_id: int, active: bool) -> None: ...
 
@@ -92,6 +136,9 @@ class CustomerRecord:
     address: str
     kyc_status: str
     blocked: bool
+    date_of_birth: date | None = None
+    state_of_origin: str | None = None
+    lga: str | None = None
 
 
 class CustomerRepository(Protocol):
@@ -105,6 +152,9 @@ class CustomerRepository(Protocol):
         id_number: str,
         address: str,
         kyc_status: str,
+        date_of_birth: date | None = None,
+        state_of_origin: str | None = None,
+        lga: str | None = None,
     ) -> CustomerRecord: ...
 
     def get_customer(self, customer_id: int) -> CustomerRecord | None: ...
@@ -117,6 +167,16 @@ class CustomerRepository(Protocol):
 
     def add_audit(self, customer_id: int, *, action: str, actor: str, reason: str) -> None:
         """Append to the customer's history. Never edited afterwards."""
+        ...
+
+    def last_audit_at(self, customer_id: int, action: str) -> datetime | None:
+        """When the customer's history last had this action (UTC), or None."""
+        ...
+
+    def save_nimc_record(
+        self, customer_id: int, record: NimcIdentity, *, date_of_birth: date, matched_at: datetime
+    ) -> None:
+        """Keep NIMC's matched record for the customer, replacing an earlier one."""
         ...
 
 
@@ -159,7 +219,7 @@ class SimRecord:
 class CatalogRepository(Protocol):
     def plans_on_sale(self) -> Sequence[PlanRecord]: ...
 
-    def free_sims(self, limit: int) -> Sequence[SimRecord]: ...
+    def free_sims(self, limit: int, suffix: str | None = None) -> Sequence[SimRecord]: ...
 
     def free_numbers(self, limit: int) -> Sequence[str]: ...
 
@@ -175,6 +235,8 @@ class LineRecord:
     state: str
     state_before_suspension: str | None
     expires_at: datetime | None
+    router_device: bool = False
+    pending_welcome_bytes: int = 0
 
 
 class LineSalesRepository(Protocol):
@@ -191,7 +253,14 @@ class LineSalesRepository(Protocol):
         ...
 
     def add_line(
-        self, *, customer_id: int, iccid: str, imsi: str, msisdn: str, plan_id: int
+        self,
+        *,
+        customer_id: int,
+        iccid: str,
+        imsi: str,
+        msisdn: str,
+        plan_id: int,
+        router_device: bool = False,
     ) -> LineRecord:
         """A new line in `awaiting_activation`."""
         ...
@@ -216,7 +285,7 @@ class CustomerRow:
 class LineRow:
     line_id: int
     customer_id: int
-    customer_name: str
+    customer_name: str | None  # None when the reader may not see names
     iccid: str
     imsi: str
     msisdn: str
@@ -224,6 +293,7 @@ class LineRow:
     plan_name: str
     state: str
     expires_at: datetime | None
+    pending_welcome_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -263,9 +333,13 @@ class DeskReadRepository(Protocol):
         ...
 
     def list_lines(
-        self, *, q: str, state: str | None, offset: int, limit: int
+        self, *, q: str, state: str | None, offset: int, limit: int, with_names: bool
     ) -> tuple[list[LineRow], int, dict[str, int]]:
-        """A page, the total matching, and the count per `state` for `q` alone."""
+        """A page, the total matching, and the count per `state` for `q` alone.
+
+        Without `with_names` the customer's name is None and `q` does not match on it: a search
+        that found a line by name would give the name away.
+        """
         ...
 
     def line_history(

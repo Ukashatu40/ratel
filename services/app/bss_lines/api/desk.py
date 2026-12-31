@@ -9,14 +9,16 @@ transaction rolls back on any error, which is what a half-finished sale needs.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy.orm import Session
 
-from app.bss_lines.api.deps import get_db, require
+from app.bss_lines.api.deps import get_db, get_settings, require
 from app.bss_lines.domain.staff import Permission, Role
+from app.bss_lines.domain.welcome import AIRTIME_KOBO, eligible_profile
 from app.bss_lines.repositories.desk_ports import (
     CustomerRecord,
     DuplicateCreate,
@@ -32,6 +34,7 @@ from app.bss_lines.repositories.desk_sql import (
     SqlReplayRepository,
 )
 from app.bss_lines.services import catalog, customers, line_sales
+from app.config import Settings
 from common.errors import ApiError
 from common.timeutil import to_epoch
 
@@ -56,6 +59,11 @@ class CreateCustomerRequest(BaseModel):
     id_number: str = Field(min_length=1, max_length=20, repr=False)
     address: str = Field(min_length=1, max_length=500)
     kyc_status: str = Field(pattern="^(pending|verified|rejected)$")
+    # Needed for the NIN check (name and date of birth, 2026-12-14). Personal data, never logged.
+    date_of_birth: date | None = Field(default=None, repr=False)
+    # For the NCC monthly KYC report: BIA does not return them, so staff type them.
+    state_of_origin: str | None = Field(default=None, min_length=1, max_length=60, repr=False)
+    lga: str | None = Field(default=None, min_length=1, max_length=80, repr=False)
 
 
 class CustomerOut(BaseModel):
@@ -68,6 +76,9 @@ class CustomerOut(BaseModel):
     address: str
     kyc_status: str
     blocked: bool
+    date_of_birth: date | None = None
+    state_of_origin: str | None = None
+    lga: str | None = None
 
 
 class PlanOut(BaseModel):
@@ -99,6 +110,8 @@ class CreateLineRequest(BaseModel):
     iccid: str = Field(min_length=1, max_length=20)
     msisdn: str = Field(pattern=r"^234[0-9]{10}$")
     plan_id: int = Field(ge=1)
+    # A desk phone with WiFi (ADR 0019). Leave out for a handset.
+    router_device: StrictBool = False
 
 
 class LineOut(BaseModel):
@@ -111,6 +124,8 @@ class LineOut(BaseModel):
     state: str
     state_before_suspension: str | None
     expires_at: int | None
+    router_device: bool
+    pending_welcome_bytes: int = 0
 
 
 def _customer_out(c: CustomerRecord) -> CustomerOut:
@@ -136,6 +151,8 @@ def line_out(line: LineRecord) -> LineOut:
         state=line.state,
         state_before_suspension=line.state_before_suspension,
         expires_at=None if line.expires_at is None else to_epoch(line.expires_at),
+        router_device=line.router_device,
+        pending_welcome_bytes=line.pending_welcome_bytes,
     )
 
 
@@ -189,8 +206,14 @@ def get_customer(
     return _customer_out(customer)
 
 
+class WelcomeOffer(BaseModel):
+    plan_id: int
+    airtime_kobo: int
+
+
 class PlanList(BaseModel):
     plans: list[PlanOut]
+    welcome: WelcomeOffer | None = None
 
 
 class SimList(BaseModel):
@@ -206,12 +229,26 @@ class NumberList(BaseModel):
     numbers: list[NumberOut]
 
 
-@router.get("/plans", response_model=PlanList)
+@router.get("/plans", response_model=PlanList, response_model_exclude_unset=True)
 def list_plans(
-    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_CATALOGUE))], session: Db
+    _staff: Annotated[StaffRecord, Depends(require(Permission.READ_CATALOGUE))],
+    session: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PlanList:
     plans = catalog.plans_on_sale(SqlCatalogRepository(session))
-    return PlanList(plans=[_plan_out(p) for p in plans])
+    result = PlanList(plans=[_plan_out(p) for p in plans])
+    if settings.welcome_plan_id > 0:
+        # A configured but invalid profile must not silently turn into a paid sale.
+        result.welcome = next(
+            (
+                WelcomeOffer(plan_id=p.plan_id, airtime_kobo=AIRTIME_KOBO)
+                for p in plans
+                if p.plan_id == settings.welcome_plan_id
+                and eligible_profile(p.state, p.data_bytes, p.validity_days)
+            ),
+            None,
+        )
+    return result
 
 
 @router.get("/stock/sims", response_model=SimList)
@@ -219,8 +256,9 @@ def list_stock_sims(
     _staff: Annotated[StaffRecord, Depends(require(Permission.READ_STOCK))],
     session: Db,
     limit: Limit = 100,
+    suffix: Annotated[str | None, Query(min_length=1, max_length=20, pattern=r"^[0-9]+$")] = None,
 ) -> SimList:
-    sims = catalog.free_sims(SqlCatalogRepository(session), limit)
+    sims = catalog.free_sims(SqlCatalogRepository(session), limit, suffix)
     return SimList(sims=[_sim_out(s) for s in sims])
 
 

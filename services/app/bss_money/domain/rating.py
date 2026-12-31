@@ -30,7 +30,7 @@ from app.bss_money.domain.plans import OnExhaustion, Plan
 class DataDecision(StrEnum):
     STAY = "stay"  # allowance left: the line keeps full speed
     SLOW = "slow"  # exhausted and the plan slows: use the plan's slow speeds
-    CUT = "cut"  # exhausted and the plan stops: data off
+    CUT = "cut"  # exhausted and the plan stops: data stopped by the gate on core-up (ADR 0016)
 
 
 @dataclass(frozen=True)

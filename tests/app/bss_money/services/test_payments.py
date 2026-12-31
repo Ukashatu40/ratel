@@ -10,11 +10,13 @@ import pytest
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app.bss_lines.models.lines import CustomerSms
 from app.bss_money.domain.payments import Outcome
 from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.models.payments import Payment
 from app.bss_money.repositories.ports import PaymentRepositories
 from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlPaymentRepository,
@@ -56,7 +58,10 @@ class Pay:
     def scope(self) -> Iterator[PaymentRepositories]:
         with Session(self.engine) as session, session.begin():
             yield PaymentRepositories(
-                SqlPaymentRepository(session), SqlLedgerRepository(session), SqlLineLookup(session)
+                SqlPaymentRepository(session),
+                SqlLedgerRepository(session),
+                SqlLineLookup(session),
+                SqlCustomerSmsRepository(session),
             )
 
     def start(self, *, key: str = "key-1", msisdn: str = MSISDN, amount: int = 150_000):  # type: ignore[no-untyped-def]
@@ -206,6 +211,11 @@ def test_a_verified_success_credits_the_wallet_exactly_once(pay: Pay) -> None:
         ("top_up", 150_000, f"payment-{row.payment_id}")
     ]  # never the reference
     assert pay.gateway.verified == [reference]  # the second call did not even ask
+    with Session(pay.engine) as session:
+        texts = session.execute(select(CustomerSms.kind, CustomerSms.text)).all()
+    assert [tuple(t) for t in texts] == [
+        ("top_up", "N1,500 added to your Ratelplus line. Balance N1,500. Text MENU to 555.")
+    ]  # once, though settled twice
 
 
 def test_the_provider_is_asked_before_anything_is_credited(pay: Pay) -> None:

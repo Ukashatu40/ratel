@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RatelPay • Recharge your LTE line</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:#eff4fc;color:#102445;font:16px/1.45 system-ui,sans-serif}
+header,main,footer{max-width:536px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:26px 8px 18px}
+.logo{font:bold 28px Arial,sans-serif;letter-spacing:-1.5px;color:#033399;display:flex;align-items:center;gap:9px}
+.logo svg{width:34px;height:34px}
+header small{font-weight:700;color:#365486;letter-spacing:.6px}
+main{background:white;border:1px solid #dce5f3;border-radius:22px;box-shadow:0 9px 35px #1033660b;overflow:hidden}
+h1{font-size:26px;letter-spacing:-.9px;line-height:1.18;margin:0 0 7px}
+h2{font-size:20px;margin:0}
+p{margin:6px 0 12px}small,.note,footer{font-size:14px;color:#4b5d79}
+.intro{position:relative;padding:24px 26px;background:#033399;color:white;isolation:isolate}
+.intro p{font-size:14px;margin:0;color:#e4efff}
+.intro:after{content:"";position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(circle at 107% 130%,transparent 0 10px,#729aff55 11px 12px,transparent 13px 20px);mask-image:linear-gradient(90deg,transparent 52%,#000)}
+form,#result{padding:22px 26px 24px}
+label,.label{font-size:14px;font-weight:650;display:block;margin:0 0 6px}
+input,select,button,a{font:inherit;font-size:16px}
+input,select,button{background:white;border-radius:10px;min-height:48px;color:inherit;border:1px solid #c3d1e7;padding:11px 13px;width:100%}
+input{font-variant-numeric:tabular-nums;letter-spacing:.4px}input::placeholder{color:#697896}
+button{cursor:pointer;font-weight:650}
+button:hover{background:#f3f7ff;border-color:#033399}
+button:disabled{cursor:wait;opacity:.6}
+:focus-visible{outline:3px solid #ffa929;outline-offset:2px}
+.tabs{display:flex;background:#edf2fa;border-radius:12px;padding:4px;margin:20px 0}
+.tabs button{background:none;border:0;font-size:15px;padding:8px 4px;min-height:42px;color:#49607f}
+.tabs [aria-pressed=true]{background:white;box-shadow:0 1px 5px #123f7620;color:#033399}
+#plans{display:grid;gap:9px;max-height:310px;overflow-y:auto;padding:3px}
+#plans button{display:grid;grid-template-columns:1fr auto;gap:1px 10px;text-align:left}
+#plans strong{grid-row:1/3;grid-column:2;align-self:center}
+#plans small{font-weight:450}
+#plans [aria-pressed=true],#quick [aria-pressed=true]{background:#eef5ff;border-color:#033399;color:#033399;box-shadow:inset 0 0 0 1px #033399}
+#quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 18px}
+#quick button{padding:7px 3px;font-size:15px;min-height:42px}
+#methods{margin-top:16px}#bank{margin-top:10px}
+#go,#resume{display:block;text-align:center;text-decoration:none;color:#fff;background:#033399;font-weight:700;padding:15px;border:none;border-radius:11px;margin-top:18px}
+#go:hover,#resume:hover{background:#002770}
+#notice{color:#9e3000;font-size:14px;font-weight:550}
+#notice:empty{margin:0}
+#result{overflow-wrap:anywhere}#instructions{white-space:pre-line;padding:14px;background:#ecf6ff;border-radius:9px;font-weight:600}
+#new{margin-top:12px}
+footer{padding:17px 8px 30px;text-align:center}a{color:#033399;font-size:inherit;font-weight:650}
+@media(max-width:565px){body{padding:0 12px}header{padding:16px 5px}form,.intro,#result{padding:19px 17px}h1{font-size:23px}}
+</style>
+</head>
+<body>
+<header><div class="logo"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" fill="#033399" rx="10"/><path d="M9 26V21M15 26V16M21 26V11M27 26V6" stroke="white" stroke-width="3.7" stroke-linecap="round"/></svg>RatelPay</div><small>RATELPLUS LTE</small></header>
+<main>
+<div class="intro"><h1>Recharge your line</h1><p>Buy airtime or data, even with 0 MB left.</p></div>
+<form id="form" novalidate>
+<label for="phone">Ratel LTE number</label>
+<input id="phone" type="tel" autocomplete="tel" placeholder="0206473XXXX" maxlength="22" required>
+<div class="tabs" role="group" aria-label="Recharge type">
+<button type="button" data-mode="airtime" aria-pressed="true">Airtime</button>
+<button type="button" data-mode="data" aria-pressed="false">Data</button>
+<button type="button" data-mode="voucher" aria-pressed="false">Voucher</button>
+</div>
+<section id="airtime">
+<label for="amount">Amount (₦)</label><input id="amount" type="text" inputmode="numeric" maxlength="7" placeholder="Enter amount">
+<div id="quick"></div>
+</section>
+<section id="data" hidden>
+<div class="label">Choose a one-time bundle</div><div id="plans"></div>
+<p class="note" id="terms">Unused data keeps its original expiry.</p>
+</section>
+<section id="voucher" hidden><label for="pin">16-digit voucher PIN</label>
+<input type="password" inputmode="numeric" maxlength="16" autocomplete="off" id="pin" placeholder="Enter your voucher PIN"></section>
+<section id="methods">
+<label for="method">Pay with</label>
+<select id="method"><option value="checkout">OPay checkout</option></select>
+<select id="bank" aria-label="Select your bank" hidden></select>
+<p id="hint" class="note"></p>
+</section>
+<p id="notice" role="alert"></p>
+<button id="go" type="submit">Continue to OPay</button>
+</form>
+<section id="result" hidden aria-live="polite">
+<h2 id="heading" tabindex="-1"></h2><p id="details"></p>
+<p id="instructions" hidden></p>
+<a id="resume" hidden rel="noreferrer">Open OPay checkout</a>
+<p id="ref" class="note"></p>
+<button id="check" type="button">Check payment</button>
+<button id="new" type="button">New recharge</button>
+</section>
+</main>
+<footer>Have airtime? <a href="sms:555?body=MENU">Text MENU to 555</a> from your Ratel SIM to buy data.</footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const base="/v1/pay/lte/", money=k=>new Intl.NumberFormat("en-NG",{style:"currency",currency:"NGN",minimumFractionDigits:0}).format(k/100);
+let mode="airtime", config, chosen, pending="", timer, tries=0, busy=false, attempt;
+const remember=value=>{pending=value;try{if(value)sessionStorage.setItem("ltePayment",value);else sessionStorage.removeItem("ltePayment")}catch{}};
+const params=new URLSearchParams(location.hash.slice(1));
+if(location.hash||location.search)history.replaceState(null,"","/");
+if(/^0206473\d{4}$/.test(params.get("line")))$("phone").value=params.get("line");
+if(/^[1-9]\d{0,6}$/.test(params.get("amount")))$("amount").value=params.get("amount");
+try{pending=sessionStorage.getItem("ltePayment")||""}catch{}
+function number(){
+ const raw=$("phone").value.trim().replace(/[\s()-]/g,"").replace(/^\+?234/,"0");
+ return /^0206473\d{4}$/.test(raw)?"234"+raw.slice(1):"";
+}
+function message(txt){$("notice").textContent=txt}
+function update(){
+ const method=$("method").value;
+ $("bank").hidden=method!=="ussd";
+ $("hint").textContent=method==="checkout"?
+ ((config?.transfer||Object.keys(config?.banks||{}).length)?"With no data, choose a bank option. OPay checkout may need internet.":"OPay checkout may need internet. With no data, use a voucher or text MENU to 555.") :
+ method==="transfer"?"Get bank details here. Transfer the exact amount before the deadline.":"Dial the code from your bank-linked SIM, where supported.";
+ const k=mode==="airtime"?Number($("amount").value)*100:chosen?.amount_kobo;
+ $("go").textContent=mode==="voucher"?"Redeem voucher":method==="checkout"?
+ (k>0?"Pay "+money(k)+" with OPay":"Continue to OPay"):method==="transfer"?"Get transfer details":"Get bank USSD code";
+ for(const btn of $("quick").children)btn.setAttribute("aria-pressed",Number(btn.value)*100===k);
+ $("terms").textContent=(chosen?.kind==="plan"?"This switches the line to "+chosen.name+" with auto-renewal off. ":"")+"Unused data keeps its original expiry.";
+}
+function switchMode(next){
+ if(busy)return;
+ mode=next;
+ for(const tab of document.querySelectorAll("[data-mode]")){
+  $(tab.dataset.mode).hidden=tab.dataset.mode!==mode;
+  tab.setAttribute("aria-pressed",tab.dataset.mode===mode);
+ }
+ $("methods").hidden=mode==="voucher";$("pin").value="";
+ message("");update();
+}
+for(const tab of document.querySelectorAll("[data-mode]"))tab.onclick=()=>switchMode(tab.dataset.mode);
+for(const n of [200,500,1000,2000,5000,10000]){
+ const b=document.createElement("button");b.type="button";b.value=n;b.textContent=money(n*100);
+ b.onclick=()=>{$("amount").value=n;update()};$("quick").append(b);
+}
+$("amount").oninput=update;$("method").onchange=update;
+function renderOffers(){
+ $("plans").replaceChildren();
+ for(const item of config.offers){
+  const b=document.createElement("button");b.type="button";b.setAttribute("aria-pressed",false);
+  const title=document.createElement("span"),price=document.createElement("strong"),info=document.createElement("small");
+  title.textContent=item.name;price.textContent=money(item.amount_kobo);
+  const gb=item.data_bytes/1e9;
+  info.textContent=(gb>=1000?+(gb/1000).toFixed(2)+" TB":gb>=1?+(gb.toFixed(2))+" GB":+(gb*1000).toFixed(1)+" MB")+" · "+item.days+(item.days===1?" day":" days");
+  b.append(title,price,info);b.onclick=()=>{
+   chosen=item;
+   for(const other of $("plans").children)other.setAttribute("aria-pressed",other===b);
+   message("");update();
+  };$("plans").append(b);
+ }
+ if(!config.offers.length)$("plans").textContent="No bundles are available right now.";
+ if(config.transfer)$("method").add(new Option("OPay bank transfer","transfer"));
+ for(const [code,name] of Object.entries(config.banks))$("bank").add(new Option(name,code));
+ if($("bank").options.length)$("method").add(new Option("Bank USSD via OPay","ussd"));
+ // Let a depleted phone stay on the free host instead of defaulting to an external page.
+ if(config.transfer)$("method").value="transfer";
+ else if($("bank").options.length)$("method").value="ussd";
+ update();
+}
+async function api(path,options={}){
+ const response=await fetch(path,{cache:"no-store",credentials:"omit",...options});
+ const body=await response.json();
+ if(!response.ok&&!body.payment_id)throw Object.assign(new Error(),{status:response.status});
+ return body;
+}
+function show(title,details){
+ $("form").hidden=true;$("result").hidden=false;$("heading").textContent=title;$("details").textContent=details;
+ $("instructions").hidden=$("resume").hidden=$("check").hidden=true;
+}
+function receipt(p,redirect=false){
+ clearTimeout(timer);
+ const paid=p.status==="succeeded";
+ $("ref").textContent="Reference "+p.payment_id;
+ if(paid||p.status==="failed"){
+  remember("");attempt=null;
+  show(paid?(p.kind==="airtime"?"Airtime added":"Data activated"):"Payment unsuccessful",
+   paid?money(p.amount_kobo)+" recharge confirmed. Check your SMS for details.":"If you were debited, contact customer care with this reference before paying again.");
+  return;
+ }
+ show("Awaiting confirmation","If you have already paid, do not pay again. We’ll check automatically.");
+ $("check").hidden=false;
+ const a=p.action;
+ if(a){
+   $("instructions").hidden=false;
+   $("instructions").textContent=a.ussd?"Dial "+a.ussd+" from your bank-linked SIM to pay "+money(p.amount_kobo):
+     a.expires*1000<=Date.now()?"Transfer details expired. Do not send money.":
+     "Transfer "+money(p.amount_kobo)+" to "+a.bank+"\n"+a.account+"\nBefore "+new Date(a.expires*1000).toLocaleTimeString("en-NG",{timeZone:"Africa/Lagos"})+" WAT";
+ }else if(p.checkout_url&&/^https:\/\/(sandboxcashier|cashier)\.opaycheckout\.com\//.test(p.checkout_url)){
+  $("resume").href=p.checkout_url;$("resume").hidden=false;
+  if(redirect){location.assign(p.checkout_url);return}
+ }else $("details").textContent="Payment instructions unavailable. Check status before trying again.";
+ if(tries++<20)timer=setTimeout(poll,5000);
+ else $("details").textContent="If you paid, keep your reference. Check again or contact customer care before paying again.";
+}
+async function poll(){
+ const id=pending;
+ if(!id)return;
+ clearTimeout(timer);
+ $("check").disabled=true;
+ try{const p=await api(base+"orders/"+id);if(id===pending)receipt(p)}
+ catch{if(id===pending){show("Still checking","Keep this reference. If you paid, do not pay again.");
+ $("ref").textContent="Reference "+id;$("check").hidden=false}}
+ finally{$("check").disabled=false}
+}
+$("check").onclick=poll;
+$("new").onclick=()=>{
+ if(pending&&!confirm("This payment might still complete. Start a different recharge?"))return;
+ clearTimeout(timer);remember("");attempt=null;tries=0;
+ $("result").hidden=true;$("form").hidden=false;$("ref").textContent="";message("");
+};
+$("form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;
+ const msisdn=number();
+ if(!msisdn)return message("Enter an 11-digit Ratel LTE number starting with 0206473.");
+ const voucher=mode==="voucher", method=$("method").value;
+ if(voucher&&!/^\d{16}$/.test($("pin").value))return message("Enter all 16 digits of your voucher PIN.");
+ if(!voucher){
+  if(!config)return message("Online payments unavailable. Try a voucher or text MENU to 555.");
+  if(mode==="data"&&!chosen)return message("Choose a data bundle.");
+  if(mode==="airtime"&&!/^[1-9]\d{0,6}$/.test($("amount").value))return message("Enter a whole naira amount.");
+ }
+ const body=voucher?{msisdn,pin:$("pin").value}:{msisdn,method,bank:method==="ussd"?$("bank").value:null,
+    ...mode==="airtime"?{kind:"airtime",amount_kobo:Number($("amount").value)*100}:
+    {kind:chosen.kind,offer_id:chosen.offer_id,amount_kobo:chosen.amount_kobo}};
+ if(!voucher&&(body.amount_kobo<config.minimum||body.amount_kobo>config.maximum))
+   return message("Choose between "+money(config.minimum)+" and "+money(config.maximum)+".");
+ const serialized=JSON.stringify(body);
+ if(!voucher&&attempt?.body!==serialized){
+   const key=Array.from(crypto.getRandomValues(new Uint8Array(20)),v=>v.toString(16).padStart(2,"0")).join("");
+   attempt={body:serialized,key};
+ }
+ const headers={"Content-Type":"application/json"};
+ if(!voucher)headers["Idempotency-Key"]=attempt.key;
+ busy=true;$("go").disabled=true;message("Please wait…");
+ try{
+  const p=await api(voucher?"/v1/pay/vouchers/redeem":base+"orders",{method:"POST",headers,body:serialized});
+  if(voucher){$("pin").value="";show(p.replayed?"Already redeemed":"Voucher redeemed",money(p.amount_kobo)+" airtime. Check your SMS for details.")}
+  else{remember(p.payment_id);receipt(p,true)}
+ }catch(err){
+   if(err.status===429)message("Too many attempts. Please wait before trying again.");
+   else if(voucher)message("Could not confirm this voucher. Check the number and PIN.");
+   else if(err.status===400||err.status===422||err.status===409)message("Check your Ratel number and refresh the offers.");
+   else message("Could not reach RatelPay. Retry with the same details.");
+ }finally{busy=false;$("go").disabled=false}
+};
+switchMode(params.get("buy")==="data"?"data":"airtime");
+if(/^[\w-]{32}$/.test(pending))poll();
+window.addEventListener("pageshow",e=>{if(e.persisted&&pending)poll()});
+api(base+"offers").then(c=>{config=c;renderOffers()}).catch(()=>{
+ $("plans").textContent="Offers unavailable. Text MENU to 555.";
+ message("Online payments are unavailable. You can still redeem a voucher.");
+});
+</script>
+</body>
+</html>

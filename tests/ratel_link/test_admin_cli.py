@@ -10,10 +10,26 @@ import pytest
 
 from ratel_link import admin_cli
 from ratel_link.admin_cli import Services, build_parser, main, run
+from ratel_link.domain.identifiers import is_api_key_id
+from ratel_link.domain.ip_pool import IpPool
 from ratel_link.security.key_provider import read_key_file
 from ratel_link.services.api_key_admin import KeyPolicy
+from ratel_link.services.audit_log import AuditLog
 from ratel_link.services.authentication import ApiPrincipal, authenticate
-from tests.ratel_link.fakes import FakeClock, InMemoryApiKeyRepository
+from ratel_link.services.data_mode import SubscriberMissingError
+from ratel_link.services.ip_allocation import IpAllocator
+from ratel_link.services.line_activation import RouterModeUnavailableError, UnknownSimError
+from ratel_link.services.router_mode import RouterModeService
+from tests.ratel_link.fakes import (
+    FakeClock,
+    InMemoryApiKeyRepository,
+    InMemoryAuditLogRepository,
+    InMemoryIpAllocationRepository,
+    InMemoryLineStateRepository,
+    InMemorySimKeyRepository,
+    InMemorySubscriberRepository,
+)
+from tests.synthetic import SYNTHETIC_IMSI
 
 TOKEN_RE = re.compile(r"rlk_[a-z][a-z0-9-]{2,31}\.[A-Za-z0-9_-]{43}")
 
@@ -191,7 +207,7 @@ def test_no_option_accepts_a_key_or_a_secret() -> None:
                     walk(child)
 
     walk(build_parser())
-    assert options == {"--help", "--id", "--name", "--generation", "--out", "--apply"}
+    assert options == {"--help", "--id", "--name", "--generation", "--out", "--apply", "--imsi"}
 
 
 # --- key generate (needs no database) -----------------------------------------------------------
@@ -328,3 +344,67 @@ def test_rename_data_apn_without_the_service_fails_cleanly() -> None:
     h = Harness()
     assert h.cli("rename-data-apn") == 1
     assert "not available" in h.err.getvalue()
+
+
+# --- router-mode (ADR 0019) -----------------------------------------------------------------------
+
+
+def _router_harness(error: Exception | None = None) -> tuple[Harness, list[tuple[str, bool]]]:
+    h = Harness()
+    calls: list[tuple[str, bool]] = []
+
+    def switch(imsi: str, enabled: bool) -> None:
+        calls.append((imsi, enabled))
+        if error is not None:
+            raise error
+
+    h.services = dataclasses.replace(h.services, set_router_mode=switch)
+    return h, calls
+
+
+def test_router_mode_on_and_off_call_the_service() -> None:
+    h, calls = _router_harness()
+    assert h.cli("router-mode", "--imsi", "001010000000001", "on") == 0
+    assert "next attach" in h.out.getvalue()
+    assert h.cli("router-mode", "--imsi", "001010000000001", "off") == 0
+    assert calls == [("001010000000001", True), ("001010000000001", False)]
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (RouterModeUnavailableError(), "RATEL_LINK_ATTACH_POOL"),
+        (UnknownSimError(), "unknown line"),
+        (SubscriberMissingError(), "no record"),
+    ],
+)
+def test_router_mode_errors_are_one_line_and_exit_1(error: Exception, message: str) -> None:
+    h, _ = _router_harness(error)
+    assert h.cli("router-mode", "--imsi", "001010000000001", "on") == 1
+    assert message in h.err.getvalue() and h.out.getvalue() == ""
+
+
+def test_the_admin_cli_records_its_changes_under_a_valid_audit_name() -> None:
+    """The audit log refuses an api_key_id it cannot check: `admin_cli` was refused on core-cp."""
+    assert is_api_key_id(admin_cli.ADMIN_CLI_ACTOR)
+
+
+def test_router_mode_through_the_real_service_writes_an_audit_entry() -> None:
+    """End to end below the CLI: the real service, the CLI's own audit name, in-memory storage."""
+    sims = InMemorySimKeyRepository()
+    sims.insert_if_absent(
+        {"imsi": SYNTHETIC_IMSI, "ki": {}, "opc": {}, "created_at": FakeClock()()}  # type: ignore[typeddict-item]
+    )
+    audit = InMemoryAuditLogRepository()
+    clock = FakeClock()
+    service = RouterModeService(
+        sims,
+        InMemorySubscriberRepository(),
+        InMemoryLineStateRepository(),
+        IpAllocator(InMemoryIpAllocationRepository(), IpPool.from_cidr("10.45.127.0/24"), clock),
+        AuditLog(audit, clock),
+        clock,
+    )
+    service.set_router_mode(SYNTHETIC_IMSI, True, admin_cli.ADMIN_CLI_ACTOR)
+    assert [e["action"] for e in audit.entries] == ["line.router_mode"]
+    assert audit.entries[0]["api_key_id"] == "admin-cli"

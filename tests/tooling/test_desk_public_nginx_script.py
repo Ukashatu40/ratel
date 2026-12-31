@@ -75,10 +75,10 @@ def test_public_opens_the_desk_sign_in_and_staff_api_only() -> None:
     before = _blocks(_live())
     after = _blocks(tool.make_public(_live(), NAME))
     assert before.keys() == after.keys()
-    for header in ("/", "= /v1/auth/login", "/v1/"):
+    for header in ("/", "= /v1/auth/login", "= /v1/auth/password", "/v1/"):
         assert "allow " not in after[header] and "deny " not in after[header]
         assert "decision 61" in after[header]
-    for header in before.keys() - {"/", "= /v1/auth/login", "/v1/"}:
+    for header in before.keys() - {"/", "= /v1/auth/login", "= /v1/auth/password", "/v1/"}:
         assert after[header] == before[header], header
 
 

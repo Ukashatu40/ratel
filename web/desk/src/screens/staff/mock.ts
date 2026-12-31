@@ -1,58 +1,86 @@
 import { ApiError } from "../../lib/api";
-import type { AuditEntry, AuditPage, AuditQuery, StaffInput, StaffMember, StaffUpdate } from "./types";
+import type { RoleCode } from "../../lib/roles";
+import type { WireAuditEntry, WireAuditPage, WireSetupCode, WireStaff } from "./contract";
 
+// Practice mode only: invented people and entries, in the contract's own shapes. Any password works except "wrong".
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const nowSec = () => Math.floor(Date.now() / 1000);
-const ACTOR = "Amina Yusuf";
+const now = () => Math.floor(Date.now() / 1000);
+const DAY = 86_400;
 
-const staff: StaffMember[] = [
-  { id: "s1", name: "Amina Yusuf", email: "amina.yusuf@ratelplus.example", role: "Customer Care", vpnAccess: true, active: true, lastSignInAt: nowSec() - 2400 },
-  { id: "s2", name: "Bashir Aliyu", email: "bashir.aliyu@ratelplus.example", role: "Customer Care", vpnAccess: true, active: true, lastSignInAt: nowSec() - 3 * 3600 },
-  { id: "s3", name: "Ibrahim Danladi", email: "ibrahim.danladi@ratelplus.example", role: "Super Admin", vpnAccess: false, active: true, lastSignInAt: nowSec() - 86400 },
-  { id: "s4", name: "Ratelplus Admin", email: "admin@ratelplus.example", role: "Super Admin", vpnAccess: true, active: true, lastSignInAt: nowSec() - 2 * 86400 },
-  { id: "s5", name: "Khadija Umar", email: "khadija.umar@ratelplus.example", role: "Customer Care", vpnAccess: false, active: false, lastSignInAt: nowSec() - 40 * 86400 },
-];
-
-// The audit log across all of RatelDesk. Built from templates here; the real one comes from the backend.
-const TEMPLATES: [string, string, string][] = [
-  ["Line suspended", "+234 700 000 0127", "Customer request"], ["KYC approved", "Fatima Bello", "NIN matches the customer's details"],
-  ["Plan edited", "Starter 5GB", "price_kobo 300000 to 350000"], ["Voucher card locked", "•••• 4821", "Lost card"],
-  ["SIM batch imported", "SIM-2026-007", "2,000 SIMs"], ["KYC rejected", "Sani Danjuma", "Name does not match NIN record"],
-  ["Voucher batch approved", "B-2026-015", "Batch approved for printing"], ["Plan retired", "Promo 1GB", "Campaign ended"],
-];
-const NAMES = ["Amina Yusuf", "Bashir Aliyu", "Ibrahim Danladi"];
-const audit: AuditEntry[] = Array.from({ length: 64 }, (_, i) => {
-  const [action, target, reason] = TEMPLATES[(i * 3) % TEMPLATES.length];
-  return { id: "", at: nowSec() - 3600 * (2 + i * 9), actor: NAMES[i % 3], action, target, reason };
+const person = (staff_id: number, name: string, role: RoleCode, more: Partial<WireStaff> = {}): WireStaff => ({
+  staff_id, name, email: `${name.toLowerCase().replaceAll(" ", ".")}@ratelplus.example`, role, active: true, setup_pending: false, locked_until: null, last_sign_in_at: now() - staff_id * 7200, created_at: now() - 90 * DAY, ...more,
 });
-const log = (action: string, target: string, reason: string) => audit.unshift({ id: "", at: nowSec(), actor: ACTOR, action, target, reason });
-const withIds = () => audit.map((e, i) => ({ ...e, id: `A-${audit.length - i}` }));
+const staff: WireStaff[] = [
+  person(1, "Amina Yusuf", "agent"),
+  person(2, "Bashir Aliyu", "agent", { locked_until: now() + 600 }),
+  person(3, "Ibrahim Danladi", "admin"),
+  person(4, "Khadija Umar", "agent", { active: false, last_sign_in_at: now() - 40 * DAY }),
+  person(5, "Ngozi Eze", "auditor", { setup_pending: true, last_sign_in_at: null }),
+  person(6, "Tunde Bello", "noc"),
+];
 
-export async function mockGetStaff(): Promise<StaffMember[]> { await wait(200); return staff.map((s) => ({ ...s })); }
+const T = (area: WireAuditEntry["area"], action: string, type: string, id: number | null, reason: string, detail: string | null) => ({ area, action, target: { type, id }, reason, detail });
+const TEMPLATES = [
+  T("line", "state_changed", "line", 100, "Customer request", "active to suspended"), T("customer", "kyc_verified", "customer", 1, "NIN matches the customer's details", null),
+  T("catalogue", "create_plan", "plan", 4, "New offer", "price 3,500.00 naira, 5 GB, 30 days"), T("voucher", "locked", "voucher", 12, "Lost card", null),
+  T("stock", "sims_added", "stock", null, "", "2,000 added, 0 already in stock"), T("line", "line_changed", "line", 101, "Renewal turned on", null), T("report", "ncc_kyc_downloaded", "report", null, "", "2026-11, 42 rows"),
+];
+const ACTORS: WireAuditEntry["actor"][] = [
+  { kind: "staff", staff_id: 1, name: "Amina Yusuf" }, { kind: "staff", staff_id: 3, name: "Ibrahim Danladi" }, { kind: "customer", staff_id: null, name: "selfcare:ussd" }, { kind: "system", staff_id: null, name: "system:rating-job" },
+];
+let nextId = 65;
+const audit: WireAuditEntry[] = Array.from({ length: 64 }, (_, i) => {
+  const entry = TEMPLATES[(i * 3) % TEMPLATES.length];
+  return { entry_id: `${entry.area}-${64 - i}`, at: now() - 3600 * (2 + i * 9), actor: ACTORS[i % ACTORS.length], ...entry };
+});
+const log = (action: string, id: number, reason: string, detail: string | null) =>
+  audit.unshift({ entry_id: `staff-${nextId++}`, at: now(), actor: ACTORS[1], ...T("staff", action, "staff", id, reason, detail) });
 
-export async function mockCreateStaff(input: StaffInput): Promise<void> {
-  await wait(400);
-  if (staff.some((s) => s.email.toLowerCase() === input.email.toLowerCase())) throw new Error("A staff account with that email already exists");
-  staff.push({ ...input, id: `s${staff.length + 1}`, active: true, lastSignInAt: null });
-  log("Staff account created", input.name, `${input.role}, ${input.vpnAccess ? "VPN access" : "office only"}`);
+const check = (password: string) => { if (password === "wrong") throw new ApiError(403, "wrong_password", "Your own password is not right."); };
+const find = (id: number) => {
+  const found = staff.find((s) => s.staff_id === id);
+  if (!found) throw new ApiError(404, "not_found", "No such staff account.");
+  return found;
+};
+const issue = (s: WireStaff): WireSetupCode => ({ staff: { ...s }, setup_code: "0123456789abcdef0123456789abcdef", setup_code_expires_at: now() + DAY });
+
+export async function getStaff(): Promise<WireStaff[]> { await wait(200); return staff.map((s) => ({ ...s })); }
+
+export async function createStaff(b: { name: string; email: string; role: RoleCode; current_password: string }): Promise<WireSetupCode> {
+  await wait(300);
+  check(b.current_password);
+  if (staff.some((s) => s.email === b.email.toLowerCase())) throw new ApiError(409, "conflict", "An account with that email exists already.");
+  const made = person(staff.length + 1, b.name, b.role, { email: b.email.toLowerCase(), setup_pending: true, last_sign_in_at: null, created_at: now() });
+  staff.push(made);
+  log("account_created", made.staff_id, "", b.role);
+  return issue(made);
 }
 
-export async function mockUpdateStaff(id: string, u: StaffUpdate): Promise<void> {
-  await wait(400);
-  const i = staff.findIndex((s) => s.id === id);
-  if (i < 0) throw new ApiError(404, "staff_not_found", "No such staff member");
-  const old = staff[i], changes: string[] = [];
-  if (u.role !== old.role) changes.push(`role ${old.role} to ${u.role}`);
-  if (u.vpnAccess !== old.vpnAccess) changes.push(u.vpnAccess ? "VPN access on" : "VPN access off");
-  if (u.active !== old.active) changes.push(u.active ? "account enabled" : "account disabled");
-  if ((u.role !== old.role || u.active !== old.active) && u.reason.trim().length < 3) throw new ApiError(422, "reason_required", "A reason is required to change a role or disable an account");
-  staff[i] = { ...old, role: u.role, vpnAccess: u.vpnAccess, active: u.active };
-  if (changes.length) log("Staff account changed", old.name, `${changes.join(", ")}${u.reason.trim() ? `: ${u.reason.trim()}` : ""}`);
+export async function setAccess(id: number, b: { role?: RoleCode; active?: boolean; reason: string; current_password: string }): Promise<WireStaff> {
+  await wait(300);
+  check(b.current_password);
+  const s = find(id);
+  if (b.role && b.role !== s.role) { log("role_changed", id, b.reason, `${s.role} to ${b.role}`); s.role = b.role; }
+  if (b.active !== undefined && b.active !== s.active) { log(b.active ? "account_enabled" : "account_disabled", id, b.reason, null); s.active = b.active; }
+  return { ...s };
 }
 
-export async function mockGetAudit({ q, page, pageSize }: AuditQuery): Promise<AuditPage> {
+export async function resetPassword(id: number, b: { reason: string; current_password: string }): Promise<WireSetupCode> {
+  await wait(300);
+  check(b.current_password);
+  const s = find(id);
+  Object.assign(s, { setup_pending: true, locked_until: null });
+  log("password_reset", id, b.reason, null);
+  return issue(s);
+}
+
+export async function setPassword(): Promise<void> { await wait(300); }
+
+export async function getAudit(q: URLSearchParams): Promise<WireAuditPage> {
   await wait(200);
-  const s = q.trim().toLowerCase();
-  const rows = withIds().filter((e) => !s || `${e.actor} ${e.action} ${e.target} ${e.reason}`.toLowerCase().includes(s));
-  return { items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length };
+  const start = Number(q.get("cursor") ?? 0), limit = Number(q.get("limit"));
+  const rows = audit.filter((e) =>
+    (!q.get("area") || e.area === q.get("area")) && (!q.get("actor_kind") || e.actor.kind === q.get("actor_kind")) && (!q.get("staff_id") || e.actor.staff_id === Number(q.get("staff_id"))) &&
+    (!q.get("from") || e.at >= Number(q.get("from"))) && (!q.get("to") || e.at < Number(q.get("to"))));
+  return { items: rows.slice(start, start + limit), next_cursor: rows.length > start + limit ? String(start + limit) : null };
 }

@@ -8,7 +8,7 @@ import customerList from "./fixtures/contract/CustomerList.json";
 import lineActive from "./fixtures/contract/Line.active.json";
 import lineCreated from "./fixtures/contract/Line.created.json";
 import wallet from "./fixtures/contract/LineWallet.json";
-import numberList from "./fixtures/contract/NumberList.json";
+import { matchingNumber, typedDigits } from "../src/screens/sell-sim/pairing";
 import planList from "./fixtures/contract/PlanList.json";
 import purchase from "./fixtures/contract/Purchase.json";
 import simList from "./fixtures/contract/SimList.json";
@@ -37,6 +37,15 @@ describe("customers", () => {
     expect(found[1]).toMatchObject({ id: "2", kycStatus: "pending", blocked: true });
   });
 
+  it("sends the date of birth when one is typed", async () => {
+    answer(201, { ...customer, date_of_birth: "1990-02-01" });
+    await real.createCustomer(
+      { name: "Demo Customer Three", phone: "+234 800 000 0003", email: "three@mail.example", idType: "NIN", idNumber: "00000000003", address: "1 Demo Road", dateOfBirth: "1990-02-01", stateOfOrigin: "Kano", lga: " Nassarawa " },
+      "key-2",
+    );
+    expect(lastCall().body).toMatchObject({ date_of_birth: "1990-02-01", state_of_origin: "Kano", lga: "Nassarawa", kyc_status: "pending" });
+  });
+
   it("creates a customer with KYC pending, in the contract's field names, with a key", async () => {
     answer(201, customer);
     const made = await real.createCustomer(
@@ -57,14 +66,22 @@ describe("stock and plans", () => {
   it("offers only SIMs that are in stock", async () => {
     answer(200, simList);
     const sims = await real.getFreeSims();
-    expect(lastCall().url).toBe("/v1/stock/sims?limit=200");
+    expect(lastCall().url).toBe("/v1/stock/sims?limit=21");
     expect(sims).toEqual([{ iccid: "8923400000000012345", imsi: "621000000000150", batch: "SIM-DEMO-001" }]);
   });
 
-  it("offers only numbers that are available, in the stored form", async () => {
-    answer(200, numberList);
-    expect(await real.getAvailableNumbers()).toEqual(["2347000000150", "2347000000153"]);
-    expect(lastCall().url).toBe("/v1/stock/numbers?limit=200");
+  it("requests the suffix and rejects an unrelated page from an old server", async () => {
+    answer(200, simList);
+    expect(await real.getFreeSims("0150")).toHaveLength(1);
+    expect(lastCall().url).toBe("/v1/stock/sims?limit=21&suffix=0150");
+    answer(200, simList);
+    await expect(real.getFreeSims("9999")).rejects.toThrow("SIM search unavailable");
+  });
+
+  it("pairs a SIM with the number its IMSI ends in, and reads typed digits the way they are stored", () => {
+    expect(matchingNumber("621007000000150")).toBe("2347000000150");
+    expect(typedDigits("0700 000-0150")).toBe("7000000150"); // the 0 a number is said with is not stored
+    expect(typedDigits("0150")).toBe("0150"); // the last digits on a card keep their 0
   });
 
   it("offers only plans on sale, with their ids as strings", async () => {
@@ -79,6 +96,15 @@ describe("stock and plans", () => {
 });
 
 describe("the sale", () => {
+  it("marks a desk phone sale, and leaves the field out for a phone", async () => {
+    answer(201, lineCreated);
+    await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1", routerDevice: true }, "k1");
+    expect(lastCall().body).toMatchObject({ router_device: true });
+    answer(201, lineCreated);
+    await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1", routerDevice: false }, "k2");
+    expect(lastCall().body).not.toHaveProperty("router_device");
+  });
+
   it("creates the line with integer ids and the stored number", async () => {
     answer(201, lineCreated);
     const line = await real.createLine({ customerId: "1", iccid: "8923400000000012345", msisdn: "2347000000150", planId: "1" }, "sale-key");

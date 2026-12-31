@@ -18,7 +18,9 @@ loadmodule "acc.so"
 modparam("acc", "db_url", DB_URL)
 modparam("acc", "db_flag", FLT_ACC)
 modparam("acc", "db_missed_flag", FLT_ACCMISSED)
-modparam("acc", "db_extra", "from_user=$fU;to_user=$tU;start_ts=$avp(acc_start)")
+modparam("acc", "db_extra", "from_user=$fU;to_user=$tU;start_ts=$avp(acc_start);route=$avp(ratel_route)")
+# `route` (2026-12-31): the carrier the trunk gateway named for the call, see ../call-route/. It needs the column
+# from acc-route-column.sql first.
 
 # --- 4. Routing: in the main `route`, right after `setflag(FLT_DIALOG);` -----------------------------------------
         if (is_method("INVITE|BYE")) {

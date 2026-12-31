@@ -57,10 +57,21 @@ def list_customers(
 
 
 def list_lines(
-    repo: DeskReadRepository, *, q: str, state: str | None, page: int, page_size: int
+    repo: DeskReadRepository,
+    *,
+    q: str,
+    state: str | None,
+    page: int,
+    page_size: int,
+    with_names: bool,
 ) -> LinePage:
+    """A page of lines. Without `with_names` customers' names are neither given nor searched."""
     rows, total, found = repo.list_lines(
-        q=q.strip(), state=state, offset=offset_of(page, page_size), limit=page_size
+        q=q.strip(),
+        state=state,
+        offset=offset_of(page, page_size),
+        limit=page_size,
+        with_names=with_names,
     )
     return LinePage(rows, total, with_all(found, [s.value for s in LineState]))
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Tabs } from "../../components/Tabs";
 import { newIdempotencyKey } from "../../lib/api";
 import { formatCount, formatMsisdn } from "../../lib/format";
 import { addNumbers } from "./api";
@@ -39,13 +40,8 @@ export function AddNumbersPanel() {
   const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setDone(null); add.reset(); };
 
   return (
-    <section className="card">
-      <div className="stock-split"><h3>Add numbers</h3></div>
-      <div className="stock-tabs" role="tablist" aria-label="How to add numbers">
-        {MODES.map((m) => (
-          <button key={m.key} type="button" role="tab" aria-selected={mode === m.key} className={mode === m.key ? "on" : ""} onClick={() => pick(m.key)}>{m.label}</button>
-        ))}
-      </div>
+    <section className="stock-add">
+      <Tabs label="How to add numbers" items={MODES} value={mode} onChange={pick} />
 
       {mode === "one" && (
         <div className="field"><label htmlFor="num-one">Number</label><input id="num-one" className="input" inputMode="tel" value={one} onChange={edit(setOne)} placeholder="02064730100" /></div>
@@ -57,7 +53,7 @@ export function AddNumbersPanel() {
         </div>
       )}
       {mode === "list" && (
-        <div className="field"><label htmlFor="num-list">Numbers, one per line</label><textarea id="num-list" className="input" rows={5} value={list} onChange={edit(setList)} placeholder={"02064730100\n02064730105"} /></div>
+        <div className="field"><label htmlFor="num-list">Numbers, one per line</label><textarea id="num-list" className="input" rows={8} value={list} onChange={edit(setList)} placeholder={"02064730100\n02064730105"} /></div>
       )}
 
       {picked.problem && <div className="alert alert--danger" role="alert" style={{ marginBottom: 12 }}>{picked.problem}</div>}
@@ -75,7 +71,7 @@ export function AddNumbersPanel() {
           Added {formatCount(done.added)} {done.added === 1 ? "number" : "numbers"}{done.skipped > 0 && `; ${formatCount(done.skipped)} already in stock`}. New numbers can be sold now.
         </div>
       )}
-      <p className="muted stock-note">Only numbers in Ratelplus&apos;s own ranges are accepted. SIMs are added under the SIMs tab.</p>
+      <p className="muted stock-note">Only numbers in Ratelplus&apos;s own ranges are accepted. If one number is outside them, none is added: take those out and add the rest. SIMs are added under the SIMs tab.</p>
     </section>
   );
 }

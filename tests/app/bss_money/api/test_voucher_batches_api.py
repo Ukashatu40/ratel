@@ -18,9 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.bss_lines.models.lines import CustomerSms
 from app.bss_money.models.vouchers import Voucher, VoucherBatch, VoucherEvent
 from app.bss_money.repositories.ports import RedemptionRepositories
 from app.bss_money.repositories.sql import (
+    SqlCustomerSmsRepository,
     SqlLedgerRepository,
     SqlLineLookup,
     SqlVoucherRepository,
@@ -140,6 +142,7 @@ def test_a_batch_goes_from_request_to_sale_and_a_printed_pin_recharges_a_line(
                 vouchers=SqlVoucherRepository(session),
                 ledger=SqlLedgerRepository(session),
                 lines=SqlLineLookup(session),
+                sms=SqlCustomerSmsRepository(session),
             )
 
     _, pin = cards[0]
@@ -148,6 +151,11 @@ def test_a_batch_goes_from_request_to_sale_and_a_printed_pin_recharges_a_line(
         scope, msisdn="2348000000001", pin=pin, pin_key=TEST_VOUCHER_PIN_KEY.encode(), now=NOW
     )
     assert (result.status, result.amount_kobo) == (RedeemStatus.REDEEMED, 50_000)
+    with factory() as session:
+        texts = session.execute(select(CustomerSms.kind, CustomerSms.text)).all()
+    assert [tuple(t) for t in texts] == [
+        ("top_up", "N500 added to your Ratelplus line. Balance N500. Text MENU to 555.")
+    ]
 
 
 def test_the_sheet_is_made_once_only(admin: TestClient, factory: sessionmaker[Session]) -> None:

@@ -18,6 +18,7 @@ G.711 only), what reaches the IMS (tel:<msisdn>, AMR only), who is refused and h
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -25,8 +26,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -122,8 +125,10 @@ def reply_to(
     body: str = "",
     contact: str = "",
     own_rr: bool = False,
+    extra: str = "",
 ) -> str:
-    """own_rr: the UA also record-routes, as the real S-CSCF does behind the I-CSCF."""
+    """own_rr: the UA also record-routes, as the real S-CSCF does behind the I-CSCF.
+    extra: more header lines, such as the carrier's Reason."""
     keep = ["via", "record-route", "from", "call-id", "cseq"]
     out = [f"SIP/2.0 {code} {reason}"]
     if own_rr:
@@ -134,6 +139,7 @@ def reply_to(
     to = h1(req, "to")
     out.append(f"To: {to}" + ("" if "tag=" in to else f";tag={totag}"))
     out.append(f"Contact: <{contact or f'sip:{ua.ip}:{ua.port}'}>")
+    out += [x for x in extra.split("\r\n") if x]
     if body:
         out.append("Content-Type: application/sdp")
     out.append(f"Content-Length: {len(body)}")
@@ -230,6 +236,15 @@ def wait_for(ua: UA, pred, timeout: float = 4) -> dict | None:
     return None
 
 
+class Policy(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        assert self.path == "/v1/pay/calls/interconnect"
+        who = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"allow" if who == {"caller": ALLOWED} else b"deny")
+
+
 def main() -> int:
     kamailio, rtpengine = shutil.which("kamailio"), shutil.which("rtpengine")
     if not kamailio or not rtpengine:
@@ -258,6 +273,8 @@ def main() -> int:
         stdout=subprocess.DEVNULL,
         stderr=open(tmp / "rtpengine.log", "w"),
     )
+    policy = HTTPServer(("127.0.0.1", 0), Policy)
+    threading.Thread(target=policy.serve_forever, daemon=True).start()
     env = dict(
         os.environ,
         DOCKER_HOST_IP=PUB,
@@ -266,7 +283,9 @@ def main() -> int:
         ICSCF_IP=ICSCF,
         TRUNK_CARRIER_SIP_A=CARRIER,
         TRUNK_CARRIER_SIP_B=CARRIER_B,
-        OFFNET_ALLOWED_CALLERS=ALLOWED,
+        TRUNK_CARRIER_NAME_A="ALPHA",
+        TRUNK_CARRIER_NAME_B="BRAVO",
+        TRUNK_POLICY_URL=f"http://127.0.0.1:{policy.server_port}/v1/pay/calls/interconnect",
         RTPENGINE_TRUNK_NG=NG,
         TRUNK_CFG_SRC=str(CFG),
         TRUNK_CFG_DIR=str(tmp),
@@ -284,6 +303,11 @@ def main() -> int:
         check("kamailio starts with the trunk config", True)
         scscf, icscf = UA(SCSCF, 6060), UA(ICSCF, 4060)
         carrier, stranger = UA(CARRIER, 5060), UA(STRANGER, 5060)
+        carrier_b = UA(CARRIER_B, 5060)
+
+        def route_of(m: dict | None) -> str:
+            """The call-record route header on a message, every value of it."""
+            return ",".join(m["h"].get("x-ratel-route", [])) if m else "(no message)"
 
         # --- the S-CSCF's gateway probe ---------------------------------------------------------
         scscf.send(
@@ -365,6 +389,11 @@ def main() -> int:
             reply_to(req, 183, "Session Progress", carrier, "c1", CARRIER_SDP)
             r183 = wait_for(scscf, lambda m: " 183 " in m["first"])
             check("183 with SDP reaches the S-CSCF", bool(r183 and r183["body"]))
+            check(
+                "a provisional answer names the carrier for the call record",
+                route_of(r183) == "ALPHA",
+                route_of(r183),
+            )
             if r183:
                 check(
                     "the S-CSCF gets its own Vias and Record-Routes back",
@@ -388,6 +417,9 @@ def main() -> int:
             )
             ok = wait_for(scscf, lambda m: " 200 " in m["first"] and "INVITE" in h1(m, "cseq"))
             check("200 OK reaches the S-CSCF", ok is not None)
+            check(
+                "the 200 names the carrier and its code", route_of(ok) == "ALPHA=200", route_of(ok)
+            )
             if ok:
                 in_dialog(scscf, "ACK", 1, ok, cid, ftag, frm, uac=True)
                 ack = wait_for(carrier, lambda m: m["first"].startswith("ACK"))
@@ -418,19 +450,93 @@ def main() -> int:
             ),
             (req and h1(req, "p-asserted-identity")) or "no INVITE",
         )
+
+        def ack_failure(r: dict, cid_: str, br_: str, ftag_: str) -> None:
+            """The S-CSCF acknowledges a failure hop by hop, on the INVITE's branch."""
+            scscf.send(
+                f"ACK {nat_ruri} SIP/2.0\r\nVia: SIP/2.0/UDP {SCSCF}:6060;branch={br_}\r\n"
+                f"Max-Forwards: 70\r\nFrom: <{frm}>;tag={ftag_}\r\nTo: {h1(r, 'to')}\r\n"
+                f"Call-ID: {cid_}\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n",
+                (IMS, 5070),
+            )
+
+        def trunk_log() -> str:
+            return (tmp / "kamailio.log").read_text()
+
+        ours = f"off-net call from ...{ALLOWED[-4:]}"
         if req:
             reply_to(req, 486, "Busy Here", carrier, "c2")
             r = wait_for(scscf, lambda m: " 486 " in m["first"])
             check("the carrier's 486 reaches the S-CSCF", r is not None)
-            if r:  # the S-CSCF acknowledges a failure hop by hop, on the INVITE's branch
-                scscf.send(
-                    f"ACK {nat_ruri} SIP/2.0\r\nVia: SIP/2.0/UDP {SCSCF}:6060;branch={br2}\r\n"
-                    f"Max-Forwards: 70\r\nFrom: <{frm}>;tag={ftag2}\r\nTo: {h1(r, 'to')}\r\n"
-                    f"Call-ID: {cid2}\r\nCSeq: 1 ACK\r\nContent-Length: 0\r\n\r\n",
-                    (IMS, 5070),
-                )
+            check("the 486 names the carrier and its code", route_of(r) == "ALPHA=486", route_of(r))
+            if r:
+                ack_failure(r, cid2, br2, ftag2)
             carrier.recv(0.5)  # the proxy's own ACK for the 486
             time.sleep(0.5)
+            check(
+                "the trunk logs that the carrier answered 486",
+                f"trunk: ended, {ours}: far side answered 486 Busy Here\n" in trunk_log(),
+                trunk_log()[-600:],
+            )
+
+        # --- how a failed call ended is in the log: refused with a reason, or never answered ------
+        cid3, br3, ftag3 = invite(scscf, (IMS, 5070), nat_ruri, frm, None, PHONE_SDP)
+        req = wait_for(carrier, lambda m: m["first"].startswith("INVITE"))
+        if req:
+            reply_to(
+                req,
+                503,
+                "Service Unavailable",
+                carrier,
+                "c3",
+                extra='Reason: Q.850;cause=34;text="No circuit available"',
+            )
+            # A proxy never passes a 503 on (RFC 3261, 16.7): Kamailio sends 500 with the carrier's
+            # words. This is the "500 Service Unavailable" in the S-CSCF's call records.
+            r = wait_for(scscf, lambda m: m["first"].startswith("SIP/2.0 500 Service Unavailable"))
+            check("the carrier's 503 reaches the S-CSCF as 500 Service Unavailable", r is not None)
+            check(
+                "that 500 keeps the carrier's real code for the call record",
+                route_of(r) == "ALPHA=503",
+                route_of(r),
+            )
+            if r:
+                ack_failure(r, cid3, br3, ftag3)
+            carrier.recv(0.5)
+            time.sleep(0.5)
+        check(
+            "the trunk logs the carrier's 503 with the carrier's Reason",
+            f"trunk: ended, {ours}: far side answered 503 Service Unavailable "
+            '(Q.850;cause=34;text="No circuit available")\n' in trunk_log(),
+            trunk_log()[-600:],
+        )
+
+        # The carrier gets the call and says nothing (the outage of 2026-12-29). The trunk gives up
+        # after its 10 second timer; the log must say it was silence, not a refusal.
+        cid4, br4, ftag4 = invite(scscf, (IMS, 5070), nat_ruri, frm, None, PHONE_SDP)
+        req = wait_for(carrier, lambda m: m["first"].startswith("INVITE"))
+        check("the INVITE for the silent-carrier case reaches the carrier", req is not None)
+        r = wait_for(scscf, lambda m: " 408 " in m["first"], timeout=14)
+        check("a silent carrier ends as 408 at the S-CSCF", r is not None)
+        check(
+            "that 408 names the carrier that never answered",
+            route_of(r) == "ALPHA=408",
+            route_of(r),
+        )
+        if r:
+            ack_failure(r, cid4, br4, ftag4)
+        while carrier.recv(0.3):  # the retransmitted INVITEs the carrier never answered
+            pass
+        time.sleep(0.5)
+        check(
+            "the trunk logs that the carrier never replied",
+            f"trunk: ended, {ours}: no reply at all from the far side\n" in trunk_log(),
+            trunk_log()[-600:],
+        )
+        check(
+            "the called number is not in the trunk's log",
+            "8064110208" not in trunk_log(),
+        )
 
         # --- refusals -------------------------------------------------------------------------
         def refused(ruri: str, caller: str, label: str, code: str = "403") -> None:
@@ -487,10 +593,21 @@ def main() -> int:
         # --- inbound call -----------------------------------------------------------------------
         cfrm = f"sip:08064110208@{CARRIER}"
         cid, _, ftag = invite(
-            carrier, (PUB, 5060), f"sip:+2342064730433@{PUB};user=phone", cfrm, None, CARRIER_SDP
+            carrier,
+            (PUB, 5060),
+            f"sip:+2342064730433@{PUB};user=phone",
+            cfrm,
+            None,
+            CARRIER_SDP,
+            extra="X-Ratel-Route: FORGED=200",
         )
         req = wait_for(icscf, lambda m: m["first"].startswith("INVITE"))
         check("inbound INVITE reaches the I-CSCF", req is not None)
+        check(
+            "an inbound call names the carrier it came from, and only in our words",
+            route_of(req) == "ALPHA",
+            route_of(req),
+        )
         if req:
             check(
                 "request URI is tel:<msisdn> without plus",
@@ -511,9 +628,10 @@ def main() -> int:
             check(
                 "SDP to the IMS points at the IMS side", conn(req["body"]) == IMS, conn(req["body"])
             )
-            reply_to(req, 180, "Ringing", icscf, "i1", own_rr=True)
+            reply_to(req, 180, "Ringing", icscf, "i1", own_rr=True, extra="X-Ratel-Route: LEAK")
             r = wait_for(carrier, lambda m: " 180 " in m["first"])
             check("180 reaches the carrier", r is not None)
+            check("no route header goes out to the carrier", route_of(r) == "", route_of(r))
             phone_answer = PHONE_SDP.replace("104 102 105 100", "104 105").replace(
                 "a=rtpmap:102 AMR/8000/1\r\na=fmtp:102 mode-change-capability=2;max-red=0\r\n", ""
             )
@@ -543,7 +661,64 @@ def main() -> int:
                     "ACK reaches the IMS",
                     wait_for(icscf, lambda m: m["first"].startswith("ACK")) is not None,
                 )
+
+        # --- inbound call in ICN's own format (2026-12-11): +0 national, ten-digit caller -------
+        icn_cid, _, _ = invite(
+            carrier,
+            (PUB, 5060),
+            f"sip:+02064730433@{PUB};user=phone",
+            f"sip:8064110208@{CARRIER}",
+            None,
+            CARRIER_SDP,
+        )
+        req = wait_for(
+            icscf, lambda m: m["first"].startswith("INVITE") and h1(m, "call-id") == icn_cid
+        )
+        check("inbound INVITE in ICN's format reaches the I-CSCF", req is not None)
+        if req:
+            check(
+                "+0 national number becomes tel:<msisdn>",
+                req["first"].startswith("INVITE tel:2342064730433 "),
+                req["first"],
+            )
+            check(
+                "ten-digit caller shown as +234 in P-Asserted-Identity",
+                "tel:+2348064110208" in h1(req, "p-asserted-identity"),
+                h1(req, "p-asserted-identity"),
+            )
+            # The IMS turns the call away (the line is not registered): the same log line, inbound.
+            reply_to(req, 480, "Temporarily Unavailable", icscf, "i9")
+            r = wait_for(carrier, lambda m: " 480 " in m["first"])
+            check("the IMS's 480 reaches the carrier", r is not None)
+            time.sleep(0.5)
+            check(
+                "the trunk logs how an inbound call ended",
+                f"trunk: ended, call from the carrier to ...{ALLOWED[-4:]}: "
+                "far side answered 480 Temporarily Unavailable\n" in trunk_log(),
+                trunk_log()[-600:],
+            )
+
+        # --- inbound from the second carrier address: the record must say which one --------------
+        invite(
+            carrier_b,
+            (PUB, 5060),
+            f"sip:+2342064730433@{PUB};user=phone",
+            f"sip:08064110208@{CARRIER_B}",
+            None,
+            CARRIER_SDP,
+        )
+        req = wait_for(icscf, lambda m: m["first"].startswith("INVITE"))
+        check("a call from the second carrier reaches the I-CSCF", req is not None)
+        check("it is named as the second carrier", route_of(req) == "BRAVO", route_of(req))
+        if req:
+            reply_to(req, 480, "Temporarily Unavailable", icscf, "i10")
+            check(
+                "its 480 goes back to the second carrier",
+                wait_for(carrier_b, lambda m: " 480 " in m["first"]) is not None,
+            )
     finally:
+        policy.shutdown()
+        policy.server_close()
         kam.terminate()
         rtp.terminate()
         kam.wait(5)

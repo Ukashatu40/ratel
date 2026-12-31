@@ -39,6 +39,8 @@ def test_the_document_holds_exactly_the_line_fields_and_no_key() -> None:
         "speed_ul_mbps",
         "speed_dl_mbps",
         "data_mode",
+        "router_mode",
+        "attach_ip",
         "updated_at",
     }
 

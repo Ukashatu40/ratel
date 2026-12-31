@@ -6,6 +6,7 @@ Shapes taken on 2026-11-28: `ss -Hn --sctp` on core-cp prints each S1 associatio
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Sequence
 
 import pytest
@@ -14,7 +15,9 @@ from netwatch.collect import (
     container_states,
     gather,
     kamailio_stats,
+    parse_routes,
     prometheus,
+    route_state,
     s1_peers,
     unit_states,
 )
@@ -151,3 +154,122 @@ def test_core_up_reports_its_services_only() -> None:
 def test_an_unknown_role_is_refused() -> None:
     with pytest.raises(ValueError, match="NETWATCH_ROLE"):
         gather("bss-app", {}, _runner({}), lambda u: "", 1)
+
+
+HEADER = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+IMS = "10.46.0.0/16"
+GATEWAY = "192.0.2.43"
+# Linux prints addresses as 32-bit words in host byte order.
+DEST, VIA, MASK, OTHER = (
+    ("00002E0A", "2B0200C0", "0000FFFF", "010200C0")
+    if sys.byteorder == "little"
+    else ("0A2E0000", "C000022B", "FFFF0000", "C0000201")
+)
+
+
+def _row(via: str = VIA, metric: int = 0, flags: str = "0003") -> str:
+    return f"eth0\t{DEST}\t{via}\t{flags}\t0\t0\t{metric}\t{MASK}\t0\t0\t0  \n"
+
+
+def test_only_the_exact_usable_route_through_the_configured_gateway_is_active() -> None:
+    assert route_state(HEADER + _row(), IMS, GATEWAY) == "active"
+    assert route_state(HEADER + _row().rstrip(), IMS, GATEWAY) == "active"
+    assert route_state(HEADER, IMS, GATEWAY) == "inactive"
+    assert route_state(HEADER + _row(OTHER), IMS, GATEWAY) == "inactive"
+    assert route_state(HEADER + _row(), IMS, "192.0.2.4") == "inactive"
+    assert route_state(HEADER + _row(), "10.46.0.0/24", GATEWAY) == "inactive"
+    assert route_state(HEADER + _row(), "10.47.0.0/16", GATEWAY) == "inactive"
+    default = _row().replace(DEST, "00000000").replace(MASK, "00000000")
+    assert route_state(HEADER + default, IMS, GATEWAY) == "inactive"
+    for flags in ("0001", "0002", "0203"):
+        assert route_state(HEADER + _row(flags=flags), IMS, GATEWAY) == "inactive"
+
+
+def test_prefer_lowest_metric_and_report_a_tie_with_different_gateways_as_unknown() -> None:
+    assert route_state(HEADER + _row(OTHER, 10) + _row(), IMS, GATEWAY) == "active"
+    assert route_state(HEADER + _row(OTHER) + _row(metric=5), IMS, GATEWAY) == "inactive"
+    assert route_state(HEADER + _row(OTHER) + _row(), IMS, GATEWAY) == "unknown"
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        None,
+        "",
+        "bad header",
+        HEADER + "eth0",
+        HEADER + _row("ZZZZZZZZ"),
+        HEADER + _row(metric=-1),
+        HEADER + _row(flags="no"),
+    ],
+)
+def test_an_unreadable_or_malformed_table_is_unknown(table: str | None) -> None:
+    assert route_state(table, IMS, GATEWAY) == "unknown"
+
+
+def test_the_routes_setting_is_read_strictly() -> None:
+    assert parse_routes("") == []
+    assert parse_routes(" ims-pool=10.46.0.0/16,192.0.2.43 ; ims=172.22.0.0/24, 192.0.2.44;") == [
+        ("ims-pool", "10.46.0.0/16", "192.0.2.43"),
+        ("ims", "172.22.0.0/24", "192.0.2.44"),
+    ]
+    for wrong in (
+        "ims-pool",
+        "ims-pool=10.46.0.0/16",
+        "ims-pool=10.46.0.1/16,192.0.2.43",  # not a network address
+        "ims-pool=10.46.0.0/16,core-up",
+        "bad name=10.46.0.0/16,192.0.2.43",
+        "=10.46.0.0/16,192.0.2.43",
+    ):
+        with pytest.raises(ValueError, match="NETWATCH_ROUTES"):
+            parse_routes(wrong)
+
+
+def test_a_vm_reports_the_routes_it_must_have_next_to_its_services() -> None:
+    asked: list[Sequence[str]] = []
+
+    def run(cmd: Sequence[str]) -> str:
+        asked.append(cmd)
+        if cmd[0] == "systemctl":
+            return "active\n"
+        return ""
+
+    conf = {
+        "NETWATCH_SERVICES": "docker",
+        "NETWATCH_ROUTES": "ims-pool=10.46.0.0/16,192.0.2.43;ims=172.22.0.0/24,192.0.2.44",
+    }
+    reads = []
+
+    def read() -> str:
+        reads.append(1)
+        return HEADER + _row()
+
+    report = gather("core-up", conf, run, lambda url: "", 1, read_routes=read)
+    assert report["services"] == [
+        {"name": "docker", "state": "active"},
+        {"name": "route:ims-pool", "state": "active"},
+        {"name": "route:ims", "state": "inactive"},
+    ]
+    assert asked == [["systemctl", "is-active", "docker"]]
+    assert reads == [1]
+
+
+def test_failed_route_read_keeps_voice_metrics_and_never_invokes_ip() -> None:
+    def denied() -> str:
+        raise PermissionError
+
+    conf = {"NETWATCH_ROUTES": f"ims-pool={IMS},{GATEWAY}"}
+    report = gather(
+        "voice", conf, _runner({"docker exec": KAMCMD}), lambda url: "", 1, read_routes=denied
+    )
+    assert {"name": "route:ims-pool", "state": "unknown"} in report["services"]  # type: ignore[operator]
+    assert report["counters"] == {"volte_registered": 3, "calls_active": 2}
+
+
+def test_no_route_configuration_does_not_read_the_table() -> None:
+    gather("core-up", {}, _runner({}), lambda url: "", 1, read_routes=lambda: pytest.fail("read"))
+
+
+def test_a_wrong_routes_setting_stops_the_report_like_a_wrong_role() -> None:
+    with pytest.raises(ValueError, match="NETWATCH_ROUTES"):
+        gather("voice", {"NETWATCH_ROUTES": "ims-pool"}, lambda cmd: "", lambda url: "", 1)

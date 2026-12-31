@@ -1,0 +1,43 @@
+# The data gate (ADR 0016): stops the internet of the lines whose data is stopped (plan ended, or
+# allowance used up on a plan that stops data). Install as /etc/ratel-meter/ratel-gate.nft;
+# ratel-gate-nft.service loads it at boot (deploy/core-up/README.md).
+#
+# It only ever touches the internet APN's interface (ogstun). Calls and texts use the ims APN on
+# another interface and are never matched here. An address not in @blocked is never touched: the
+# chain's policy is accept, and every rule starts with a match on @blocked.
+#
+# The sets start empty. The RatelMeter agent in gate mode (ratel-gate.service) fills them from
+# bss-app's GET /v1/data-blocks and RatelLink's assignments, replacing both sets in one nft
+# transaction. In "off" or "report" mode it keeps @blocked empty.
+#
+# For an address in @blocked: DNS (port 53) and HTTPS to @allowed (the RatelPay host, set from
+# METER_AGENT_GATE_ALLOW_ADDRESSES) still pass, so the customer can buy a bundle. Everything else
+# is dropped, both directions. Priority -20 runs before the counters of ratel-meter.nft (-10), so a
+# dropped packet is never counted or rated. In the forward hook both directions carry the phone's
+# own address (replies are un-NATed before routing), as ratel-meter.nft relies on too.
+#
+# Check the syntax without applying it:   sudo nft -c -f /etc/ratel-meter/ratel-gate.nft
+# The first two lines make a reload replace the table instead of stacking a second copy.
+table inet ratel_gate
+delete table inet ratel_gate
+
+table inet ratel_gate {
+    set blocked { type ipv4_addr; size 65536; }
+    set allowed { type ipv4_addr; size 64; }
+
+    chain gate {
+        type filter hook forward priority -20; policy accept;
+
+        # From a blocked phone.
+        iifname "ogstun" ip saddr @blocked udp dport 53 accept
+        iifname "ogstun" ip saddr @blocked tcp dport 53 accept
+        iifname "ogstun" ip saddr @blocked ip daddr @allowed tcp dport 443 accept
+        iifname "ogstun" ip saddr @blocked counter drop
+
+        # To a blocked phone.
+        oifname "ogstun" ip daddr @blocked udp sport 53 accept
+        oifname "ogstun" ip daddr @blocked tcp sport 53 accept
+        oifname "ogstun" ip daddr @blocked ip saddr @allowed tcp sport 443 accept
+        oifname "ogstun" ip daddr @blocked counter drop
+    }
+}

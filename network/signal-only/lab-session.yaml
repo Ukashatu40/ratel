@@ -1,0 +1,27 @@
+# Reference fragment from the server-two lab. Identical limits in SMF and UPF.
+# Registered and pending fixed addresses are outside the ordinary dynamic range.
+# This is a partial configuration for review, never a full server configuration.
+smf:
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      range:
+        - 10.45.0.2-10.45.63.254
+      dnn: ratelplus.net
+      dev: ogstun
+    - subnet: 10.46.0.0/16
+      gateway: 10.46.0.1
+      dnn: ims
+      dev: ogstun2
+upf:
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      range:
+        - 10.45.0.2-10.45.63.254
+      dnn: ratelplus.net
+      dev: ogstun
+    - subnet: 10.46.0.0/16
+      gateway: 10.46.0.1
+      dnn: ims
+      dev: ogstun2

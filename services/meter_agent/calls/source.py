@@ -31,7 +31,8 @@ class CallSource(Protocol):
         ...
 
 
-_FIELDS = 10
+# Ten fields, or eleven once the voice VM's tables have the `route` column and its export prints it.
+_FIELDS = (10, 11)
 
 
 def parse_rows(output: str) -> tuple[list[CallRow], int]:
@@ -41,7 +42,7 @@ def parse_rows(output: str) -> tuple[list[CallRow], int]:
         if not line.strip():
             continue
         parts = line.split("\t")
-        if len(parts) != _FIELDS or parts[0] not in ("acc", "missed"):
+        if len(parts) not in _FIELDS or parts[0] not in ("acc", "missed"):
             skipped += 1
             continue
         try:
@@ -57,6 +58,7 @@ def parse_rows(output: str) -> tuple[list[CallRow], int]:
                     to_user=parts[7],
                     time=int(float(parts[8])),
                     start_ts=int(float(parts[9])),
+                    route=parts[10].strip() if len(parts) > 10 else "",
                 )
             )
         except ValueError:

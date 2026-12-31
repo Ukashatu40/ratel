@@ -38,6 +38,13 @@ class Desk:
         )
         return client
 
+    def forget_staff_history(self) -> None:
+        """Making the staff wrote history that its migration refuses to drop. Only a test that rolls
+        back an older migration may do this."""
+        self.db.run("ALTER TABLE desk_audit DISABLE TRIGGER USER")
+        self.db.run("DELETE FROM desk_audit")
+        self.db.run("ALTER TABLE desk_audit ENABLE TRIGGER USER")
+
     def lines(self, count: int = 1, state: str = "active") -> list[SeededLine]:
         with Session(self.db.engine) as session, session.begin():
             return [seed_line(session, n, state=state) for n in range(1, count + 1)]

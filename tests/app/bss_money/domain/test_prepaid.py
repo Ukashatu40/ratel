@@ -16,6 +16,7 @@ from app.bss_money.domain.prepaid import (
     is_free_number,
     limited_call,
     parse_free_numbers,
+    parse_msisdns,
     parse_number_prefixes,
 )
 
@@ -112,3 +113,10 @@ def test_own_ranges_are_digit_prefixes() -> None:
     assert in_own_range("2349100000000", own)
     assert not in_own_range("2348031234567", own)
     assert not in_own_range("2342064730433", ())
+
+
+def test_named_numbers_are_read_in_their_234_form() -> None:
+    assert parse_msisdns(" 2342064730433, 02064730452 ,+2342064730455, 112, x,") == frozenset(
+        {"2342064730433", "2342064730452", "2342064730455"}
+    )
+    assert parse_msisdns("") == frozenset()

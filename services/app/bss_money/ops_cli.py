@@ -14,12 +14,21 @@
         --reference TEXT --operator NAME
     python -m app.bss_money.ops_cli buy --line-id ID (--plan-id ID | --bundle-id ID) \
         --reference TEXT
+    python -m app.bss_money.ops_cli calls name-route --route NAME --from YYYY-MM-DD \
+        --operator NAME [--until 2026-12-31T12:41:00+01:00] [--apply]
 
 A stopgap until RatelBSS has its own staff API (M-26): the plan and bundle rules are checked by the
 same code RatelBSS uses, and `buy` is the service the rating job renews with. **`wallet credit`
 puts money in a wallet by hand.** The ledger is append-only, so every credit is permanent; the
 reference is recorded as `manual:<text>`, the operator and the amount are logged, and it is meant
 for the lab and rehearsals, not as the way customers pay (vouchers and the gateway are).
+
+**`calls name-route` names the carrier of calls made before the route was kept** (ADR 0023): calls
+from a Ratelplus number to a whole Nigerian number of another network that started from the day
+given (Lagos) until `--until` (now when left out) and name no carrier. Without `--apply` it only
+counts them, by how they ended. It is right only for a period in which every such call was handed
+to one carrier; a call our own trunk refused in that period is named too, because nothing recorded
+the difference. The carrier is written with no code. It never changes a call that names a route.
 
 Exit 0: done. Exit 1: refused (bad input, no such line or offer, not enough money). Exit 2: could
 not run (the database did not answer).
@@ -32,7 +41,7 @@ import logging
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,11 +49,20 @@ from sqlalchemy.orm import Session
 
 from app.bss_lines.models.lines import Bundle as BundleRow
 from app.bss_lines.models.lines import Plan as PlanRow
+from app.bss_money.domain.call_records import ROUTE_NAME
+from app.bss_money.domain.days import LAGOS
 from app.bss_money.domain.entries import InvalidPosting, new_posting
+from app.bss_money.domain.money_sms import top_up_sms
 from app.bss_money.domain.plans import Bundle, OnExhaustion, Plan
+from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.repositories.ports import PurchaseRepositories
-from app.bss_money.repositories.sql import SqlLedgerRepository, SqlPurchaseRepository
+from app.bss_money.repositories.sql import (
+    SqlCallRouteRepository,
+    SqlCustomerSmsRepository,
+    SqlLedgerRepository,
+    SqlPurchaseRepository,
+)
 from app.bss_money.services.ledger import post_entry
 from app.bss_money.services.purchase import PurchaseError, buy_offer
 from app.config import Settings
@@ -106,6 +124,14 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--plan-id", type=int)
     which.add_argument("--bundle-id", type=int)
     buy.add_argument("--reference", required=True)
+
+    calls = top.add_parser("calls").add_subparsers(dest="action", required=True)
+    name_route = calls.add_parser("name-route")
+    name_route.add_argument("--route", required=True)
+    name_route.add_argument("--from", dest="first_day", type=date.fromisoformat, required=True)
+    name_route.add_argument("--until", type=datetime.fromisoformat)
+    name_route.add_argument("--operator", required=True)
+    name_route.add_argument("--apply", action="store_true")
     return parser
 
 
@@ -119,10 +145,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     @contextmanager
     def purchase_scope() -> Iterator[PurchaseRepositories]:
         with sessions() as session, session.begin():
-            yield PurchaseRepositories(SqlPurchaseRepository(session), SqlLedgerRepository(session))
+            yield PurchaseRepositories(
+                SqlPurchaseRepository(session),
+                SqlLedgerRepository(session),
+                SqlCustomerSmsRepository(session),
+            )
 
     try:
         with sessions() as session, session.begin():
+            if args.group == "calls":
+                prefixes = parse_number_prefixes(settings.ratel_number_prefixes)
+                return _name_route(args, session, prefixes, datetime.now(UTC))
             return _run(args, session, purchase_scope, settings.vat_rate_bps)
     except (ValueError, PurchaseError, InvalidPosting) as exc:
         sys.stderr.write(f"refused: {exc}\n")
@@ -159,6 +192,42 @@ def _run(args: argparse.Namespace, session: Session, purchase_scope, vat_rate_bp
         f"bought for {result.price_kobo} kobo (VAT {result.vat_kobo}); "
         f"balance {result.balance_kobo}{note}\n"
     )
+    return 0
+
+
+def _name_route(
+    args: argparse.Namespace, session: Session, prefixes: tuple[str, ...], now: datetime
+) -> int:
+    if not ROUTE_NAME.match(args.route):
+        raise ValueError("a carrier's name is 1 to 12 letters or digits")
+    if not args.operator.strip():
+        raise ValueError("say who is running this (--operator)")
+    start = datetime.combine(args.first_day, time.min, LAGOS).astimezone(UTC)
+    end = args.until or now
+    if end.tzinfo is None:
+        raise ValueError("--until must carry its UTC offset, for example 2026-12-31T12:41:00+01:00")
+    if end > now or start >= end:
+        raise ValueError("the period must start before it ends, and end no later than now")
+    repo = SqlCallRouteRepository(session)
+    found = repo.without_route(start, end, prefixes)
+    for reason, calls in sorted(found.by_end_reason.items()):
+        sys.stdout.write(f"{reason}\t{calls}\n")
+    if not args.apply:
+        sys.stdout.write(
+            f"{found.calls} calls would be named {args.route}. Nothing changed: add --apply.\n"
+        )
+        return 0
+    changed = repo.name_route(start, end, prefixes, args.route)
+    log_event(
+        log,
+        logging.WARNING,
+        "ops.call_routes_named",
+        route=args.route,
+        calls=changed,
+        first_day=str(args.first_day),
+        operator=args.operator,
+    )
+    sys.stdout.write(f"{changed} calls named {args.route}.\n")
     return 0
 
 
@@ -254,6 +323,13 @@ def _wallet(args: argparse.Namespace, session: Session) -> int:
         raise ValueError("a credit must be a positive amount")
     posting = new_posting(args.line_id, args.amount_kobo, "top_up", f"manual:{args.reference}")
     result = post_entry(ledger, posting)
+    sms = top_up_sms(
+        entry_id=result.entry_id, amount_kobo=args.amount_kobo, balance_kobo=result.balance_kobo
+    )
+    # Queued once per ledger entry: a replayed reference queues nothing new.
+    SqlCustomerSmsRepository(session).add(
+        line_id=args.line_id, kind=sms.kind.value, dedupe_key=sms.dedupe_key, text=sms.text
+    )
     log_event(
         log,
         logging.WARNING,

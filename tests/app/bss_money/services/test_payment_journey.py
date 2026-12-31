@@ -52,6 +52,7 @@ class CardJourney(Journey):
 
         from app.bss_money.repositories.ports import PaymentRepositories
         from app.bss_money.repositories.sql import (
+            SqlCustomerSmsRepository,
             SqlLedgerRepository,
             SqlLineLookup,
             SqlPaymentRepository,
@@ -64,6 +65,7 @@ class CardJourney(Journey):
                     SqlPaymentRepository(session),
                     SqlLedgerRepository(session),
                     SqlLineLookup(session),
+                    SqlCustomerSmsRepository(session),
                 )
 
         return scope()

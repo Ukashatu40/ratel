@@ -28,6 +28,11 @@ class Loaded:
     added: int
     skipped: int  # already in stock exactly as in the file
 
+    @property
+    def detail(self) -> str:
+        """For the audit log: counts, never an identifier."""
+        return f"{self.added} added, {self.skipped} already in stock"
+
 
 class SqlStockLoader:
     def __init__(self, session: Session) -> None:
