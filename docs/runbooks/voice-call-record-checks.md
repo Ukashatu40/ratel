@@ -84,7 +84,7 @@ in [../../network/voice/](../../network/voice/README.md). To redo it:
    ```
 2. In `~/docker_open5gs/scscf/kamailio_scscf.cfg` (keep a `.before-acc` copy), add four things, then `docker restart scscf`
    (a restart drops registrations):
-   - `#!define FLT_ACC 4` and `#!define FLT_ACCMISSED 8`, after `#!define FLT_DIALOG 2`;
+   - `#!define FLT_ACC 4` and `#!define FLT_ACCMISSED 8` (since 2026-12-31 also `FLT_ACCFAILED 16`, see `network/voice/scscf-hangup/`), after `#!define FLT_DIALOG 2`;
    - `loadmodule "acc.so"`, after `loadmodule "ims_dialog.so"`;
    - after the `ims_dialog` `db_mode` block, inside `#!ifdef DB_URL`:
      `modparam("acc", "db_url", DB_URL)`, `modparam("acc", "db_flag", FLT_ACC)`,

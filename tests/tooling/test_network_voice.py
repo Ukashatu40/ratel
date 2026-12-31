@@ -12,6 +12,7 @@ SQL = (FOLDER / "acc-columns.sql").read_text()
 ROUTE_SQL = (FOLDER / "acc-route-column.sql").read_text()
 SNIPPETS = (FOLDER / "scscf-acc.cfg.snippets").read_text()
 CHECK = FOLDER / "check-acc.sh"
+SCSCF = (ROOT / "network/voice/stack/scscf/kamailio_scscf.cfg").read_text()
 
 
 def test_both_tables_get_the_three_columns_the_agent_reads() -> None:
@@ -38,12 +39,24 @@ def test_the_flags_are_defined_before_they_are_used() -> None:
     assert SNIPPETS.index('loadmodule "acc.so"') < SNIPPETS.index('modparam("acc"')
 
 
+def test_a_hang_up_is_written_whatever_its_answer_and_a_failed_call_is_not_written_twice() -> None:
+    for name, text in (("snippets", SNIPPETS), ("the deployed config", SCSCF)):
+        assert "#!define FLT_ACCFAILED 16" in text, name
+        assert 'modparam("acc", "failed_transaction_flag", FLT_ACCFAILED)' in text, name
+        # For a BYE only: on an INVITE it would put a failed call in `acc` as well.
+        block = r'if \(is_method\("BYE"\)\) \{\n\s+setflag\(FLT_ACCFAILED\);\n\s+\}'
+        assert re.search(block, text), name
+        assert text.count("setflag(FLT_ACCFAILED)") == 1, name
+
+
 def test_the_check_matches_the_snippets_and_prints_no_data() -> None:
     text = CHECK.read_text()
     assert CHECK.stat().st_mode & 0o100, "check-acc.sh must be executable"
     for fragment in (
         "FLT_ACC 4",
         "FLT_ACCMISSED 8",
+        "FLT_ACCFAILED 16",
+        "failed_transaction_flag",
         'loadmodule "acc.so"',
         "start_ts=$avp(acc_start)",
     ):
