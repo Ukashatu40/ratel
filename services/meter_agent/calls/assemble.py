@@ -11,6 +11,8 @@ The rules are the agreement's (docs/call-record-agreement.md, section 11), each 
 - `started_at` is the smallest `start_ts` of the call's INVITE rows (0 means "not recorded": then
   the time of the row is the best there is).
 - Both legs of a call share one Call-ID and write one row each, so a call is its Call-ID.
+- The route (which carrier, network/voice/call-route) is on the INVITE rows of a call that touched
+  the trunk gateway. It is sent as it was written, or not at all if it is not what was agreed.
 """
 
 from __future__ import annotations
@@ -21,6 +23,9 @@ from dataclasses import dataclass, field
 from .rows import CallRow
 
 _DIGITS = re.compile(r"[^0-9]")
+# The same shape the business app accepts (app.meter_api.domain.ROUTE_ATTEMPTS_PATTERN).
+_ATTEMPT = r"[A-Za-z0-9]{1,12}(=[1-6][0-9]{2})?"
+_ROUTE = re.compile(rf"^{_ATTEMPT}(,{_ATTEMPT}){{0,5}}$")
 
 
 def normalise_msisdn(raw: str) -> str:
@@ -38,6 +43,15 @@ def normalise_msisdn(raw: str) -> str:
     if re.fullmatch(r"0[0-9]{10}", number):
         return "234" + number[1:]
     return number[:32]
+
+
+def route_of(rows: list[CallRow]) -> str | None:
+    """The route of a call from its INVITE rows: the newest one that says anything. A value that
+    is not carrier names with their codes is left out, never the call."""
+    for row in sorted(rows, key=lambda r: r.row_id, reverse=True):
+        if row.route and len(row.route) <= 96 and _ROUTE.match(row.route):
+            return row.route
+    return None
 
 
 def reason_for(codes: set[int]) -> str:
@@ -76,6 +90,7 @@ class OpenCall:
     to_msisdn: str
     started_at: int
     answered_at: int
+    route: str | None = None  # known when the call is answered; the BYE that ends it has none
 
 
 @dataclass(slots=True)
@@ -102,8 +117,9 @@ def _record(
     ended: int,
     reason: str,
     sip_code: int | None,
+    route: str | None,
 ) -> dict[str, object]:
-    return {
+    record: dict[str, object] = {
         "call_id": call_id,
         "from_msisdn": frm,
         "to_msisdn": to,
@@ -113,6 +129,10 @@ def _record(
         "end_reason": reason,
         "sip_code": sip_code,
     }
+    # Left out when there is none, so a business app from before the route still takes the call.
+    if route is not None:
+        record["route_attempts"] = route
+    return record
 
 
 def assemble(
@@ -158,6 +178,7 @@ def assemble(
             known.to_msisdn if known else normalise_msisdn(first.to_user),
             started,
             answered_at,
+            route_of(invites) or (known.route if known else None),
         )
 
     for call_id, group in byes.items():
@@ -176,6 +197,7 @@ def assemble(
                 ended,
                 "completed",
                 200,
+                call.route,
             )
         )
 
@@ -194,6 +216,7 @@ def assemble(
                 max(r.time for r in group),
                 reason_for(codes),
                 code_for(codes),
+                route_of(group),
             )
         )
 

@@ -212,6 +212,8 @@ class SqlCallRepository:
                 "ended_at": from_epoch(min(r.ended_at, MAX_TIMESTAMP_EPOCH)),
                 "end_reason": r.end_reason,
                 "sip_code": r.sip_code,
+                "route_attempts": r.route_attempts,
+                "route": r.route,
             }
         values = list(by_id.values())
         dialect_name = (
@@ -239,6 +241,15 @@ class SqlCallRepository:
                             CallRecordModel.sip_code,
                         ),
                         else_=statement.excluded.sip_code,
+                    ),
+                    # A call sent again without its route (an older agent, or a replay after the
+                    # voice VM's rows were trimmed) keeps the route it had.
+                    "route_attempts": func.coalesce(
+                        statement.excluded.route_attempts, CallRecordModel.route_attempts
+                    ),
+                    "route": case(
+                        (statement.excluded.route_attempts.is_(None), CallRecordModel.route),
+                        else_=statement.excluded.route,
                     ),
                     "updated_at": func.now(),
                 },
@@ -296,6 +307,7 @@ class SqlCallRepository:
                 ended_at=to_epoch(_ensure_utc(row.ended_at)),
                 end_reason=row.end_reason,
                 sip_code=row.sip_code,
+                route_attempts=row.route_attempts,
             )
             for row in page
         ], next_cursor

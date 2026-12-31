@@ -24,6 +24,18 @@ def test_rows_are_read_with_their_types() -> None:
     assert rows[0].call_id == "c1" and rows[0].start_ts == 1794700000 and rows[0].time == 1794700006
 
 
+def test_the_route_is_the_eleventh_field_when_the_export_prints_it() -> None:
+    with_route = GOOD.rstrip("\n") + "\tICN=200\n"
+    on_net = MISSED.rstrip("\n") + "\t\n"  # the column is there and empty
+    rows, skipped = parse_rows(with_route + on_net + GOOD)
+    assert skipped == 0 and [r.route for r in rows] == ["ICN=200", "", ""]
+
+
+def test_a_twelfth_field_is_not_a_row() -> None:
+    rows, skipped = parse_rows(GOOD.rstrip("\n") + "\tICN=200\textra\n")
+    assert rows == [] and skipped == 1
+
+
 @pytest.mark.parametrize(
     "bad",
     [
