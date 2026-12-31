@@ -2,19 +2,19 @@
   "generated_at": 1795000000, "period": "hour", "start": 1794996600,
   "totals": {"calls": 14, "answered": 3, "reached": 5, "not_reached": 9},
   "bars": [
-    {"start": 1794999300, "reached": 5, "not_reached": 0},
-    {"start": 1794999600, "reached": 0, "not_reached": 9}
+    {"start": 1794999300, "reached": 5, "not_reached": 0, "most_at_once": 3},
+    {"start": 1794999600, "reached": 0, "not_reached": 9, "most_at_once": 1}
   ],
   "by_type": [
-    {"type": "on_net", "calls": 5, "answered": 3, "reached": 5, "not_reached": 0},
-    {"type": "outgoing", "calls": 9, "answered": 0, "reached": 0, "not_reached": 9},
-    {"type": "incoming", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0},
-    {"type": "other", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0}
+    {"type": "on_net", "calls": 5, "answered": 3, "reached": 5, "not_reached": 0, "most_at_once": 3},
+    {"type": "outgoing", "calls": 9, "answered": 0, "reached": 0, "not_reached": 9, "most_at_once": 0},
+    {"type": "incoming", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0, "most_at_once": 0},
+    {"type": "other", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0, "most_at_once": 0}
   ],
   "codes": [
     {"sip_code": 503, "end_reason": "failed", "calls": 8},
     {"sip_code": null, "end_reason": "failed", "calls": 1}
   ],
   "health": {"state": "failing", "minutes": 30, "calls": 14, "not_reached": 9},
-  "last_record_at": 1794999940
+  "last_record_at": 1794999940, "most_at_once": 3
 }

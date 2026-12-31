@@ -1,0 +1,10 @@
+{
+  "generated_at": 1795000000, "reported_at": 1794999980, "calls": 2,
+  "by_type": [
+    {"type": "on_net", "calls": 1}, {"type": "outgoing", "calls": 1}, {"type": "incoming", "calls": 0}, {"type": "other", "calls": 0}
+  ],
+  "records": [
+    {"call_id": "live-2", "from_msisdn": "2347000000150", "to_msisdn": "2348000000009", "type": "outgoing", "started_at": 1794999930, "answered_at": 1794999940},
+    {"call_id": "live-1", "from_msisdn": "2347000000152", "to_msisdn": "2347000000151", "type": "on_net", "started_at": 1794999590, "answered_at": 1794999595}
+  ]
+}

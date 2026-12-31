@@ -8,12 +8,14 @@ import { Tabs } from "../../components/Tabs";
 import { Badge, type Tone } from "../../components/ui";
 import { formatAgo as ago, formatCount, formatWAT, formatWATShort } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
-import { getNetwork } from "./api";
+import { getLiveCalls, getNetwork } from "./api";
 import { CallsTab } from "./CallsTab";
+import { EVERY } from "./callWords";
+import { LiveCallsTab } from "./LiveCallsTab";
 import type { Enb, HostName, HostReport, NetworkView, VolteDrop } from "./types";
 import "./NetworkScreen.css";
 
-// The Network page (ADR 0014) and its Calls tab (ADR 0021): read only. The first tab shows what core-cp, core-up and the voice VM last reported, every 15 seconds.
+// The Network page (ADR 0014), its Calls tab (ADR 0021) and its Live calls tab (ADR 0022): read only. The first tab shows what core-cp, core-up and the voice VM last reported, every 15 seconds.
 // Nothing here changes the network; restarts and fixes stay on the terminal, with backups.
 
 const HOST_LABEL: Record<HostName, string> = { "core-cp": "core-cp (MME, SMF, HSS, PCRF)", "core-up": "core-up (UPF)", voice: "Voice VM (IMS, SMS)" };
@@ -58,6 +60,10 @@ function VolteDropAlert({ drop, now, registered }: { drop: VolteDrop | null; now
 
 // Four figures in a row. A number a silent VM would have reported shows as "Not known", never as zero.
 function Figures({ v }: { v: NetworkView }) {
+  // The Live calls tab's number, one per call. The P-CSCF's own counter (calls_active) sees both legs of a call between
+  // two of our phones, so the two could differ; it is for those who may not read calls.
+  const mayReadCalls = useCan()("read_calls");
+  const live = useQuery({ queryKey: ["network", "live"], queryFn: getLiveCalls, refetchInterval: EVERY, enabled: mayReadCalls });
   const c = v.counters;
   const known = v.enbs.filter((e) => e.up !== null);
   const up = v.enbs.filter((e) => e.up === true).length;
@@ -68,7 +74,7 @@ function Figures({ v }: { v: NetworkView }) {
       <KeyFigure label="eNBs up" value={`${up} of ${v.enbs.length}`} context={down > 0 ? <Badge tone="red">{down} down</Badge> : "All connected"} />
       <KeyFigure label="Phones attached" value={count(c.phones_attached)} context={c.phones_connected === null ? "With a data session" : `${count(c.phones_connected)} on the radio right now`} />
       <KeyFigure label="VoLTE registered" value={count(c.volte_registered)} context={volteGap ? <Badge tone="amber">Fewer than attached</Badge> : "Phones that can make VoLTE calls"} />
-      <KeyFigure label="Calls in progress" value={count(c.calls_active)} context="Right now" />
+      <KeyFigure label="Calls in progress" value={count(mayReadCalls ? live.data?.calls : c.calls_active)} context="Right now" to={mayReadCalls ? "/network?tab=live" : undefined} />
     </div>
   );
 }
@@ -152,19 +158,22 @@ function NetworkState() {
   );
 }
 
-const TABS = [{ key: "network", label: "Network" }, { key: "calls", label: "Calls" }] as const;
+const TABS = [{ key: "network", label: "Network" }, { key: "calls", label: "Calls" }, { key: "live", label: "Live calls" }] as const;
+const CONTEXT = {
+  network: "What the core and voice VMs last reported. Refreshes every 15 seconds. Read only: changes are made on the terminal.",
+  calls: "Whether calls are getting through. Refreshes every 15 seconds; a call shows a minute or two after it ends.",
+  live: "Who is on a call now, and the most calls at once. Refreshes every 15 seconds; the voice VM sends its list every minute.",
+};
 
 export default function NetworkScreen() {
   const mayReadCalls = useCan()("read_calls");
   const [params, setParams] = useSearchParams();
-  const tab = mayReadCalls && params.get("tab") === "calls" ? "calls" : "network"; // the open tab lives in the URL
+  const tab = (mayReadCalls && TABS.find((t) => t.key === params.get("tab"))?.key) || "network"; // the open tab lives in the URL
   return (
     <div className="page">
-      <PageHeader title="Network" context={tab === "calls"
-        ? "Whether calls are getting through. Refreshes every 15 seconds; a call shows a minute or two after it ends."
-        : "What the core and voice VMs last reported. Refreshes every 15 seconds. Read only: changes are made on the terminal."} />
-      {mayReadCalls && <Tabs label="Parts of the network" items={TABS} value={tab} onChange={(key) => setParams(key === "calls" ? { tab: key } : {}, { replace: true })} />}
-      {tab === "calls" ? <CallsTab /> : <NetworkState />}
+      <PageHeader title="Network" context={CONTEXT[tab]} />
+      {mayReadCalls && <Tabs label="Parts of the network" items={TABS} value={tab} onChange={(key) => setParams(key === "network" ? {} : { tab: key }, { replace: true })} />}
+      {tab === "calls" ? <CallsTab /> : tab === "live" ? <LiveCallsTab /> : <NetworkState />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Mock mode (VITE_USE_MOCK=true): a network with one site down and the voice VM silent. Documentation addresses only.
-import type { CallFilter, CallPeriod, CallsSummary, NetworkCall, NetworkCallPage, NetworkView } from "./types";
+import type { CallFilter, CallPeriod, CallsSummary, LiveCalls, NetworkCall, NetworkCallPage, NetworkView } from "./types";
 
 export const mockNetwork = (now: number): NetworkView => ({
   generatedAt: now,
@@ -41,14 +41,23 @@ export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary 
     generatedAt: now, period, totals: count(all),
     bars: Array.from({ length: n }, (_, i) => {
       const { reached, notReached } = count(all.filter((c) => Math.floor((c.startedAt - start) / step) === i));
-      return { start: start + i * step, reached, notReached };
+      return { start: start + i * step, reached, notReached, mostAtOnce: Math.min(1, reached) };
     }),
-    byType: (["on_net", "outgoing", "incoming", "other"] as const).map((type) => ({ type, ...count(all.filter((c) => c.type === type)) })),
+    byType: (["on_net", "outgoing", "incoming", "other"] as const).map((type) => ({ type, mostAtOnce: type === "on_net" ? 1 : 0, ...count(all.filter((c) => c.type === type)) })),
     codes: all.filter(missed).map((c) => ({ sipCode: c.sipCode, endReason: c.endReason, calls: 1 })),
     health: { state: "too_few", minutes: 30, calls: 3, notReached: 1 },
-    lastRecordAt: now - 40,
+    lastRecordAt: now - 40, mostAtOnce: 1,
   };
 };
+
+export const mockLiveCalls = (now: number): LiveCalls => ({
+  generatedAt: now, reportedAt: now - 25, calls: 2,
+  byType: [{ type: "on_net", calls: 1 }, { type: "outgoing", calls: 1 }, { type: "incoming", calls: 0 }, { type: "other", calls: 0 }],
+  items: [
+    { callId: "l2", from: "2347000000150", to: "2348000000009", type: "outgoing", answeredAt: now - 48 },
+    { callId: "l1", from: "2347000000152", to: "2347000000151", type: "on_net", answeredAt: now - 412 },
+  ],
+});
 
 export const mockCalls = (now: number, f: CallFilter): NetworkCallPage => ({
   items: calls(now).filter((c) => (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type)
