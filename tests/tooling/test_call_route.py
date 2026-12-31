@@ -68,6 +68,28 @@ def test_the_scscf_believes_only_the_trunk_and_keeps_the_header_from_phones() ->
     assert "route(RATEL_ROUTE_SEEN);" in block(ANNOUNCE, "onreply_route[ANN_GATEWAY_PROGRESS]")
 
 
+def test_every_call_handed_to_the_trunk_has_an_answer_route() -> None:
+    """route[PSTN] relays and exits before upstream arms its answer route, and the voice prompts
+    arm theirs only for the calls they cover. On 2026-12-31 that left most outgoing calls with no
+    route in their row and the header going on to the phone."""
+    arm = 't_on_reply("RATEL_GATEWAY_REPLY");'
+    assert block(SCSCF, "onreply_route[RATEL_GATEWAY_REPLY]").strip() == "route(RATEL_ROUTE_SEEN);"
+    pstn = block(SCSCF, "route[PSTN]")
+    marked = pstn.index("$avp(ratel_pstn) = 1;")
+    # Armed for every call: straight after the mark, on its own line, outside any condition.
+    assert pstn[marked:].split("\n")[1].strip() == arm
+    assert (
+        pstn.index(arm)
+        < pstn.index("#!ifdef RATEL_ANNOUNCEMENTS")
+        < pstn.index("t_relay();", marked)
+    )
+    # And again wherever a failure route sends the call to a gateway.
+    for name in ("failure_route[TRF_failure]", "failure_route[PSTN_failure]"):
+        again = block(SCSCF, name)
+        assert again.index(arm) < again.index("t_relay();")
+    assert "$avp(ratel_pstn) = 1;" in block(SCSCF, "failure_route[TRF_failure]")
+
+
 def test_the_row_gets_the_route_and_the_column_exists_for_it() -> None:
     assert ';route=$avp(ratel_route)")' in SCSCF
     for table in ("acc", "missed_calls"):
