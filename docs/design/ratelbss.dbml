@@ -381,6 +381,24 @@ Table call_charge [headercolor: #047857] {
   Note: 'One row per charged call record, so a call is charged once'
 }
 
+Table call_rating [headercolor: #047857] {
+  call_record_id bigint [pk]
+  seconds integer [not null]
+  rate_kobo_per_min bigint [not null]
+  rated_kobo bigint [not null]
+  tariff_revision integer
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  checks {
+    `rate_kobo_per_min >= 0` [name: 'ck_call_rating_rate_not_negative']
+    `rated_kobo >= 0` [name: 'ck_call_rating_rated_not_negative']
+    `seconds >= 0` [name: 'ck_call_rating_seconds_not_negative']
+  }
+
+  Note: 'One row per call record: its cost at the tariff of its start. No money'
+}
+
 Table sms_charge [headercolor: #047857] {
   sms_charge_id bigint [pk, increment]
   message_id varchar(128) [not null, unique]
@@ -810,6 +828,7 @@ Ref fk_usage_rating_usage_record_id_usage_record: usage_rating.usage_record_id -
 Ref fk_call_reservation_line_id_line: call_reservation.line_id > line.line_id [delete: restrict]
 Ref fk_call_charge_call_record_id_call_record: call_charge.call_record_id - call_record.id [delete: restrict]
 Ref fk_call_charge_line_id_line: call_charge.line_id > line.line_id [delete: restrict]
+Ref fk_call_rating_call_record_id_call_record: call_rating.call_record_id - call_record.id [delete: restrict]
 Ref fk_sms_charge_line_id_line: sms_charge.line_id > line.line_id [delete: restrict]
 Ref fk_payment_line_id_line: payment.line_id > line.line_id [delete: restrict]
 Ref fk_voucher_used_by_line_id_line: voucher.used_by_line_id > line.line_id [delete: restrict]
@@ -843,6 +862,7 @@ TableGroup money [color: #047857] {
   usage_rating
   call_reservation
   call_charge
+  call_rating
   sms_charge
   payment
   catalogue_setting

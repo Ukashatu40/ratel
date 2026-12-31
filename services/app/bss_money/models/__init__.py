@@ -8,6 +8,7 @@ them. Money is BIGINT kobo.
 from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt
 from app.bss_money.models.catalogue import (
     CallCharge,
+    CallRating,
     CatalogueAudit,
     CatalogueSetting,
     VoiceTariffEvent,
@@ -28,6 +29,7 @@ __all__ = [
     "AllowanceBucket",
     "AllowanceReceipt",
     "CallCharge",
+    "CallRating",
     "CallReservation",
     "CatalogueAudit",
     "CatalogueSetting",

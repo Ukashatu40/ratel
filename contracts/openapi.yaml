@@ -3539,7 +3539,7 @@ paths:
       operationId: bss_get_network_calls_summary
       summary: Are calls going through? The Calls page's figures. Read-only (ADR 0021).
       description: |
-        Needs `read_calls` (admins, network operations). Counts finished calls by when they started, so a call
+        Needs `read_calls` (admins, network operations, auditors). Counts finished calls by when they started, so a call
         is in it a minute or two after it ends. `reached`: the network connected the call to the other phone
         (`completed`, `cancelled`, `declined`, `not_answered`); `not_reached`: `unavailable` or `failed`.
         It does not know calls refused before the call server, such as one with no airtime: they leave no record.
@@ -3570,7 +3570,7 @@ paths:
       operationId: bss_get_live_calls
       summary: The calls going on now. Read-only (ADR 0022).
       description: |
-        Needs `read_calls` (admins, network operations). Personal data: who is on a call with whom at this moment.
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who is on a call with whom at this moment.
         Answered calls only, as the voice VM last listed them, so up to about a minute old. When it has not
         reported for 3 minutes `calls` is null and the lists are empty: not known, never the old list. A call whose
         hang-up was never recorded stays for up to six hours. The numbers are never logged.
@@ -3595,7 +3595,7 @@ paths:
       operationId: bss_list_network_calls
       summary: Everyone's finished calls, newest first. Read-only (ADR 0021).
       description: |
-        Needs `read_calls` (admins, network operations). Personal data: who called whom, and when. At most the last
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who called whom, and when. At most the last
         7 days, 50 calls a page, no export and no total. The numbers are never logged.
       security:
         - StaffSession: []
@@ -3641,6 +3641,121 @@ paths:
           $ref: "#/components/responses/ValidationError"
         default:
           $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_list_call_records
+      summary: Every finished call with its carrier and cost, newest first. Read-only (ADR 0023).
+      description: |
+        Needs `read_calls` (admins, network operations, auditors). Personal data: who called whom, and when. Whole
+        days by the Lagos calendar, at most 92 in one request; with no days given, today and the 6 before it. 50
+        calls a page and no total. `rated_kobo` is what the call costs under the voice tariff in force when it
+        started; it takes no money and is null for about a minute after a call arrives. `charged_kobo` is the
+        money taken, null while call charging is off. The numbers are never logged.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallRecordsFirstDay"
+        - $ref: "#/components/parameters/CallRecordsLastDay"
+        - $ref: "#/components/parameters/CallRecordsEndReason"
+        - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallRecordsRoute"
+        - $ref: "#/components/parameters/CallRecordsNumber"
+        - $ref: "#/components/parameters/CallRecordsPrefix"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: One page of calls.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallRecordPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records/summary:
+    get:
+      tags: [RatelBSS]
+      operationId: bss_get_call_records_summary
+      summary: The calls of a search, added up for each carrier. Read-only (ADR 0023).
+      description: |
+        Needs `read_calls`. The same days and filters as `bss_list_call_records`. One entry for each carrier that
+        carried or ended a call, then one with `route` null for the calls with no carrier (on-net, and calls from
+        before the route was kept). `seconds` is answered time. `rated_kobo` leaves out the `unrated` calls. Our
+        seconds are counted from the call server's records and will not equal a carrier's billed seconds exactly.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/CallRecordsFirstDay"
+        - $ref: "#/components/parameters/CallRecordsLastDay"
+        - $ref: "#/components/parameters/CallRecordsEndReason"
+        - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallRecordsRoute"
+        - $ref: "#/components/parameters/CallRecordsNumber"
+        - $ref: "#/components/parameters/CallRecordsPrefix"
+      responses:
+        "200":
+          description: The figures for the search.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallRecordsSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
+  /v1/network/call-records/export:
+    post:
+      tags: [RatelBSS]
+      operationId: bss_export_call_records
+      summary: The calls of a search as one CSV file, with a reason. Auditors only (ADR 0023).
+      description: |
+        Needs `export_calls`, which only the auditor role holds: not an admin, not network operations. Call
+        records are never exported without a logged reason, so `reason` is required. The same days and filters as
+        `bss_list_call_records`, oldest call first. Columns, in order: started_at, answered_at, ended_at, from,
+        to, direction, route, attempts, result, sip_code, seconds, rate_kobo_per_min, rated_kobo,
+        tariff_revision, charged_kobo, call_id. Times are Lagos time with the offset written out
+        (`2026-12-31T12:45:07+01:00`); money is whole kobo; empty means not known. A cell that a spreadsheet
+        would run as a formula starts with an apostrophe. The last line is `#rows` and the number of calls above
+        it. The file is complete or the request fails: it is finished, and its line written to the audit log
+        (`bss_list_audit`: who, why, which days and filters, how many calls, the file's SHA-256, never a number),
+        before the first byte is sent. `X-Ratel-Rows` and `X-Ratel-Sha256` repeat the count and the checksum.
+        More than 200000 calls is refused with 422: ask for fewer days. A repeat makes a second file and a second
+        audit line: every file handed over is recorded, so the Idempotency-Key is accepted and not used.
+      security:
+        - StaffSession: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CallRecordsExportRequest"
+      responses:
+        "200":
+          description: The file.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        default:
+          $ref: "#/components/responses/UnexpectedError"
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -3662,6 +3777,72 @@ components:
         names the signed-in staff member (`staff:<id>`), never a name sent in the request.
         Roles: `agent` and `admin` (TODO(PRD, decision 11)).
   parameters:
+    CallRecordsFirstDay:
+      name: first_day
+      in: query
+      required: false
+      description: |
+        The first day, by the Lagos calendar. Left out: 6 days before `last_day`. From 2020-01-01 to 2100-12-31.
+      schema:
+        type: string
+        format: date
+    CallRecordsLastDay:
+      name: last_day
+      in: query
+      required: false
+      description: |
+        The last day, included. Left out: today, or 6 days after `first_day` when that is given. At most 92 days
+        from the first to the last.
+      schema:
+        type: string
+        format: date
+    CallRecordsEndReason:
+      name: end_reason
+      in: query
+      required: false
+      description: Only calls that ended this way. Repeat it for several.
+      schema:
+        type: array
+        maxItems: 6
+        items:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+    CallRecordsType:
+      name: type
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/NetworkCallType"
+    CallRecordsRoute:
+      name: route
+      in: query
+      required: false
+      description: |
+        Only calls this carrier carried or ended, by the name the trunk gateway gives it (`ICN`). `none`: only
+        calls with no carrier.
+      schema:
+        type: string
+        pattern: "^[A-Za-z0-9]{1,12}$"
+    CallRecordsNumber:
+      name: number
+      in: query
+      required: false
+      description: |
+        Digits only. A whole Nigerian number (`0` or `234` form) finds the calls it made or received; anything
+        else finds numbers that end with it. Not together with `prefix`.
+      schema:
+        type: string
+        pattern: "^[0-9]{4,15}$"
+    CallRecordsPrefix:
+      name: prefix
+      in: query
+      required: false
+      description: |
+        The first digits of a number, in the `0` or `234` form (`0803` and `234803` are the same): calls made or
+        received by numbers that begin with it. Not together with `number`.
+      schema:
+        type: string
+        pattern: "^(0|234)[0-9]{1,10}$"
     CallPeriod:
       name: period
       in: query
@@ -4849,6 +5030,147 @@ components:
             $ref: "#/components/schemas/NetworkCall"
         next_cursor:
           type: [string, "null"]
+    CallRecordsExportRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      description: The days and filters of `bss_list_call_records`, each with the same meaning, and why the file is wanted.
+      properties:
+        first_day: { type: [string, "null"], format: date }
+        last_day: { type: [string, "null"], format: date }
+        end_reason:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+            enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NetworkCallType"
+        route: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,12}$" }
+        number: { type: [string, "null"], pattern: "^[0-9]{4,15}$" }
+        prefix: { type: [string, "null"], pattern: "^(0|234)[0-9]{1,10}$" }
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 200
+          pattern: "\\S"
+          description: Why the file is wanted, as it will read in the audit log. At least 3 characters once extra spaces are removed.
+    CallRecordAttempt:
+      type: object
+      required: [carrier, sip_code]
+      additionalProperties: false
+      description: One carrier a call was offered to, and that carrier's own final code once it gave one.
+      properties:
+        carrier: { type: string, pattern: "^[A-Za-z0-9]{1,12}$" }
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+    CallRecordLine:
+      type: object
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code,
+                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo]
+      additionalProperties: false
+      description: |
+        One finished call. The first nine fields are as in `NetworkCall`. `route`: the carrier that carried or
+        ended it, null when there was none or it was not kept. `attempts`: the carriers it was offered to, in
+        order; the last is `route`. A carrier's own code can differ from `sip_code`: a carrier's 503 reaches the
+        call server as 500. `seconds`: answered time, rounded up. `rate_kobo_per_min`, `rated_kobo` and
+        `tariff_revision`: the call's cost at the voice tariff of its start, all null until the call job has
+        rated it; the rate is 0 when nobody pays (a call from another network, a free number), and
+        `tariff_revision` is the tariff in force when the call started, or the first ever approved for a call made
+        before it; null when nobody pays or no tariff has ever been approved.
+        `charged_kobo`: the money taken, VAT included, null while the charging job has not handled the call.
+      properties:
+        call_id: { type: string }
+        from_msisdn: { type: string }
+        to_msisdn: { type: string }
+        type:
+          $ref: "#/components/schemas/NetworkCallType"
+        started_at: { type: integer, minimum: 0 }
+        answered_at: { type: [integer, "null"], minimum: 0 }
+        ended_at: { type: integer, minimum: 0 }
+        end_reason:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        route: { type: [string, "null"] }
+        attempts:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/CallRecordAttempt"
+        seconds: { type: integer, minimum: 0 }
+        rate_kobo_per_min: { type: [integer, "null"], minimum: 0 }
+        rated_kobo: { type: [integer, "null"], minimum: 0 }
+        tariff_revision: { type: [integer, "null"], minimum: 1 }
+        charged_kobo: { type: [integer, "null"], minimum: 0 }
+    CallRecordPage:
+      type: object
+      required: [records, next_cursor]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/CallRecordLine"
+        next_cursor:
+          type: [string, "null"]
+    CallRecordsOutcome:
+      type: object
+      required: [carrier_code, sip_code, end_reason, calls]
+      additionalProperties: false
+      description: |
+        How calls that were not answered ended. `carrier_code`: the carrier's own code where the trunk gateway
+        kept it, else null.
+      properties:
+        carrier_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        end_reason:
+          type: string
+          enum: [cancelled, declined, not_answered, unavailable, failed]
+        calls: { type: integer, minimum: 1 }
+    CallRecordsTotals:
+      type: object
+      required: [calls, answered, seconds, rated_kobo, unrated]
+      additionalProperties: false
+      properties:
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        seconds: { type: integer, minimum: 0 }
+        rated_kobo: { type: integer, minimum: 0 }
+        unrated: { type: integer, minimum: 0 }
+    CallRecordsRoute:
+      type: object
+      required: [route, calls, answered, seconds, rated_kobo, unrated, outcomes]
+      additionalProperties: false
+      properties:
+        route: { type: [string, "null"] }
+        calls: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0 }
+        seconds: { type: integer, minimum: 0 }
+        rated_kobo: { type: integer, minimum: 0 }
+        unrated: { type: integer, minimum: 0 }
+        outcomes:
+          type: array
+          maxItems: 3
+          description: The most frequent first.
+          items:
+            $ref: "#/components/schemas/CallRecordsOutcome"
+    CallRecordsSummary:
+      type: object
+      required: [generated_at, first_day, last_day, totals, routes]
+      additionalProperties: false
+      properties:
+        generated_at: { type: integer, minimum: 0 }
+        first_day: { type: string, format: date }
+        last_day: { type: string, format: date }
+        totals:
+          $ref: "#/components/schemas/CallRecordsTotals"
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CallRecordsRoute"
     NetworkView:
       type: object
       required: [generated_at, hosts, enbs, counters]
@@ -4937,6 +5259,7 @@ components:
               - view_device_location
               - view_network
               - read_calls
+              - export_calls
     StaffRole:
       type: string
       enum: [agent, admin, noc, auditor]
@@ -5121,7 +5444,8 @@ components:
             the same (a plan change, renewal or interconnect; `reason` says which). Staff entries are
             `account_created`, `role_changed`, `account_disabled`, `account_enabled`,
             `password_reset` and `password_set`. Stock entries are `sims_added` and
-            `numbers_added`; a report's is `ncc_kyc_downloaded`.
+            `numbers_added`; a report's is `ncc_kyc_downloaded`, or `call_records_exported` with the
+            auditor's reason in `reason`.
         actor:
           $ref: "#/components/schemas/AuditActor"
         target:

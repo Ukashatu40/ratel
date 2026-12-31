@@ -12,7 +12,7 @@ writes only BSS: money's own tables.
 from __future__ import annotations
 
 import secrets
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -54,6 +54,7 @@ from app.bss_money.domain.call_health import (
     MostAtOnce,
     Window,
 )
+from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
 from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
@@ -63,6 +64,7 @@ from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
+from app.bss_money.domain.voice import answered_seconds
 from app.bss_money.domain.voice_tariffs import Action, RevisionConflict, TariffEvent
 from app.bss_money.domain.voucher_batches import batch_name
 from app.bss_money.domain.vouchers import VoucherState
@@ -70,6 +72,7 @@ from app.bss_money.domain.wallets import WalletMismatch
 from app.bss_money.models.allowance import AllowanceBucket, AllowanceReceipt, ComplimentaryGrant
 from app.bss_money.models.catalogue import (
     CallCharge,
+    CallRating,
     CatalogueAudit,
     CatalogueSetting,
     VoiceTariffEvent,
@@ -93,8 +96,10 @@ from app.bss_money.repositories.ports import (
     AuditRow,
     BalanceOutOfRange,
     BatchView,
+    CallRecordSearch,
     CallSearch,
     CallToCharge,
+    CallToRate,
     CardView,
     DuplicateEntry,
     DuplicateKey,
@@ -112,6 +117,9 @@ from app.bss_money.repositories.ports import (
     RatedLine,
     ReceiptRow,
     ReservationView,
+    RouteBackfill,
+    RouteCount,
+    RouteOutcome,
     SmsChargeView,
     StoredEntry,
     StoredPayment,
@@ -2205,4 +2213,297 @@ def _call_type(
         # Shorter than a phone number: a short code such as 112 or 555, not another network.
         (and_(caller, func.length(call.to_msisdn) >= 7), CallType.OUTGOING.value),
         else_=CallType.OTHER.value,
+    )
+
+
+class SqlCallRecordsRepository:
+    """The Call records page (ADR 0023). Reads, and writes only the audit line of an export."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def page(
+        self,
+        wanted: CallRecordSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CallLine]:
+        r = CallRecordModel
+        query = _call_lines(prefixes).where(*_wanted_calls(wanted, prefixes))
+        if before is not None:
+            when, call_id = before
+            query = query.where(
+                or_(r.started_at < when, and_(r.started_at == when, r.call_id < call_id))
+            )
+        rows = self._session.execute(
+            query.order_by(r.started_at.desc(), r.call_id.desc()).limit(limit)
+        )
+        return [_call_line(*row) for row in rows]
+
+    def by_route(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[RouteCount]:
+        r, rating = CallRecordModel, CallRating
+        answered = case((r.end_reason == "completed", 1), else_=0)
+        # The rated seconds when there are any; until the job has rated a call, its own times.
+        talk = func.coalesce(
+            rating.seconds,
+            case((r.answered_at.is_not(None), _epoch(r.ended_at) - _epoch(r.answered_at)), else_=0),
+        )
+        rows = self._session.execute(
+            select(
+                r.route,
+                func.count(),
+                func.sum(answered),
+                func.sum(talk),
+                func.sum(func.coalesce(rating.rated_kobo, 0)),
+                func.sum(case((rating.call_record_id.is_(None), 1), else_=0)),
+            )
+            .select_from(r)
+            .outerjoin(rating, rating.call_record_id == r.id)
+            .where(*_wanted_calls(wanted, prefixes))
+            .group_by(r.route)
+        )
+        return [
+            RouteCount(route, int(calls), int(answered), int(seconds), int(rated), int(unrated))
+            for route, calls, answered, seconds, rated, unrated in rows
+        ]
+
+    def not_answered(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...]
+    ) -> list[RouteOutcome]:
+        r = CallRecordModel
+        keys = (r.route, r.route_attempts, r.end_reason, r.sip_code)
+        rows = self._session.execute(
+            select(*keys, func.count())
+            .where(*_wanted_calls(wanted, prefixes), r.end_reason != "completed")
+            .group_by(*keys)
+        )
+        return [RouteOutcome(*row) for row in rows]
+
+    def count(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> int:
+        found = self._session.scalar(
+            select(func.count())
+            .select_from(CallRecordModel)
+            .where(*_wanted_calls(wanted, prefixes))
+        )
+        return int(found or 0)
+
+    def each(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...], batch: int
+    ) -> Iterator[CallLine]:
+        r = CallRecordModel
+        query = _call_lines(prefixes).where(*_wanted_calls(wanted, prefixes))
+        after: tuple[datetime, str] | None = None
+        while True:
+            step = query
+            if after is not None:
+                when, call_id = after
+                step = step.where(
+                    or_(r.started_at > when, and_(r.started_at == when, r.call_id > call_id))
+                )
+            rows = self._session.execute(step.order_by(r.started_at, r.call_id).limit(batch)).all()
+            for row in rows:
+                yield _call_line(*row)
+            if len(rows) < batch:
+                return
+            after = (rows[-1][0].started_at, rows[-1][0].call_id)
+
+    def record_export(self, *, actor: str, reason: str, detail: str) -> None:
+        self._session.add(
+            DeskAudit(
+                area=AuditArea.REPORT.value,
+                action="call_records_exported",
+                actor=actor,
+                staff_id=None,
+                reason=reason,
+                detail=detail,
+            )
+        )
+        self._session.flush()
+
+
+class SqlCallRatingRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def unrated_calls(self, limit: int) -> list[CallToRate]:
+        rated = exists().where(CallRating.call_record_id == CallRecordModel.id)
+        rows = self._session.scalars(
+            select(CallRecordModel).where(~rated).order_by(CallRecordModel.id).limit(limit)
+        )
+        return [
+            CallToRate(
+                record_id=r.id,
+                from_msisdn=r.from_msisdn,
+                to_msisdn=r.to_msisdn,
+                started_at=_utc(r.started_at),
+                answered_at=_utc_or_none(r.answered_at),
+                ended_at=_utc(r.ended_at),
+            )
+            for r in rows
+        ]
+
+    def is_ratel_number(self, msisdn: str) -> bool:
+        found = self._session.scalar(
+            select(Line.line_id).where(
+                Line.msisdn == msisdn, Line.state != LineState.TERMINATED.value
+            )
+        )
+        return found is not None
+
+    def first_tariff(self) -> TariffEvent | None:
+        event = VoiceTariffEvent
+        following = aliased(event)
+        withdrawn = exists().where(
+            following.revision == event.revision + 1, following.action == "withdraw"
+        )
+        row = self._session.scalar(
+            select(event)
+            .where(event.action == "approve", event.effective_at.is_not(None), ~withdrawn)
+            .order_by(event.effective_at, event.revision)
+            .limit(1)
+        )
+        return _event(row) if row else None
+
+    def save_rating(self, record_id: int, rated: Rated) -> None:
+        self._session.add(
+            CallRating(
+                call_record_id=record_id,
+                seconds=rated.seconds,
+                rate_kobo_per_min=rated.rate_kobo_per_min,
+                rated_kobo=rated.rated_kobo,
+                tariff_revision=rated.tariff_revision,
+            )
+        )
+        self._session.flush()
+
+
+class SqlCallRouteRepository:
+    """Names the carrier of calls made before the route was kept (ADR 0023)."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def without_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...]
+    ) -> RouteBackfill:
+        r = CallRecordModel
+        rows = self._session.execute(
+            select(r.end_reason, func.count())
+            .where(*_old_outgoing(start, end, prefixes))
+            .group_by(r.end_reason)
+        )
+        return RouteBackfill({reason: int(calls) for reason, calls in rows})
+
+    def name_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...], route: str
+    ) -> int:
+        r = CallRecordModel
+        ids = select(r.id).where(*_old_outgoing(start, end, prefixes)).scalar_subquery()
+        changed = self._session.execute(
+            update(r)
+            .where(r.id.in_(ids))
+            .values(route_attempts=route, route=route)
+            .execution_options(synchronize_session=False)
+        )
+        return int(type_cast(Any, changed).rowcount or 0)
+
+
+def _epoch(at: InstrumentedAttribute[Any]) -> ColumnElement[int]:
+    return cast(func.extract("epoch", at), BigInteger)
+
+
+def _old_outgoing(
+    start: datetime, end: datetime, prefixes: tuple[str, ...]
+) -> list[ColumnElement[bool]]:
+    """What the S-CSCF hands to the trunk gateway: from one of ours to a whole Nigerian number of
+    another network. A misdialled number never left the IMS, so it names no carrier."""
+    r = CallRecordModel
+    return [
+        r.started_at >= start,
+        r.started_at < end,
+        r.route.is_(None),
+        _call_type(prefixes) == CallType.OUTGOING.value,
+        func.length(r.to_msisdn) == 13,
+        r.to_msisdn.startswith("234", autoescape=True),
+    ]
+
+
+def _wanted_calls(wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[ColumnElement[bool]]:
+    r = CallRecordModel
+    where: list[ColumnElement[bool]] = [r.started_at >= wanted.start, r.started_at < wanted.end]
+    if wanted.end_reasons:
+        where.append(r.end_reason.in_(wanted.end_reasons))
+    if wanted.call_type is not None:
+        where.append(_call_type(prefixes) == wanted.call_type.value)
+    if wanted.no_route:
+        where.append(r.route.is_(None))
+    elif wanted.route is not None:
+        where.append(r.route == wanted.route)
+    if wanted.number is not None:
+        where.append(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+    elif wanted.number_end is not None:
+        where.append(
+            or_(
+                r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                r.to_msisdn.endswith(wanted.number_end, autoescape=True),
+            )
+        )
+    elif wanted.number_start is not None:
+        where.append(
+            or_(
+                r.from_msisdn.startswith(wanted.number_start, autoescape=True),
+                r.to_msisdn.startswith(wanted.number_start, autoescape=True),
+            )
+        )
+    return where
+
+
+def _call_lines(prefixes: tuple[str, ...]) -> Any:
+    """Each call with its type, its rating and the money taken for it, where there is any."""
+    r, rating, charge = CallRecordModel, CallRating, CallCharge
+    return (
+        select(
+            r,
+            _call_type(prefixes),
+            rating.seconds,
+            rating.rate_kobo_per_min,
+            rating.rated_kobo,
+            rating.tariff_revision,
+            charge.charged_kobo,
+        )
+        .select_from(r)
+        .outerjoin(rating, rating.call_record_id == r.id)
+        .outerjoin(charge, charge.call_record_id == r.id)
+    )
+
+
+def _call_line(
+    c: CallRecordModel,
+    kind: str,
+    seconds: int | None,
+    rate: int | None,
+    rated: int | None,
+    revision: int | None,
+    charged: int | None,
+) -> CallLine:
+    answered = _utc_or_none(c.answered_at)
+    ended = _utc(c.ended_at)
+    return CallLine(
+        call_id=c.call_id,
+        from_msisdn=c.from_msisdn,
+        to_msisdn=c.to_msisdn,
+        type=CallType(kind),
+        started_at=_utc(c.started_at),
+        answered_at=answered,
+        ended_at=ended,
+        end_reason=c.end_reason,
+        sip_code=c.sip_code,
+        route=c.route,
+        route_attempts=c.route_attempts,
+        seconds=answered_seconds(answered, ended) if seconds is None else seconds,
+        rate_kobo_per_min=rate,
+        rated_kobo=rated,
+        tariff_revision=revision,
+        charged_kobo=charged,
     )

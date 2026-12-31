@@ -89,9 +89,14 @@ bss app.bss_lines.stock_cli add-sims --file /tmp/sims.csv
 | `wallet show` | `--line-id` | The balance in kobo |
 | `wallet credit` | `--line-id` `--amount-kobo` `--reference` `--operator` | **Adds money** |
 | `buy` | `--line-id`, `--plan-id` or `--bundle-id`, `--reference` | **Buys from the line's wallet** |
+| `calls name-route` | `--route` `--from` `--operator` `[--until]` `[--apply]` | Counts the old outgoing calls that name no carrier. With `--apply`, **names their carrier** |
 
 - `--on-exhaustion` is `slow` (give both slow speeds) or `stop`. `--channels` is `data` unless set.
 - **`wallet credit` is permanent and is for the lab only.** The ledger cannot be edited. The customer is sent an SMS.
+- **`calls name-route` is for calls made before the route was kept** ([ADR 0023](../adr/0023-call-records-with-their-carrier-cost-and-an-export.md)). `--from` is a Lagos
+  day, `--until` a time with its offset (now when left out). Run it without `--apply` first and read the counts. It is
+  right only for a period in which every outgoing call went to one carrier, and it never changes a call that already
+  names a route.
 - `--reference` protects against doing it twice: repeat a command with the **same** reference and nothing more is
   charged or credited. A new reference is a new transaction.
 
@@ -99,6 +104,7 @@ bss app.bss_lines.stock_cli add-sims --file /tmp/sims.csv
 bss app.bss_money.ops_cli plan add --name "Lab weekly" --price-kobo 100000 --validity-days 7 \
   --data-bytes 2000000000 --up-mbps 10 --down-mbps 20 --on-exhaustion slow --slow-up-mbps 0.5 --slow-down-mbps 1
 bss app.bss_money.ops_cli wallet show --line-id 12
+bss app.bss_money.ops_cli calls name-route --route ICN --from 2026-12-05 --until 2026-12-31T12:41:00+01:00 --operator NAME
 ```
 
 ## Vouchers: `voucher_cli`

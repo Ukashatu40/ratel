@@ -5,7 +5,7 @@ The SQL implementation is in sql.py; tests use the in-memory fake in tests/app/b
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -16,6 +16,7 @@ from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.audit_log import ActorKind, AuditArea
 from app.bss_money.domain.call_health import CallCount, CallType, MostAtOnce, Window
+from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.complimentary import Grant, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal
@@ -760,6 +761,137 @@ class CallHealthRepository(Protocol):
 CallHealthScope = Callable[[], AbstractContextManager[CallHealthRepository]]
 
 
+# The Call records page, its export and the cost of each call (ADR 0023).
+@dataclass(frozen=True)
+class CallRecordSearch:
+    start: datetime  # included
+    end: datetime  # not included
+    end_reasons: tuple[str, ...] = ()  # empty: any
+    call_type: CallType | None = None
+    route: str | None = None  # calls this carrier carried or ended
+    no_route: bool = False  # or calls with no carrier at all
+    number: str | None = None  # the caller's or the callee's whole number
+    number_end: str | None = None  # or the last digits of either
+    number_start: str | None = None  # or the first digits of either, in the 234 form
+
+
+@dataclass(frozen=True)
+class RouteCount:
+    """The calls of one carrier in a search. `route` None: no carrier."""
+
+    route: str | None
+    calls: int
+    answered: int
+    seconds: int  # answered time
+    rated_kobo: int  # of the calls rated so far
+    unrated: int  # calls the job has not rated yet: `rated_kobo` leaves them out
+
+
+@dataclass(frozen=True)
+class RouteOutcome:
+    """Calls of one carrier that were not answered and share an ending."""
+
+    route: str | None
+    route_attempts: str | None
+    end_reason: str
+    sip_code: int | None
+    calls: int
+
+
+class CallRecordsRepository(Protocol):
+    """Read-only, but for the one line an export leaves in the audit log. `prefixes`: Ratelplus's
+    own number ranges; a number of a live line is ours too."""
+
+    def page(
+        self,
+        wanted: CallRecordSearch,
+        prefixes: tuple[str, ...],
+        before: tuple[datetime, str] | None,
+        limit: int,
+    ) -> list[CallLine]:
+        """Newest first (the larger call id first within the same second)."""
+        ...
+
+    def by_route(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[RouteCount]: ...
+
+    def not_answered(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...]
+    ) -> list[RouteOutcome]: ...
+
+    def count(self, wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> int: ...
+
+    def each(
+        self, wanted: CallRecordSearch, prefixes: tuple[str, ...], batch: int
+    ) -> Iterator[CallLine]:
+        """Every call of the search, oldest first, read `batch` at a time."""
+        ...
+
+    def record_export(self, *, actor: str, reason: str, detail: str) -> None:
+        """One line in the staff audit log, in the caller's transaction. `reason` is what the
+        member of staff typed; `detail` never holds a number."""
+        ...
+
+
+CallRecordsScope = Callable[[], AbstractContextManager[CallRecordsRepository]]
+
+
+@dataclass(frozen=True)
+class CallToRate:
+    record_id: int
+    from_msisdn: str
+    to_msisdn: str
+    started_at: datetime
+    answered_at: datetime | None
+    ended_at: datetime
+
+
+class CallRatingRepository(Protocol):
+    """Works inside the caller's transaction and never commits."""
+
+    def unrated_calls(self, limit: int) -> list[CallToRate]:
+        """Call records with no rating row yet, oldest first."""
+        ...
+
+    def is_ratel_number(self, msisdn: str) -> bool:
+        """Whether a live line has this number."""
+        ...
+
+    def first_tariff(self) -> TariffEvent | None:
+        """The earliest approved voice tariff that was not withdrawn. None: there has never been
+        one."""
+        ...
+
+    def save_rating(self, record_id: int, rated: Rated) -> None: ...
+
+
+@dataclass(frozen=True)
+class RouteBackfill:
+    """Old outgoing calls with no carrier, counted by how they ended."""
+
+    by_end_reason: dict[str, int]
+
+    @property
+    def calls(self) -> int:
+        return sum(self.by_end_reason.values())
+
+
+class CallRouteRepository(Protocol):
+    """Names the carrier of calls made before the route was kept. Never commits."""
+
+    def without_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...]
+    ) -> RouteBackfill:
+        """Calls from a Ratelplus number to a whole Nigerian number of another network that started
+        in [start, end) and name no carrier."""
+        ...
+
+    def name_route(
+        self, start: datetime, end: datetime, prefixes: tuple[str, ...], route: str
+    ) -> int:
+        """Give those calls the carrier, with no code. Returns how many."""
+        ...
+
+
 # The catalogue and call charging (docs/catalogue.md).
 
 
@@ -915,6 +1047,15 @@ class CallChargeRepositories:
 
 
 CallChargeScope = Callable[[], AbstractContextManager[CallChargeRepositories]]
+
+
+@dataclass(frozen=True)
+class CallRatingRepositories:
+    calls: CallRatingRepository
+    catalogue: CatalogueRepository
+
+
+CallRatingScope = Callable[[], AbstractContextManager[CallRatingRepositories]]
 
 
 @dataclass(frozen=True)
