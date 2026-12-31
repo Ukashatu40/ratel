@@ -646,11 +646,14 @@ Table call_record [headercolor: #7C3AED] {
   ended_at timestamptz [not null]
   end_reason varchar(20) [not null]
   sip_code smallint
+  route_attempts varchar(96)
+  route varchar(12)
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 
   indexes {
     (from_msisdn) [name: 'ix_call_record_from_msisdn']
+    (route) [name: 'ix_call_record_route']
     (started_at) [name: 'ix_call_record_started_at']
     (to_msisdn) [name: 'ix_call_record_to_msisdn']
   }
@@ -660,6 +663,7 @@ Table call_record [headercolor: #7C3AED] {
     `(end_reason = 'completed') = (answered_at IS NOT NULL)` [name: 'ck_call_record_completed_means_answered']
     `end_reason IN ('completed', 'cancelled', 'declined', 'not_answered', 'unavailable', 'failed')` [name: 'ck_call_record_end_reason_valid']
     `ended_at >= started_at` [name: 'ck_call_record_period_valid']
+    `(route IS NULL) = (route_attempts IS NULL)` [name: 'ck_call_record_route_with_attempts']
     `sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)` [name: 'ck_call_record_sip_code_valid']
   }
 

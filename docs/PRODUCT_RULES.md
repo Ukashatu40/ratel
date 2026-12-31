@@ -231,7 +231,8 @@ Fields as the Build Plan lists them; the agreement with the network team is in
 
 **call_record** (PostgreSQL, one row per call): `call_id` (unique; the API upserts on it, so a replay
 overwrites instead of adding), `from_msisdn`, `to_msisdn`, `started_at`, `answered_at`, `ended_at`,
-`end_reason`, `sip_code` (the network's own code, optional). The allowed `end_reason` values, and what from and to mean, are open (decision 8).
+`end_reason`, `sip_code` (the network's own code, optional), `route_attempts` and `route` (which carriers the
+call was offered to and which one carried or ended it; both empty for a call that touched no carrier). The allowed `end_reason` values, and what from and to mean, are open (decision 8).
 
 **live_call** (PostgreSQL, one row per answered call that has not ended): `call_id`, `from_msisdn`, `to_msisdn`,
 `started_at`, `answered_at`. Replaced as a whole every minute; **live_call_report** (one row) says when.

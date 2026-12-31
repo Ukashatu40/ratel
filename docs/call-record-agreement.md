@@ -66,6 +66,7 @@ contract):
 | `ended_at`   | integer           | UTC epoch seconds. |
 | `end_reason` | string (enum)     | See §6. **TODO in the contract today.** |
 | `sip_code`   | integer or null   | Optional, added 2026-12-30: 200 when answered, else the code that decided `end_reason` (§11). |
+| `route_attempts` | string or null | Optional, added 2026-12-31: the carriers the call was offered to, in order, each with its own final code once it gave one (`ICN=503,MKEL=200`). The last one carried or ended the call. Null for a call that touched no carrier. See `network/voice/call-route/`. |
 
 Times are Unix epoch seconds in UTC, sent as integers. Both `/v1/calls` and
 `/v1/usage` return at most 5,000 records per response, with `next_cursor` for
@@ -212,7 +213,9 @@ section 3. The configuration is on the voice VM; its changes are kept in Git as 
    container's own `acc-create.sql`, plus two columns we added to both: `from_user` and `to_user` (`VARCHAR(64)`),
    filled from the From and To user parts, and a third, `start_ts` (`INT UNSIGNED`, epoch seconds), filled with the
    arrival time of the INVITE (see `started_at` below). The agent reads `id`, `method`, `callid`, `from_tag`, `sip_code`,
-   `sip_reason`, `time`, `from_user`, `to_user`, `start_ts`. TODO(network lead): add the `SHOW CREATE TABLE` output of both
+   `sip_reason`, `time`, `from_user`, `to_user`, `start_ts`, and since 2026-12-31 a fourth column, `route`
+   (`VARCHAR(96)`, what the trunk gateway said about the call's carrier), once the export's switch file exists
+   ([`deploy/voice/README.md`](../deploy/voice/README.md)). TODO(network lead): add the `SHOW CREATE TABLE` output of both
    tables (column names and types, no rows) to the pull request; it also gives the type of `time`.
 2. **Rows.** There is no start row and no end row. An answered call leaves `acc` rows for the INVITE (code 200) and
    for the BYE; a call that failed leaves `missed_calls` rows. **Each event is written twice** for a call between two

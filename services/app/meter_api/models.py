@@ -67,6 +67,11 @@ class CallRecordModel(Base, TimestampMixin):
     end_reason: Mapped[str] = mapped_column(String(20), nullable=False)
     # The network's own code for the outcome. Null on calls from before it was kept (2026-12-30).
     sip_code: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # The carriers the call was offered to, as the trunk gateway wrote it, and the one that carried
+    # or ended it (the last of them). Both null on an on-net call and on calls from before the
+    # route was kept (2026-12-31). `route` is kept apart so a page can filter and group by it.
+    route_attempts: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
 
     __table_args__ = (
         UniqueConstraint("call_id", name="uq_call_record_call_id"),
@@ -87,6 +92,7 @@ class CallRecordModel(Base, TimestampMixin):
         CheckConstraint(
             "sip_code IS NULL OR (sip_code >= 100 AND sip_code <= 699)", name="sip_code_valid"
         ),
+        CheckConstraint("(route IS NULL) = (route_attempts IS NULL)", name="route_with_attempts"),
     )
 
 
