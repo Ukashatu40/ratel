@@ -17,6 +17,7 @@ print(base)  # noqa: T201
 for name in [
     "route[FINAL_ORIG]",
     "onreply_route[orig_reply]",
+    "route[RATEL_ROUTE_SEEN]",
     "route[PSTN]",
     "failure_route[TRF_failure]",
     "failure_route[PSTN_failure]",

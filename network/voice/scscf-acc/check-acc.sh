@@ -12,11 +12,11 @@ label='flag FLT_ACC defined'              ; check grep -q '^#!define FLT_ACC 4' 
 label='flag FLT_ACCMISSED defined'        ; check grep -q '^#!define FLT_ACCMISSED 8' "$cfg"
 label='acc.so loaded'                     ; check grep -q '^loadmodule "acc.so"' "$cfg"
 label='acc db_flag and db_missed_flag'    ; check grep -q 'modparam("acc", "db_missed_flag", FLT_ACCMISSED)' "$cfg"
-label='db_extra has start_ts'             ; check grep -q 'db_extra", "from_user=$fU;to_user=$tU;start_ts=$avp(acc_start)"' "$cfg"
+label='db_extra has start_ts and route'   ; check grep -q 'db_extra", "from_user=$fU;to_user=$tU;start_ts=$avp(acc_start);route=$avp(ratel_route)"' "$cfg"
 label='start time is stored in the route' ; check grep -q '\$avp(acc_start) = \$TS;' "$cfg"
 
 for table in acc missed_calls; do
-  for column in from_user to_user start_ts; do
+  for column in from_user to_user start_ts route; do
     label="column $table.$column"
     check docker exec mysql mysql -uroot -N scscf -e "SELECT $column FROM $table LIMIT 0"
   done
