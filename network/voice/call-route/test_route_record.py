@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Runs the S-CSCF's two call-route routes from the real config in a small Kamailio and reads
-what would be written to the call's row.
+"""Runs the S-CSCF's call-route routes from the real config in a small Kamailio and reads what
+would be written to the call's row.
 
     python3 -I test_route_record.py
 
-Needs `kamailio` with tm, tmx, sl, rr, pv, textops, xlog, siputils, acc, kex and corex. Without it
-this says so and exits 0, like the other hand-run tests here. Uses 127.0.0.1:5098 and 5097.
+An off-net call goes through the real `route[PSTN]`, its failure routes and the answer route it
+arms, with the voice prompts compiled out: the path most handset calls take. (Until 2026-12-31
+this test armed an answer route of its own, and so missed that the real one armed none.)
+
+Needs `kamailio` with tm, tmx, sl, rr, pv, textops, xlog, siputils, acc, dispatcher, kex and
+corex. Without it this says so and exits 0, like the other hand-run tests here. Uses
+127.0.0.1:5098 and 5097.
 
 The trunk gateway's side (what it puts in X-Ratel-Route) is covered by
 ../interconnect/test_trunk_route.py. Not run here: the application-server case of the
@@ -47,6 +52,9 @@ loadmodule "textops.so"
 loadmodule "xlog.so"
 loadmodule "siputils.so"
 loadmodule "acc.so"
+loadmodule "dispatcher.so"
+modparam("dispatcher", "list_file", "DISPATCHER_LIST")
+modparam("dispatcher", "flags", 2)
 modparam("acc", "log_flag", 1)
 modparam("acc", "log_missed_flag", 2)
 modparam("acc", "log_level", 1)
@@ -57,8 +65,8 @@ request_route {
 	loose_route();
 	setflag(1); setflag(2);
 	route(RATEL_ROUTE_IN);
-	# what route[PSTN] does for a call handed to the trunk gateway
-	if ($rU == "offnet") { $avp(ratel_pstn) = 1; }
+	# A call handed to the trunk gateway: the real route[PSTN], which relays and exits.
+	if ($rU == "offnet") { route(PSTN); }
 	$du = "sip:127.0.0.1:5097";
 	t_on_reply("orig_reply");
 	t_relay();
@@ -75,10 +83,10 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         FAILS.append(name)
 
 
-def real_route(name: str) -> str:
-    m = re.search(rf"^route\[{name}\]\n\{{\n.*?\n\}}\n", CFG.read_text(), re.S | re.M)
+def real_route(name: str, kind: str = "route") -> str:
+    m = re.search(rf"^{kind}\[{name}\]\s*\{{\n.*?\n\}}\n", CFG.read_text(), re.S | re.M)
     if not m:
-        raise SystemExit(f"route[{name}] not found in {CFG}")
+        raise SystemExit(f"{kind}[{name}] not found in {CFG}")
     return m[0].replace(' || isc_from_as("orig")', "")
 
 
@@ -162,7 +170,17 @@ def main() -> int:
     )
     tmp = Path(tempfile.mkdtemp())
     cfg = tmp / "route.cfg"
-    cfg.write_text(HEAD + real_route("RATEL_ROUTE_IN") + real_route("RATEL_ROUTE_SEEN"))
+    gateways = tmp / "dispatcher.list"
+    gateways.write_text(f"1 sip:{FAR[0]}:{FAR[1]}\n")
+    cfg.write_text(
+        HEAD.replace("DISPATCHER_LIST", str(gateways))
+        + real_route("RATEL_ROUTE_IN")
+        + real_route("RATEL_ROUTE_SEEN")
+        + real_route("PSTN")
+        + real_route("TRF_failure", "failure_route")
+        + real_route("PSTN_failure", "failure_route")
+        + real_route("RATEL_GATEWAY_REPLY", "onreply_route")
+    )
     log = tmp / "kamailio.log"
     kam = subprocess.Popen(
         [kamailio, "-DD", "-E", "-f", str(cfg)], stdout=open(log, "w"), stderr=subprocess.STDOUT

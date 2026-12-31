@@ -45,6 +45,12 @@ calls.
 - `route[RATEL_ROUTE_SEEN]`, on an answer: keeps the value only if this S-CSCF handed the call to
   the trunk gateway (`route[PSTN]` marks it), then removes the header. The called phone of an
   on-net call cannot name a route either. The last answer wins.
+- `onreply_route[RATEL_GATEWAY_REPLY]`: the answer route of every call handed to the trunk
+  gateway. `route[PSTN]` and its two failure routes arm it. Upstream arms no answer route on
+  that path, and the voice prompts arm theirs (`ANN_GATEWAY_PROGRESS`) only for the calls they
+  cover, so without this one most outgoing calls had no route in their row and the header went
+  on to the phone. That was the state on production for a short time on 31 December 2026: the
+  first test here armed an answer route of its own and did not see it.
 - `acc` writes it: `route=$avp(ratel_route)` in `db_extra`.
 
 The header never reaches a phone, and the trunk removes any header of that name that arrives
@@ -71,12 +77,13 @@ reaches the called phone as an unknown header, which phones ignore. Keep the gap
 
 ## Checks
 
-- `python3 -I test_route_record.py`, by hand: the S-CSCF's two routes from the real config in a
-  small Kamailio, and what lands in the row.
+- `python3 -I test_route_record.py`, by hand: the S-CSCF's routes from the real config in a small
+  Kamailio, and what lands in the row. An off-net call runs through the real `route[PSTN]`.
 - `python3 -I ../interconnect/test_trunk_route.py`, by hand: what the trunk writes in each case.
 - `bash ../scscf-acc/check-acc.sh` on the voice VM: the column and the `db_extra` setting.
 - `tests/tooling/test_call_route.py` runs in CI and guards the wiring.
-- After a deploy, counts only:
+- After a deploy, make one call out and take one call in: each row must have a route. Counts
+  only:
   `docker exec mysql mysql -uroot scscf -e "SELECT route, COUNT(*) FROM (SELECT route FROM acc WHERE time > NOW() - INTERVAL 1 DAY UNION ALL SELECT route FROM missed_calls WHERE time > NOW() - INTERVAL 1 DAY) x GROUP BY route"`
 
 ## Limits

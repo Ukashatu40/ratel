@@ -18,6 +18,7 @@ for name in [
     "route[FINAL_ORIG]",
     "onreply_route[orig_reply]",
     "route[RATEL_ROUTE_SEEN]",
+    "onreply_route[RATEL_GATEWAY_REPLY]",
     "route[PSTN]",
     "failure_route[TRF_failure]",
     "failure_route[PSTN_failure]",
