@@ -114,7 +114,8 @@ Assignee and Reviewers are built in. **The `gh` CLI cannot do two things, so do 
 
 ## Branch naming and PR titles
 
-Enforced by the `pr-hygiene` CI job (see `CONTRIBUTING.md`). Dependabot PRs are exempt.
+Enforced by the `pr-hygiene` CI job (see `CONTRIBUTING.md`). Dependabot PRs are exempt, whoever
+updates their branch: the job looks at who opened the pull request.
 
 ## Manual checklist after applying
 
