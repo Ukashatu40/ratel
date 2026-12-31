@@ -1,4 +1,5 @@
-"""The call-charging job's exit code is what its timer sees, and it is off until a start is set."""
+"""The call job's exit code is what its timer sees. It always rates calls (ADR 0023), and charges
+them only once a start is set."""
 
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ from sqlalchemy.orm import Session
 from app.bss_lines.models.lines import CustomerSms
 from app.bss_money.calls_cli import main
 from app.bss_money.domain.entries import EntryKind, new_posting
-from app.bss_money.models.catalogue import CallCharge
+from app.bss_money.models.catalogue import CallCharge, CallRating
+from app.bss_money.models.ledger import LedgerEntry
 from app.bss_money.repositories.sql import SqlLedgerRepository
 from app.db import Base
 from app.meter_api.models import CallRecordModel
@@ -45,15 +47,21 @@ def _database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return url
 
 
-def test_off_until_a_start_is_set_and_nothing_is_touched(
+def test_charging_is_off_until_a_start_is_set_and_the_call_is_rated_all_the_same(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     url = _database(tmp_path, monkeypatch)
     monkeypatch.setenv("CALL_CHARGING_FROM", "")
     assert main([]) == 0
+    assert main([]) == 0  # a second run finds nothing left to rate
     engine = create_engine(url)
     with Session(engine) as s:
         assert s.scalar(select(CallCharge.call_record_id)) is None
+        rated = s.scalars(select(CallRating)).one()
+        # What the call would cost, off-net at the default rate. The wallet is not touched.
+        assert (rated.seconds, rated.rate_kobo_per_min, rated.rated_kobo) == (60, 2_000, 2_000)
+        assert [e.kind for e in s.scalars(select(LedgerEntry))] == ["top_up"]
+        assert s.scalar(select(CustomerSms.sms_id)) is None
     engine.dispose()
 
 
@@ -72,6 +80,12 @@ def test_a_call_is_charged_and_its_sms_queued(
         60,
         2_000,
     )  # off-net minute at the default rate
+    # Once charging is on, what was taken is what the call was rated at.
+    engine = create_engine(url)
+    with Session(engine) as s:
+        rated = s.scalars(select(CallRating)).one()
+    engine.dispose()
+    assert (rated.seconds, rated.rated_kobo) == (charge.seconds, charge.charged_kobo)
     assert sms.kind == "call" and sms.dedupe_key == f"call:{charge.call_record_id}"
     assert (
         sms.text

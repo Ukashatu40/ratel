@@ -49,6 +49,7 @@ erDiagram
     usage_record ||--o| usage_rating : "is rated once"
     line ||--o{ usage_rating : "is billed for"
     call_record ||--o| call_charge : "is charged once"
+    call_record ||--o| call_rating : "is rated once"
     line |o--o{ call_charge : pays
 ```
 
@@ -180,6 +181,7 @@ erDiagram
     line ||--o{ usage_rating : "rated for"
     usage_record ||--o| usage_rating : "rated once"
     call_record ||--o| call_charge : "charged once"
+    call_record ||--o| call_rating : "rated once"
 
     wallet {
         int line_id PK,FK
@@ -227,6 +229,13 @@ erDiagram
         bool on_net
         bigint charged_kobo
         bigint uncovered_kobo
+    }
+    call_rating {
+        bigint call_record_id PK,FK
+        int seconds
+        bigint rate_kobo_per_min "0 when nobody pays"
+        bigint rated_kobo "no money moves"
+        int tariff_revision "empty: the settings' own rates"
     }
     sms_charge {
         bigint sms_charge_id PK
@@ -391,7 +400,7 @@ charges: `usage_record.imsi = line.imsi`, and a number in its national form `= l
 | ---- | --- |
 | A usage interval is stored once | unique (`imsi`, `period_start`) on `usage_record` |
 | A call is stored once | unique `call_id` on `call_record` |
-| A usage record is rated once, a call is charged once | the record's id is the primary key of `usage_rating` and `call_charge` |
+| A usage record is rated once, a call is charged once and rated once | the record's id is the primary key of `usage_rating`, `call_charge` and `call_rating` |
 | One money movement per business event | unique (`line_id`, `kind`, `reference`) on `ledger_entry` |
 | The ledger is never changed | triggers on `ledger_entry` |
 | The history of staff accounts, imports and reports is never changed | trigger on `desk_audit` |

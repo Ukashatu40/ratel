@@ -194,6 +194,10 @@ whether calls go through. No export. Names, identity and money stay hidden from 
 lead): confirm when the page warns (at least 10 calls in 30 minutes, half or more not getting through).
 **Since 2026-12-31, [ADR 0022](adr/0022-calls-going-on-now.md),** they also see the calls going on now, with both
 numbers, and the most calls at once. The list is replaced every minute and not kept.
+**Since 2026-12-31, [ADR 0023](adr/0023-call-records-with-their-carrier-cost-and-an-export.md),** a Call records page shows every finished call with its
+carrier, what it is rated at and what was charged, whole days at a time and further back than 7
+days. Admins, `noc` and auditors read it. Only an auditor may export it, with a reason, and each
+export is in the audit log. The rated cost takes no money.
 
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.

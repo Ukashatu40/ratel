@@ -34,6 +34,7 @@ const ACTION_LABEL: Record<string, string> = {
   registered: "Customer registered", kyc_verified: "KYC verified", kyc_rejected: "KYC rejected", nin_checked: "NIN checked with BIA",
   state_changed: "Status changed", line_changed: "Line changed",
   sims_added: "SIMs added to stock", numbers_added: "Numbers added to stock", ncc_kyc_downloaded: "NCC KYC report downloaded",
+  call_records_exported: "Call records exported",
 };
 // An action this build does not know is still readable: "retire_plan" -> "Retire plan".
 const actionLabel = (action: string) => ACTION_LABEL[action] ?? (action.charAt(0).toUpperCase() + action.slice(1)).replaceAll("_", " ");

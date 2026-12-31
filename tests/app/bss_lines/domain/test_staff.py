@@ -32,7 +32,11 @@ _CHANGES = {
 def test_every_role_is_decided_and_every_permission_is_held_by_someone() -> None:
     assert set(PERMISSIONS) == set(Role)
     assert set().union(*PERMISSIONS.values()) == set(Permission)
-    assert all(PERMISSIONS[role] <= PERMISSIONS[Role.ADMIN] for role in Role)
+    # An admin holds everything any role holds, but for one: taking everyone's calls out as a file
+    # is the auditor's alone (ADR 0023).
+    apart = {Permission.EXPORT_CALLS}
+    assert all(PERMISSIONS[role] - apart <= PERMISSIONS[Role.ADMIN] for role in Role)
+    assert [role for role in Role if PERMISSIONS[role] & apart] == [Role.AUDITOR]
 
 
 def test_noc_sees_the_network_calls_lines_and_plans_only_and_changes_nothing() -> None:
@@ -48,10 +52,19 @@ def test_noc_sees_the_network_calls_lines_and_plans_only_and_changes_nothing() -
 def test_an_auditor_reads_every_record_and_changes_nothing() -> None:
     held = PERMISSIONS[Role.AUDITOR]
     assert not held & _CHANGES
-    # Except everyone's calls at once: an auditor reads them a line at a time (ADR 0021).
+    # Everyone's calls too, since ADR 0023 (ADR 0021 kept an auditor to one line at a time).
     reads = {p for p in Permission if p.value.startswith("read_")}
-    assert reads - held == {Permission.READ_CALLS}
+    assert reads <= held
+    # The one thing an auditor does beyond reading: take the call records away, with a reason.
+    assert held - reads == {Permission.EXPORT_CALLS}
     assert not may(Role.AUDITOR, Permission.VIEW_DEVICE_LOCATION)
+    assert not may(Role.AUDITOR, Permission.VIEW_NETWORK)
+
+
+def test_only_an_auditor_may_export_everyones_calls() -> None:
+    assert may(Role.AUDITOR, Permission.EXPORT_CALLS)
+    for role in (Role.ADMIN, Role.NOC, Role.AGENT):
+        assert not may(role, Permission.EXPORT_CALLS)
 
 
 def test_customer_care_does_not_see_where_a_phone_is_or_everyones_calls() -> None:

@@ -26,6 +26,12 @@ Prepaid control of calls and texts was decided on 2026-11-26 (docs/adr/0013).
 - Charging starts at `CALL_CHARGING_FROM` (in `ratel-app.env`, a time with its UTC offset). Calls
   that ended before it are marked done at no cost (`call_charge` row with rate 0, charged 0,
   uncovered 0): test and rehearsal calls were never priced. Unset, no call is charged at all.
+- Every call is also **rated**: the same job writes what the call costs under the tariff of its
+  start to `call_rating`, once, whether charging is on or off ([ADR 0023](adr/0023-call-records-with-their-carrier-cost-and-an-export.md)). It is the
+  charging sum (`call_cost`) and takes no money. RatelDesk's Call records page shows it beside what
+  was charged: once charging is on, a call where the two differ is a finding. A call from another
+  network or to a free number is rated 0. A call made before the first approved tariff is rated at
+  that first tariff: there was no approved price then.
 
 ### Voice tariffs
 

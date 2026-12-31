@@ -196,9 +196,11 @@ def test_most_at_once_agrees_with_a_second_by_second_count(
     assert body["most_at_once"] == max(b["most_at_once"] for b in body["bars"]) > 1
 
 
-@pytest.mark.parametrize("role", ["agent", "auditor"])
-def test_other_roles_are_refused(factory: sessionmaker[Session], role: str) -> None:
-    assert client_for(factory, role).get(LIVE).status_code == 403
+def test_customer_care_is_refused_and_an_auditor_reads_calls_too(
+    factory: sessionmaker[Session],
+) -> None:
+    assert client_for(factory, "agent").get(LIVE).status_code == 403
+    assert client_for(factory, "auditor").get(LIVE).status_code == 200  # since ADR 0023
 
 
 def test_it_needs_a_session(factory: sessionmaker[Session]) -> None:

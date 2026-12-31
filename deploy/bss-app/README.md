@@ -26,7 +26,7 @@ Owner: Software team (project lead). TODO: confirm host details and how deployme
 | `ratel-app.service` | The app. Runs as the unprivileged user `ratelbss`, no capabilities, listens on `127.0.0.1:8000` |
 | `ratel-app.env.example` | The app's settings, with placeholders |
 | `ratel-rating.service`, `.timer` | The rating job every five minutes (usage, out of data, restore, and renewal if turned on) |
-| `ratel-calls.service`, `.timer` | Call charging every minute: calls paid from airtime and the SMS after each one (off until `CALL_CHARGING_FROM` is set) |
+| `ratel-calls.service`, `.timer` | The call job every minute. It rates every call (what it costs under the tariff of its start, no money taken, ADR 0023), and charges calls from airtime with the SMS after each one (charging is off until `CALL_CHARGING_FROM` is set) |
 | `ratel-ledger-check.service`, `.timer` | The nightly check that every wallet equals its ledger |
 | `ratel-pgbackup.sh`, `ratel-pgbackup.service`, `.timer` | The nightly dump of the PostgreSQL database, kept on the VM (see "Backups") |
 | `postgres-roles.sql` | The two database roles: an owner for migrations, and a runtime role that cannot change the schema |

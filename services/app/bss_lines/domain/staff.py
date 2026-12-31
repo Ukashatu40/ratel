@@ -67,6 +67,8 @@ class Permission(StrEnum):
     VIEW_NETWORK = "view_network"
     # Everyone's calls with both numbers: is the network connecting calls (ADR 0021)
     READ_CALLS = "read_calls"
+    # Take everyone's calls away as a file (ADR 0023). The auditor's alone: not even an admin's.
+    EXPORT_CALLS = "export_calls"
     VIEW_DEVICE_LOCATION = "view_device_location"
     # Changing.
     CREATE_CUSTOMER = "create_customer"
@@ -137,7 +139,9 @@ PERMISSIONS: dict[Role, frozenset[Permission]] = {
         }
     ),
     # An auditor reads every record and changes none. Not the network page: it holds no records.
-    Role.AUDITOR: _READ_ALL | {Permission.READ_STAFF},
+    # Everyone's calls are records too, and only an auditor may export them (ADR 0023).
+    Role.AUDITOR: _READ_ALL
+    | {Permission.READ_STAFF, Permission.READ_CALLS, Permission.EXPORT_CALLS},
 }
 
 

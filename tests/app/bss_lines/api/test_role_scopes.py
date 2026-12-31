@@ -46,6 +46,8 @@ READS = [
     ("/v1/audit", "read_staff"),
     ("/v1/network/calls", "read_calls"),  # everyone's calls (ADR 0021)
     ("/v1/network/calls/summary", "read_calls"),
+    ("/v1/network/call-records", "read_calls"),  # with their carrier and cost (ADR 0023)
+    ("/v1/network/call-records/summary", "read_calls"),
 ]
 
 

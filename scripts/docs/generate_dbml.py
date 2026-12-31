@@ -55,6 +55,7 @@ GROUPS: dict[str, tuple[str, dict[str, str]]] = {
             "usage_rating": "One row per rated usage record, so a record is rated once",
             "call_reservation": "Airtime held for a call while it runs (ADR 0013)",
             "call_charge": "One row per charged call record, so a call is charged once",
+            "call_rating": "One row per call record: its cost at the tariff of its start. No money",
             "sms_charge": "One row per text the SMS centre asked about",
             "payment": "One row per gateway transaction. Credited once, after verification",
             "catalogue_setting": "One row: airtime limits, call and SMS rates, voucher values",
