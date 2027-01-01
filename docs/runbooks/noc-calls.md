@@ -37,7 +37,8 @@ The code is the network's own (SIP). Seen in the lab unless marked.
 | Caller hung up before it was answered | 487 | Also a long ring that nobody answered |
 | Declined | 603 | The other person refused it. Some phones send 486 instead |
 | Not answered | 486; 600 (not seen yet) | Busy, declined or no reply. They look the same |
-| Could not be reached | 408; 480, 404 (not seen yet) | The phone is off or out of coverage. A few are normal |
+| Could not be reached | 408; 404 (not seen yet) | The phone is off or out of coverage. A few are normal |
+| Could not be reached | 480 | On a call to another network, the carrier's answer, for one of several reasons: see "The reason behind a 480 or a 500". On a call to our own number, the phone is off or not registered |
 | Could not be reached | 500 alone | Not the usual pattern for a phone that is off, which gives 408 too. Suspect our side: check the HSS |
 | Failed | any other, such as 503 | Suspect the network or the carrier |
 | any | Not recorded | A call from before the code was kept |
@@ -52,8 +53,40 @@ Seen on the live network, 28 to 30 December 2026:
 - **Many 408 together** meant the carrier's answers were not reaching us at all. The caller waits
   about ten seconds and the call fails, while the called phone may still ring.
 
-The gateway's log tells the two apart. On the voice VM:
-`docker logs trunk 2>&1 | grep "trunk: ended"`. See `network/voice/interconnect/README.md`.
+The gateway's log tells the two apart: see the next section.
+
+### The reason behind a 480 or a 500
+
+The page shows only the code. The gateway's log also has the reason the other side gave. On the voice VM, for the last
+24 hours, as counts with no numbers:
+
+```bash
+docker logs --since 24h trunk 2>&1 | grep "trunk: ended" | grep -oE "far side answered.*|no reply at all.*|no final answer.*" | sort | uniq -c | sort -rn
+```
+
+For one customer, with the last four digits of **our** number in place of `1234` (times are UTC, WAT is one hour later):
+
+```bash
+docker logs -t --since 24h trunk 2>&1 | grep "trunk: ended" | grep -F "...1234:"
+```
+
+Seen on the live network on 31 December 2026 and 1 January 2027, unless marked:
+
+| The log says | The page shows | Meaning | What to do |
+| ------------ | -------------- | ------- | ---------- |
+| `486`, `cause=17` | 486 | Busy | Nothing |
+| `480`, `cause=19` | 480 | It rang and nobody answered. The page still says "Could not be reached" | Nothing |
+| `480`, `cause=20`; `cause=18` (not seen yet) | 480 | The phone is off or does not respond | Nothing |
+| `480`, `cause=16` | 480 | Ended normally, no fault named | Nothing, unless one number keeps getting it |
+| `480`, `cause=31` | 480 | The carrier gave no real reason | If other calls work, try the number from another network. If it is reachable there, or many numbers get this, tell the network lead |
+| `503`, `No Treatment Reached` | 500 | The carrier has no route set up for the call | Tell the network lead, who asks the carrier |
+| `503`, `Max. egress session rate limit reached` | 500 | A limit was reached on the carrier's side | Tell the network lead, at once if there are many |
+| `500`, `cause=38` | 500 | The other network says it is out of order | Try again later; tell the network lead if it goes on |
+| `500`, `HSS responded with unknown...` | 500 | A call **to** us for one of our numbers that the HSS does not know | Check the number and its line in RatelDesk |
+| `no reply at all from the far side` | 408 | The carrier did not answer us | One is nothing. Many: tell the network lead at once |
+
+When you report a fault, give the time in UTC, the reason, and the last four digits only. The carrier needs the full
+numbers: the network lead sends those to them directly, never in a group chat.
 
 ### Calls to our own numbers
 
