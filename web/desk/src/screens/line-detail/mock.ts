@@ -82,7 +82,8 @@ export async function mockGetCalls(key: string, cursor: string | null): Promise<
   const items = Array.from({ length: 8 }, (_, i) => {
     const r = rng(n * 100 + i), start = now - 3600 * (5 + i * 7), reason = reasons[i], answered = reason === "completed", dur = Math.round(20 + r() * 420);
     return {
-      callId: `call-${n}-${i}`, direction: i % 2 === 0 ? "outgoing" : "incoming", number: `234700000${String(100 + ((n + i * 7) % 137)).padStart(4, "0")}`,
+      callId: `call-${n}-${i}`, direction: i % 2 === 0 ? "outgoing" : "incoming",
+      number: `${i % 3 === 0 ? "234803000" : "234700000"}${String(100 + ((n + i * 7) % 137)).padStart(4, "0")}`, network: i % 3 === 0 ? "mtn" : null,
       startedAt: start, answeredAt: answered ? start + 6 : null, endedAt: answered ? start + 6 + dur : start + (reason === "cancelled" ? 40 : 12),
       endReason: reason,
     } as CallRecord;

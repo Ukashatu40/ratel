@@ -9,7 +9,7 @@ import { Badge } from "../../components/ui";
 import { CALL_RESULT, callResult, END_REASONS } from "../../lib/callResults";
 import { formatCount, formatDuration, formatMsisdn, formatNaira, formatWATShort } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
-import { calls, TYPES } from "../network/callWords";
+import { calls, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, TYPES } from "../network/callWords";
 import type { CallType } from "../network/types";
 import { getCallRecords, getRecordsSummary } from "./api";
 import { DEFAULT_PRESET, PRESETS, rangeProblem, rangeWords, todayInLagos, type Range } from "./days";
@@ -25,7 +25,7 @@ const NO_ROUTE = "none"; // the filter's word for calls with no carrier
 const routeName = (route: string | null) => route ?? "No carrier";
 // One word for a direction: this table is wide, and the Network page's longer names would wrap every row.
 const DIRECTION: Record<CallType, string> = { on_net: "On-net", outgoing: "Outgoing", incoming: "Incoming", other: "Short code" };
-const DIRECTION_LONG: Record<CallType, string> = { on_net: "On-net (Ratelplus to Ratelplus)", outgoing: "Outgoing (to another network)", incoming: "Incoming (from another network)", other: "Short code or unknown" };
+const DIRECTION_LONG: Record<CallType, string> = { on_net: "On-net (Ratelplus to Ratelplus)", outgoing: "Outgoing (to other networks)", incoming: "Incoming (from other networks)", other: "Short code or unknown" };
 
 // What a carrier's code usually means, in a few words. The code itself is always shown: these are a reading aid.
 const CODE_WORDS: Record<number, string> = {
@@ -126,7 +126,7 @@ function Rated({ c }: { c: CallRecord }) {
   return <span className={c.ratedKobo === 0 ? "muted" : undefined} title={`${formatNaira(c.rateKoboPerMin)} a minute, ${tariff}`}>{formatNaira(c.ratedKobo)}</span>;
 }
 
-const COLUMNS = 9;
+const COLUMNS = 10;
 
 function Records({ filter, narrowed }: { filter: RecordFilter; narrowed: boolean }) {
   const list = useInfiniteQuery({
@@ -140,7 +140,7 @@ function Records({ filter, narrowed }: { filter: RecordFilter; narrowed: boolean
       {list.isRefetchError && <ErrorNote onRetry={() => void list.refetch()}>The list could not be refreshed. It may be out of date.</ErrorNote>}
       <div className="table-scroll"><table className="data-table" aria-busy={list.isPending}>
         <thead><tr>
-          <th scope="col">Start (WAT)</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Direction</th><th scope="col">Carrier</th>
+          <th scope="col">Start (WAT)</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Direction</th><th scope="col">Network</th><th scope="col">Carrier</th>
           <th scope="col">Result</th><th scope="col" className="right">Talk time</th><th scope="col" className="right">Rated</th><th scope="col" className="right">Charged</th>
         </tr></thead>
         <tbody>
@@ -153,6 +153,7 @@ function Records({ filter, narrowed }: { filter: RecordFilter; narrowed: boolean
                 <td className="num">{formatMsisdn(c.from)}</td>
                 <td className="num">{formatMsisdn(c.to)}</td>
                 <td>{DIRECTION[c.type]}</td>
+                <td>{c.network !== null ? NETWORK_LABEL[c.network] : c.type === "on_net" ? "Ratelplus" : <span className="muted">None</span>}</td>
                 <td><Route c={c} /></td>
                 <td><Badge tone={result.tone}>{result.label}</Badge>{c.sipCode !== null && <span className="num muted rec-code"> {c.sipCode}</span>}</td>
                 <td className="num right">{c.answeredAt === null ? <span className="muted">None</span> : formatDuration(c.seconds)}</td>
@@ -202,16 +203,17 @@ export default function CallRecordsScreen() {
 
   const result = params.get("result") ?? "";
   const type = TYPES.find((t) => t === params.get("type"));
+  const network = NETWORKS.find((n) => n === params.get("network"));
   const route = params.get("route") ?? undefined;
   const number = numberFilter(typed, mode);
-  const base: RecordFilter = { ...range, type, number: number.number, prefix: number.prefix, endReasons: END_REASONS.filter((r) => r === result) };
+  const base: RecordFilter = { ...range, type, network, number: number.number, prefix: number.prefix, endReasons: END_REASONS.filter((r) => r === result) };
   const filter: RecordFilter = { ...base, route };
   const usable = rangeError === null && !number.problem;
-  const narrowed = result !== "" || type !== undefined || route !== undefined || typed !== "";
+  const narrowed = result !== "" || type !== undefined || network !== undefined || route !== undefined || typed !== "";
 
   // The figures leave the chosen carrier out of their own filter: choosing one must not make the others disappear.
   const summary = useQuery({ queryKey: ["call-records", "summary", base], queryFn: () => getRecordsSummary(base), enabled: usable });
-  const clear = () => { setTyped(""); set({ result: "", type: "", route: "" }); };
+  const clear = () => { setTyped(""); set({ result: "", type: "", network: "", route: "" }); };
 
   return (
     <div className="page">
@@ -253,6 +255,9 @@ export default function CallRecordsScreen() {
             <select className="input" aria-label="Direction" value={type ?? ""} onChange={(e) => set({ type: e.target.value })}>
               <option value="">Any direction</option>{TYPES.map((t) => <option key={t} value={t}>{DIRECTION_LONG[t]}</option>)}
             </select>
+            <select className="input" aria-label="Network" value={network ?? ""} onChange={(e) => set({ network: e.target.value })}>
+              <option value="">Any network</option>{NETWORKS.map((n) => <option key={n} value={n}>{NETWORK_LABEL[n]}</option>)}
+            </select>
             {narrowed && <button type="button" className="btn btn--quiet" onClick={clear}>Clear filters</button>}
           </div>
           {number.problem && <p className="field__error" role="alert">{number.problem}</p>}
@@ -266,6 +271,7 @@ export default function CallRecordsScreen() {
           <li><b>Rated is not money taken.</b> It is what a call costs under the tariff in force when it started. Charged is the money taken from airtime, and stays empty while call charging is off.</li>
           <li><b>Our seconds are not a carrier's billed seconds.</b> They are counted from our call server's records, so allow a small difference when comparing with an invoice.</li>
           <li><b>Calls received before 31 December 2026 show no carrier.</b> It was not recorded which carrier they came from. Calls made before then were named by hand, and a few our own network refused are counted against the carrier.</li>
+          <li><b>The network is not the carrier.</b> The network is who the other number belongs to, such as MTN. The carrier is who we hand the call to, or get it from. {NETWORK_NOTE}</li>
           <li><b>A call that never left our network has no carrier,</b> such as a misdialled number. A call refused before it reached the call server leaves no record at all.</li>
           <li><b>What a carrier charges us is not here.</b> Carrier rates are not in the system.</li>
         </ul>

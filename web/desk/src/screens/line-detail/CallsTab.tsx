@@ -4,6 +4,7 @@ import { ErrorNote, SkeletonRows } from "../../components/TableStates";
 import { Badge } from "../../components/ui";
 import { formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { callResult } from "../../lib/callResults";
+import { NETWORK_LABEL, NETWORK_NOTE } from "../network/callWords";
 import { getCalls } from "./api";
 
 // Calls are free between Ratelplus lines for now, so there is no charge column.
@@ -28,7 +29,7 @@ export function CallsTab({ lineKey, msisdn }: { lineKey: string; msisdn: string 
               return (
                 <tr key={c.callId}>
                   <td className="num">{formatWATShort(c.startedAt)}</td>
-                  <td className="num"><span className="muted">{c.direction === "outgoing" ? "To" : "From"}</span> {formatMsisdn(c.number)}</td>
+                  <td className="num"><span className="muted">{c.direction === "outgoing" ? "To" : "From"}</span> {formatMsisdn(c.number)}{c.network !== null && <span className="muted"> {NETWORK_LABEL[c.network]}</span>}</td>
                   <td className="num right">{formatDuration((c.answeredAt ?? c.endedAt) - c.startedAt)}</td>
                   <td className="num right">{c.answeredAt ? formatDuration(c.endedAt - c.answeredAt) : <span className="muted">None</span>}</td>
                   <td><Badge tone={result.tone}>{result.label}</Badge></td>
@@ -39,6 +40,7 @@ export function CallsTab({ lineKey, msisdn }: { lineKey: string; msisdn: string 
           </tbody>
         </table></div>
       )}
+      {items.some((c) => c.network !== null) && <p className="muted ld-note">{NETWORK_NOTE}</p>}
       <div className="pager">
         <span className="muted num">{formatCount(items.length)} {items.length === 1 ? "call" : "calls"} shown, from the last 30 days</span>
         {hasNextPage && <button type="button" className="btn btn--outline btn--sm" onClick={() => void fetchNextPage()} disabled={isFetchingNextPage}>{isFetchingNextPage ? "Loading..." : "Show older"}</button>}

@@ -1,4 +1,5 @@
 import type { EndReason } from "../../lib/callResults";
+import type { CallNetwork } from "../network/types";
 import type { LineState } from "../dashboard/types";
 
 // One allowance bucket (a plan period or a bundle), valid now or still to come.
@@ -51,6 +52,7 @@ export interface CallRecord {
   callId: string;
   direction: "outgoing" | "incoming";  // from the line's own number: it is the caller or the callee
   number: string;                      // the other party, as stored (234 and ten digits when the agent knew the form)
+  network: CallNetwork | null;         // the one that number was given to; null = ours, or a short code
   startedAt: number;                   // the INVITE arrived: the ring time is answeredAt (or endedAt) less this
   answeredAt: number | null;           // null = never answered
   endedAt: number;

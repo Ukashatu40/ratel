@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import NetworkScreen from "../src/screens/network/NetworkScreen";
+import { callTypeWords } from "../src/screens/network/callWords";
 import type { AuthUser } from "../src/lib/authContext";
 import network from "./fixtures/contract/NetworkView.demo.json";
 import failing from "./fixtures/contract/NetworkCallsSummary.failing.json";
@@ -44,8 +45,11 @@ describe("the Calls tab", () => {
     open();
     expect(await screen.findByText("Calls are failing.")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("9 of 14 calls in the last 30 minutes did not get through");
-    const outgoing = screen.getAllByText("To another network").map((e) => e.closest("tr")).find((r) => r && within(r).queryAllByText("9").length === 2);
-    expect(outgoing).toBeTruthy();
+    const mtn = screen.getByRole("rowheader", { name: "MTN" }).closest("tr") as HTMLElement;
+    expect(within(mtn).getAllByRole("cell").map((c) => c.textContent)).toEqual(["77 did not get through", "0"]);
+    expect(screen.getByRole("rowheader", { name: "Ratelplus to Ratelplus" }).closest("tr")).toHaveTextContent(/5$/);
+    expect(screen.queryByRole("rowheader", { name: "Airtel" })).toBeNull(); // no calls, no row
+    expect(screen.getByText(/moved to another network still shows the first one/)).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAccessibleName(/0 got through, 9 did not/);
     expect(await screen.findByText(/last call record arrived 1 min ago/)).toBeInTheDocument();
   });
@@ -53,10 +57,12 @@ describe("the Calls tab", () => {
   it("lists both numbers, and an old call without a code as Not recorded", async () => {
     serve();
     open();
-    const failed = (await screen.findByText("+234 800 000 0009")).closest("tr") as HTMLElement;
+    const failed = (await screen.findByText("+234 803 000 0009")).closest("tr") as HTMLElement;
     expect(within(failed).getByText("Failed")).toBeInTheDocument();
     expect(within(failed).getByText("503")).toBeInTheDocument();
+    expect(within(failed).getByText("To MTN")).toBeInTheDocument();
     const answered = screen.getByText("+234 700 000 0151").closest("tr") as HTMLElement;
+    expect(within(answered).getByText("Ratelplus to Ratelplus")).toBeInTheDocument();
     expect(within(answered).getByText("1m 00s")).toBeInTheDocument();
     expect(within(answered).getByText("Not recorded")).toBeInTheDocument();
   });
@@ -83,13 +89,14 @@ describe("the Calls tab", () => {
   it("asks for what the filters say, and keeps the number out of the address", async () => {
     serve();
     open("/network?tab=calls&period=day");
-    await screen.findByText("+234 800 000 0009");
+    await screen.findByText("+234 803 000 0009");
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText("Result"), "problems");
     await user.selectOptions(screen.getByLabelText("Type"), "outgoing");
-    await user.type(screen.getByLabelText("Search calls by phone number"), "0800 000 0009{Enter}");
-    await waitFor(() => expect(asked().at(-1)).toMatch(/period=day&end_reason=failed&end_reason=unavailable&type=outgoing&number=08000000009$/));
-    expect(screen.getByTestId("address")).toHaveTextContent("?tab=calls&period=day&result=problems&type=outgoing");
+    await user.selectOptions(screen.getByLabelText("Network"), "MTN");
+    await user.type(screen.getByLabelText("Search calls by phone number"), "0803 000 0009{Enter}");
+    await waitFor(() => expect(asked().at(-1)).toMatch(/period=day&end_reason=failed&end_reason=unavailable&type=outgoing&network=mtn&number=08030000009$/));
+    expect(screen.getByTestId("address")).toHaveTextContent("?tab=calls&period=day&result=problems&type=outgoing&network=mtn");
     const before = asked().length;
     await user.clear(screen.getByLabelText("Search calls by phone number"));
     await user.type(screen.getByLabelText("Search calls by phone number"), "Ada{Enter}");
@@ -110,7 +117,7 @@ describe("the Calls tab", () => {
     serve({ summary: null });
     open();
     expect(await screen.findByText("The figures could not be loaded.")).toBeInTheDocument();
-    expect(await screen.findByText("+234 800 000 0009")).toBeInTheDocument();
+    expect(await screen.findByText("+234 803 000 0009")).toBeInTheDocument();
   });
 
   it("says so when there are no calls", async () => {
@@ -130,17 +137,26 @@ describe("the Calls tab", () => {
   });
 });
 
+describe("the words for a call", () => {
+  it.each([
+    ["outgoing", "mtn", "To MTN"], ["incoming", "t2", "From T2 (9mobile)"], ["incoming", "landline", "From a landline"],
+    ["outgoing", "international", "To a number outside Nigeria"], ["incoming", "unknown", "From an unknown network"],
+    ["on_net", null, "Ratelplus to Ratelplus"], ["other", null, "Short code or unknown"],
+  ] as const)("%s, %s: %s", (type, network, words) => expect(callTypeWords(type, network)).toBe(words));
+});
+
 describe("the Live calls tab", () => {
   const figure = (label: string) => screen.getAllByText(label).map((e) => e.closest(".figure")).find(Boolean) as HTMLElement;
 
   it("shows who is on a call now, for how long, and the most at once", async () => {
     serve();
     open("/network?tab=live");
-    const row = (await screen.findByText("+234 800 000 0009")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText("+234 803 000 0009")).closest("tr") as HTMLElement;
     expect(within(row).getByText("1m 00s")).toBeInTheDocument();
-    expect(within(row).getByText("To another network")).toBeInTheDocument();
+    expect(within(row).getByText("To MTN")).toBeInTheDocument();
+    expect(figure("To other networks")).toHaveTextContent("MTN 1");
     expect(within(figure("Calls now")).getByText("2")).toBeInTheDocument();
-    expect(within(figure("From another network")).getByText("0")).toBeInTheDocument();
+    expect(within(figure("From other networks")).getByText("0")).toBeInTheDocument();
     expect(screen.getByText(/As the voice VM saw it 20 s ago/)).toBeInTheDocument();
     expect(await screen.findByText(/At most 3 at the same moment in the last hour/)).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAccessibleName(/: 3; .*: 1$/);
@@ -150,7 +166,7 @@ describe("the Live calls tab", () => {
     const [first, second] = live.records;
     serve({ live: { ...live, records: [{ ...first, answered_at: 1795000000 - 7201 }, { ...second, answered_at: 1795000000 - 7200 }] } });
     open("/network?tab=live");
-    const row = (await screen.findByText("+234 800 000 0009")).closest("tr") as HTMLElement;
+    const row = (await screen.findByText("+234 803 000 0009")).closest("tr") as HTMLElement;
     expect(within(row).getByText("May be over")).toBeInTheDocument();
     expect(within(row).getByText(/120m 01s/)).toBeInTheDocument();
     expect(screen.getAllByText("May be over")).toHaveLength(1);
@@ -160,7 +176,7 @@ describe("the Live calls tab", () => {
     [1794999000, /last sent its live calls 16 min ago/],
     [null, /has never sent its live calls/],
   ])("says it does not know when the voice VM is silent, never zero (%#)", async (reported_at, words) => {
-    serve({ live: { generated_at: 1795000000, reported_at, calls: null, by_type: [], records: [] } });
+    serve({ live: { generated_at: 1795000000, reported_at, calls: null, by_type: [], by_network: [], records: [] } });
     open("/network?tab=live");
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
     expect(screen.queryByText("Calls now")).toBeNull();
@@ -168,7 +184,7 @@ describe("the Live calls tab", () => {
   });
 
   it("says nobody is on a call when that is what the voice VM says", async () => {
-    serve({ live: { ...live, calls: 0, by_type: live.by_type.map((t) => ({ ...t, calls: 0 })), records: [] } });
+    serve({ live: { ...live, calls: 0, by_type: live.by_type.map((t) => ({ ...t, calls: 0 })), by_network: [], records: [] } });
     open("/network?tab=live");
     expect(await screen.findByText("Nobody is on a call.")).toBeInTheDocument();
     expect(within(figure("Calls now")).getByText("0")).toBeInTheDocument();

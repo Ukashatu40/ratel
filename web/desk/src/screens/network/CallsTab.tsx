@@ -11,7 +11,7 @@ import { Badge } from "../../components/ui";
 import { CALL_RESULT, callResult, END_REASONS, type EndReason } from "../../lib/callResults";
 import { formatAgo, formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCallsSummary, getNetwork, getNetworkCalls } from "./api";
-import { barNames, calls, EVERY, PERIODS, TYPE_LABEL, TYPES } from "./callWords";
+import { barNames, calls, callTypeWords, EVERY, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, PERIODS, TYPE_LABEL, TYPES } from "./callWords";
 import type { CallFilter, CallsSummary, CallTotals, NetworkView } from "./types";
 
 // Are calls getting through? (ADR 0021.) Finished calls only, up to 7 days, with both numbers: personal data, so there
@@ -44,7 +44,7 @@ function Health({ h }: { h: CallsSummary["health"] }) {
   const window = `in the last ${h.minutes} minutes`;
   if (h.state === "failing") return (
     <div className="alert alert--danger" role="alert">
-      <b>Calls are failing.</b> {formatCount(h.notReached)} of {calls(h.calls)} {window} did not get through. Look at the type and the code below to see where.
+      <b>Calls are failing.</b> {formatCount(h.notReached)} of {calls(h.calls)} {window} did not get through. Look at the network and the code below to see where.
     </div>
   );
   if (h.state === "too_few") return <p className="muted net-hint">{h.calls === 0 ? "No calls" : `Only ${calls(h.calls)}`} {window}: too few to say whether calls are failing.</p>;
@@ -75,16 +75,30 @@ function OverTime({ s }: { s: CallsSummary }) {
   );
 }
 
+// How many calls went one way, and how many of them did not get through.
+function Way({ t, colSpan }: { t: CallTotals; colSpan?: number }) {
+  return (
+    <td className="num right" colSpan={colSpan}>
+      {formatCount(t.calls)}
+      {t.notReached > 0 && <span className="net-missed">{formatCount(t.notReached)} did not get through</span>}
+    </td>
+  );
+}
+
 function Breakdown({ s }: { s: CallsSummary }) {
   return (
     <section className="card">
-      <h2>By type</h2>
+      <h2>By network</h2>
       <table className="data-table net-mini">
-        <thead><tr><th scope="col">Type</th><th scope="col" className="right">Calls</th><th scope="col" className="right">Did not get through</th></tr></thead>
-        <tbody>{s.byType.map((t) => (
-          <tr key={t.type}><td>{TYPE_LABEL[t.type]}</td><td className="num right">{formatCount(t.calls)}</td><td className="num right">{formatCount(t.notReached)}</td></tr>
-        ))}</tbody>
+        <thead><tr><th scope="col">Network</th><th scope="col" className="right">Calls to it</th><th scope="col" className="right">Calls from it</th></tr></thead>
+        <tbody>
+          {s.byNetwork.map((n) => <tr key={n.network}><th scope="row">{NETWORK_LABEL[n.network]}</th><Way t={n.outgoing} /><Way t={n.incoming} /></tr>)}
+          {s.byType.filter((t) => t.type === "on_net" || (t.type === "other" && t.calls > 0)).map((t) => (
+            <tr key={t.type}><th scope="row">{TYPE_LABEL[t.type]}</th><Way t={t} colSpan={2} /></tr>
+          ))}
+        </tbody>
       </table>
+      <p className="muted net-hint">{NETWORK_NOTE}</p>
       <h2>Codes of calls that did not get through</h2>
       {s.codes.length === 0 ? <p className="muted">None in this period.</p> : (
         <ul className="net-services">{s.codes.map((c) => (
@@ -120,7 +134,7 @@ function CallList({ filter, narrowed }: { filter: CallFilter; narrowed: boolean 
                 <td className="num">{formatWATShort(c.startedAt)}</td>
                 <td className="num">{formatMsisdn(c.from)}</td>
                 <td className="num">{formatMsisdn(c.to)}</td>
-                <td>{TYPE_LABEL[c.type]}</td>
+                <td>{callTypeWords(c.type, c.network)}</td>
                 <td className="num right">{formatDuration((c.answeredAt ?? c.endedAt) - c.startedAt)}</td>
                 <td className="num right">{c.answeredAt === null ? <span className="muted">None</span> : formatDuration(c.endedAt - c.answeredAt)}</td>
                 <td><Badge tone={result.tone}>{result.label}</Badge></td>
@@ -146,6 +160,7 @@ export function CallsTab() {
   const period = PERIODS.find((p) => p.key === params.get("period")) ?? PERIODS[0];
   const result = params.get("result") ?? "";
   const type = TYPES.find((t) => t === params.get("type"));
+  const network = NETWORKS.find((n) => n === params.get("network"));
   const set = (name: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(name, value); else next.delete(name);
@@ -156,10 +171,10 @@ export function CallsTab() {
   const digits = typed.replace(/[\s()+-]/g, "");
   const usable = /^\d{4,15}$/.test(digits);
   const filter: CallFilter = {
-    period: period.key, type, number: usable ? digits : undefined,
+    period: period.key, type, network, number: usable ? digits : undefined,
     endReasons: result === "problems" ? PROBLEMS : END_REASONS.filter((r) => r === result),
   };
-  const narrowed = filter.endReasons.length > 0 || type !== undefined || typed !== "";
+  const narrowed = filter.endReasons.length > 0 || type !== undefined || network !== undefined || typed !== "";
   const clear = () => { setTyped(""); setParams(period.key === "hour" ? { tab: "calls" } : { tab: "calls", period: period.key }, { replace: true }); };
 
   return (
@@ -187,6 +202,9 @@ export function CallsTab() {
             </select>
             <select className="input" aria-label="Type" value={type ?? ""} onChange={(e) => set("type", e.target.value)}>
               <option value="">Any type</option>{TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+            </select>
+            <select className="input" aria-label="Network" value={network ?? ""} onChange={(e) => set("network", e.target.value)}>
+              <option value="">Any network</option>{NETWORKS.map((n) => <option key={n} value={n}>{NETWORK_LABEL[n]}</option>)}
             </select>
             {narrowed && <button type="button" className="btn btn--quiet" onClick={clear}>Clear filters</button>}
           </div>

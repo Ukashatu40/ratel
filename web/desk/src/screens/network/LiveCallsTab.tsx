@@ -8,7 +8,7 @@ import { Tabs } from "../../components/Tabs";
 import { Badge } from "../../components/ui";
 import { formatAgo, formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCallsSummary, getLiveCalls } from "./api";
-import { barNames, calls, EVERY, MAY_BE_OVER_AFTER, PERIODS, TYPE_LABEL } from "./callWords";
+import { barNames, calls, callTypeWords, EVERY, MAY_BE_OVER_AFTER, NETWORK_LABEL, NETWORK_NOTE, PERIODS, TYPE_LABEL } from "./callWords";
 import type { CallsSummary, CallType, LiveCalls } from "./types";
 
 // Who is on a call now, and the most calls at once (ADR 0022). Personal data at this very moment: read only, no export.
@@ -17,12 +17,15 @@ import type { CallsSummary, CallType, LiveCalls } from "./types";
 function NowFigures({ live, total }: { live: LiveCalls; total: number }) {
   const of = (type: CallType) => live.byType.find((t) => t.type === type)?.calls ?? 0;
   const other = of("other");
+  // "MTN 3, Airtel 1": which networks the calls are on.
+  const split = (way: "outgoing" | "incoming") =>
+    live.byNetwork.filter((n) => n[way] > 0).map((n) => `${NETWORK_LABEL[n.network]} ${formatCount(n[way])}`).join(", ") || "Through the carrier";
   return (
     <div className="figures">
       <KeyFigure label="Calls now" value={formatCount(total)} context={other > 0 ? `${formatCount(other)} to a short code or unknown` : "Answered and not ended"} />
       <KeyFigure label={TYPE_LABEL.on_net} value={formatCount(of("on_net"))} context="Inside our network" />
-      <KeyFigure label={TYPE_LABEL.outgoing} value={formatCount(of("outgoing"))} context="Through the carrier" />
-      <KeyFigure label={TYPE_LABEL.incoming} value={formatCount(of("incoming"))} context="Through the carrier" />
+      <KeyFigure label={TYPE_LABEL.outgoing} value={formatCount(of("outgoing"))} context={split("outgoing")} />
+      <KeyFigure label={TYPE_LABEL.incoming} value={formatCount(of("incoming"))} context={split("incoming")} />
     </div>
   );
 }
@@ -32,7 +35,7 @@ function LiveList({ live, total }: { live: LiveCalls; total: number }) {
     <section className="card card--table">
       <div className="net-head">
         <h2>On a call now</h2>
-        <p className="muted">Not shown: phones that are still ringing. A call whose hang-up was never recorded stays here for up to 6 hours: one longer than 2 hours is marked “May be over”.</p>
+        <p className="muted">Not shown: phones that are still ringing. A call whose hang-up was never recorded stays here for up to 6 hours: one longer than 2 hours is marked “May be over”. {NETWORK_NOTE}</p>
       </div>
       {total === 0 ? <EmptyState title="Nobody is on a call.">A call shows here up to a minute after it is answered.</EmptyState> : (
         <div className="table-scroll"><table className="data-table">
@@ -46,7 +49,7 @@ function LiveList({ live, total }: { live: LiveCalls; total: number }) {
               <td className="num">{formatWATShort(c.answeredAt)}</td>
               <td className="num">{formatMsisdn(c.from)}</td>
               <td className="num">{formatMsisdn(c.to)}</td>
-              <td>{TYPE_LABEL[c.type]}</td>
+              <td>{callTypeWords(c.type, c.network)}</td>
               <td className="num right">{talking > MAY_BE_OVER_AFTER && <><Badge tone="amber">May be over</Badge>{" "}</>}{formatDuration(talking)}</td>
             </tr>
             );

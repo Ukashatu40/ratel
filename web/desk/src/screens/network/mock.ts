@@ -23,12 +23,12 @@ export const mockNetwork = (now: number): NetworkView => ({
 
 // Six made-up calls, one of each kind; the figures are counted from them, so the page agrees with itself.
 const calls = (now: number): NetworkCall[] => [
-  { callId: "m6", from: "2347000000150", to: "2347000000151", type: "on_net", startedAt: now - 180, answeredAt: now - 174, endedAt: now - 90, endReason: "completed", sipCode: 200 },
-  { callId: "m5", from: "2347000000150", to: "2348000000009", type: "outgoing", startedAt: now - 700, answeredAt: null, endedAt: now - 698, endReason: "failed", sipCode: 503 },
-  { callId: "m4", from: "2348000000009", to: "2347000000151", type: "incoming", startedAt: now - 1300, answeredAt: null, endedAt: now - 1289, endReason: "declined", sipCode: 603 },
-  { callId: "m3", from: "2347000000152", to: "2347000000150", type: "on_net", startedAt: now - 2000, answeredAt: null, endedAt: now - 1992, endReason: "unavailable", sipCode: 408 },
-  { callId: "m2", from: "2347000000151", to: "2347000000152", type: "on_net", startedAt: now - 2500, answeredAt: null, endedAt: now - 2470, endReason: "not_answered", sipCode: 486 },
-  { callId: "m1", from: "2347000000151", to: "2347000000150", type: "on_net", startedAt: now - 3000, answeredAt: null, endedAt: now - 2980, endReason: "cancelled", sipCode: null },
+  { callId: "m6", from: "2347000000150", to: "2347000000151", type: "on_net", network: null, startedAt: now - 180, answeredAt: now - 174, endedAt: now - 90, endReason: "completed", sipCode: 200 },
+  { callId: "m5", from: "2347000000150", to: "2348030000009", type: "outgoing", network: "mtn", startedAt: now - 700, answeredAt: null, endedAt: now - 698, endReason: "failed", sipCode: 503 },
+  { callId: "m4", from: "2348020000007", to: "2347000000151", type: "incoming", network: "airtel", startedAt: now - 1300, answeredAt: null, endedAt: now - 1289, endReason: "declined", sipCode: 603 },
+  { callId: "m3", from: "2347000000152", to: "2347000000150", type: "on_net", network: null, startedAt: now - 2000, answeredAt: null, endedAt: now - 1992, endReason: "unavailable", sipCode: 408 },
+  { callId: "m2", from: "2347000000151", to: "2347000000152", type: "on_net", network: null, startedAt: now - 2500, answeredAt: null, endedAt: now - 2470, endReason: "not_answered", sipCode: 486 },
+  { callId: "m1", from: "2347000000151", to: "2347000000150", type: "on_net", network: null, startedAt: now - 3000, answeredAt: null, endedAt: now - 2980, endReason: "cancelled", sipCode: null },
 ];
 const missed = (c: NetworkCall) => c.endReason === "failed" || c.endReason === "unavailable";
 const count = (list: NetworkCall[]) => ({ calls: list.length, answered: list.filter((c) => c.answeredAt !== null).length, reached: list.filter((c) => !missed(c)).length, notReached: list.filter(missed).length });
@@ -44,6 +44,10 @@ export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary 
       return { start: start + i * step, reached, notReached, mostAtOnce: Math.min(1, reached) };
     }),
     byType: (["on_net", "outgoing", "incoming", "other"] as const).map((type) => ({ type, mostAtOnce: type === "on_net" ? 1 : 0, ...count(all.filter((c) => c.type === type)) })),
+    byNetwork: [...new Set(all.flatMap((c) => c.network ?? []))].map((network) => {
+      const of = all.filter((c) => c.network === network);
+      return { network, outgoing: count(of.filter((c) => c.type === "outgoing")), incoming: count(of.filter((c) => c.type === "incoming")) };
+    }),
     codes: all.filter(missed).map((c) => ({ sipCode: c.sipCode, endReason: c.endReason, calls: 1 })),
     health: { state: "too_few", minutes: 30, calls: 3, notReached: 1 },
     lastRecordAt: now - 40, mostAtOnce: 1,
@@ -53,14 +57,15 @@ export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary 
 export const mockLiveCalls = (now: number): LiveCalls => ({
   generatedAt: now, reportedAt: now - 25, calls: 2,
   byType: [{ type: "on_net", calls: 1 }, { type: "outgoing", calls: 1 }, { type: "incoming", calls: 0 }, { type: "other", calls: 0 }],
+  byNetwork: [{ network: "mtn", outgoing: 1, incoming: 0 }],
   items: [
-    { callId: "l2", from: "2347000000150", to: "2348000000009", type: "outgoing", answeredAt: now - 48 },
-    { callId: "l1", from: "2347000000152", to: "2347000000151", type: "on_net", answeredAt: now - 8080 },
+    { callId: "l2", from: "2347000000150", to: "2348030000009", type: "outgoing", network: "mtn", answeredAt: now - 48 },
+    { callId: "l1", from: "2347000000152", to: "2347000000151", type: "on_net", network: null, answeredAt: now - 8080 },
   ],
 });
 
 export const mockCalls = (now: number, f: CallFilter): NetworkCallPage => ({
-  items: calls(now).filter((c) => (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type)
+  items: calls(now).filter((c) => (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type) && (!f.network || c.network === f.network)
     && (!f.number || [c.from, c.to].some((n) => n.endsWith(f.number!.replace(/^0/, ""))))),
   nextCursor: null,
 });

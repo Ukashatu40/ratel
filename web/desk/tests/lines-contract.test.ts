@@ -2,7 +2,7 @@
 // (tests/fixtures/contract, checked against contracts/openapi.yaml by tests/contract/test_desk_fixtures.py).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import customer from "./fixtures/contract/Customer.created.json";
-import callList from "./fixtures/contract/CallList.json";
+import callList from "./fixtures/contract/LineCallList.json";
 import history from "./fixtures/contract/LineHistory.json";
 import lineActive from "./fixtures/contract/Line.active.json";
 import lineList from "./fixtures/contract/LineList.json";
@@ -188,9 +188,9 @@ describe("the line page", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ from: String(NOW - 30 * 86400), to: String(NOW), cursor: "abc" });
     expect(page.nextCursor).toBe("older");
     // 1st: someone rang the line and it was not answered. 2nd: the line rang out and was answered. 3rd: the line hung up first.
-    expect(page.items[0]).toEqual({ callId: "fx-call-003", direction: "incoming", number: "2347000000151", startedAt: NOW - 600, answeredAt: null, endedAt: NOW - 575, endReason: "not_answered" });
+    expect(page.items[0]).toEqual({ callId: "fx-call-003", direction: "incoming", number: "2347000000151", network: null, startedAt: NOW - 600, answeredAt: null, endedAt: NOW - 575, endReason: "not_answered" });
     expect(page.items[1]).toMatchObject({ direction: "outgoing", number: "2347000000151", answeredAt: NOW - 3594, endReason: "completed" });
-    expect(page.items[2]).toMatchObject({ direction: "outgoing", number: "2347000000152", answeredAt: null, endReason: "cancelled" });
+    expect(page.items[2]).toMatchObject({ direction: "outgoing", number: "2348020000007", network: "airtel", answeredAt: null, endReason: "cancelled" });
   });
 
   it("asks for no cursor on the first page", async () => {
