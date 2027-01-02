@@ -22,10 +22,29 @@ the list into a chat.
 
 | What you see | Look at first |
 | ------------ | ------------- |
-| Only **To another network** or **From another network** fails | The carrier trunk and the gateway on the voice VM |
+| Only calls to or from **one network** fail, such as MTN | The route to that network, which is the carrier's: give the network lead the name, the times and the codes |
+| Calls to or from **every other network** fail | The carrier trunk and the gateway on the voice VM |
 | Only **Ratelplus to Ratelplus** fails | The IMS containers, and **VoLTE registered** on the Network tab |
 | Every type fails | The voice VM and the core: the Network tab names what is down |
 | One number fails, others work | That phone or line: is it on, registered and active? |
+
+### By network: what the names mean
+
+**By network** counts the calls to and from each network, and how many did not get through each way. A few calls say
+little: compare networks over 24 hours or 7 days.
+
+- The name is the network **the number was first given to**, read from its first digits in the NCC's numbering plan. An
+  owner can move a number to another network and keep it, and nothing we receive says so. So one call "To MTN" may have
+  gone to a phone that is on Airtel now. Across many calls the picture holds.
+- **Landline** is any number with an area code. **Other Nigerian network** is one of the small ones in the plan.
+  **Unknown network** is a number the plan does not have: usually mistyped, or hidden by the caller. Many of them at once
+  are worth a report: a carrier may be sending numbers in a new form.
+- The **network** is not the **carrier**. The network is whose number it is; the carrier is who we hand the call to.
+- Never use the name to price a call or to check a carrier's invoice.
+
+**When the NCC changes its plan:** the prefixes are in `services/app/bss_money/domain/networks.py`, from
+<https://ncc.gov.ng/node/498>. Change the table, its date and the rows in `tests/app/bss_money/domain/test_networks.py`, and
+deploy `app`. Old calls take the corrected name too, as names are not stored.
 
 ## Results and codes
 
@@ -104,7 +123,7 @@ hour, 24 hours or 7 days ([ADR 0022](../adr/0022-calls-going-on-now.md)).
 - The voice VM sends the list every minute, so a call shows up to about a minute after it is answered and
   leaves up to about a minute after it ends. A very short call may only show under **Calls**.
 - **"Not known"** means the voice VM is silent, not that nobody is talking. Check `ratel-meter-calls`.
-- **To** and **From another network** together are the calls on the carrier trunk. If their most at once
+- **To** and **From other networks** together are the calls on the carrier trunk. If their most at once
   stops at the same number every busy hour while calls to other networks fail, the trunk may be full: ask the
   carrier how many calls at once it allows.
 - **"May be over"** marks a call longer than 2 hours: its hang-up may never have been recorded. Such a call still counts in
@@ -123,6 +142,7 @@ how long back ([ADR 0023](../adr/0023-call-records-with-their-carrier-cost-and-a
 - Choose a carrier to see only its calls. A call offered to more than one carrier lists them in the order tried.
 - **No carrier** is a call between two of our own numbers, a misdialled number that never left our network, or a call
   received before 31 December 2026.
+- **Network** is whose number the other side has, such as MTN: see "By network" above for what it can and cannot say.
 - **Rated** is what the call costs under the tariff, not money taken. **Charged** stays empty while call charging is
   off.
 - Only an auditor sees **Export CSV**. It takes the days on the page or one day chosen in the dialog, with the page's
