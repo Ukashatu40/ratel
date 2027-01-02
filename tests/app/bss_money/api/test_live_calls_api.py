@@ -101,7 +101,7 @@ def test_the_calls_going_on_are_counted_by_type_and_listed_latest_first(
         "started_at": now - 15, "answered_at": now - 10, "network": "shared",
     }  # fmt: skip
     assert {t["type"]: t["calls"] for t in body["by_type"]} == {
-        "on_net": 1, "outgoing": 1, "incoming": 1, "other": 0,
+        "on_net": 1, "outgoing": 1, "incoming": 1, "other": 0, "wrong_number": 0,
     }  # fmt: skip
     assert body["by_network"] == [{"network": "shared", "outgoing": 1, "incoming": 1}]
 
@@ -180,7 +180,7 @@ def test_most_at_once_by_hand(noc: TestClient, factory: sessionmaker[Session]) -
     assert [bars[n] for n in range(12)] == [0, 0, 0, 2, 1, 1, 0, 0, 0, 0, 0, 0]
     assert body["most_at_once"] == 2
     assert {t["type"]: t["most_at_once"] for t in body["by_type"]} == {
-        "on_net": 2, "outgoing": 1, "incoming": 0, "other": 0,
+        "on_net": 2, "outgoing": 1, "incoming": 0, "other": 0, "wrong_number": 0,
     }  # fmt: skip
 
 

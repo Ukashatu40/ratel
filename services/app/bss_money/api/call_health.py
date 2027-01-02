@@ -15,7 +15,14 @@ from pydantic import BaseModel
 from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
-from app.bss_money.domain.call_health import WATCH, CallPeriod, CallType, HealthState, Totals
+from app.bss_money.domain.call_health import (
+    WATCH,
+    CallPeriod,
+    CallType,
+    HealthState,
+    Totals,
+    WrongNumber,
+)
 from app.bss_money.domain.networks import Network
 from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.repositories.ports import NetworkCallRow
@@ -93,6 +100,7 @@ class CallOut(BaseModel):
     end_reason: str
     sip_code: int | None
     network: Network | None
+    wrong_number: WrongNumber | None
 
 
 class LiveCallOut(BaseModel):
@@ -226,6 +234,7 @@ def _call(row: NetworkCallRow) -> CallOut:
         end_reason=row.end_reason,
         sip_code=row.sip_code,
         network=row.network,
+        wrong_number=row.wrong_number,
     )
 
 

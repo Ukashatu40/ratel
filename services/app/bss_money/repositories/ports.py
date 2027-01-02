@@ -15,7 +15,13 @@ from app.bss_lines.domain.state_machine import LineState
 from app.bss_lines.repositories.desk_ports import DeskReadRepository
 from app.bss_money.domain.allowance import Bucket
 from app.bss_money.domain.audit_log import ActorKind, AuditArea
-from app.bss_money.domain.call_health import CallCount, CallType, MostAtOnce, Window
+from app.bss_money.domain.call_health import (
+    CallCount,
+    CallType,
+    MostAtOnce,
+    Window,
+    WrongNumber,
+)
 from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.complimentary import Grant, GrantRequest
@@ -516,6 +522,7 @@ class LineCallRow:
     ended_at: datetime
     end_reason: str
     network: Network | None = None  # as in NetworkCallRow
+    wrong_number: WrongNumber | None = None  # as in NetworkCallRow
 
 
 @dataclass(frozen=True)
@@ -702,6 +709,7 @@ class NetworkCallRow:
     end_reason: str
     sip_code: int | None
     network: Network | None  # the other side's, by its digits; None: it joined no other network
+    wrong_number: WrongNumber | None  # what was wrong with it; None: not a WRONG_NUMBER call
 
 
 @dataclass(frozen=True)

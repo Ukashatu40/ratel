@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from app.bss_money.domain.call_health import CallType
+from app.bss_money.domain.call_health import CallType, WrongNumber
 from app.bss_money.domain.days import LAGOS
 from app.bss_money.domain.networks import Network
 from app.bss_money.domain.voice import answered_seconds, call_cost
@@ -174,6 +174,7 @@ class CallLine:
     tariff_revision: int | None
     charged_kobo: int | None  # None: the charging job has not handled it (charging is off)
     network: Network | None  # who the other side's number was given to; None: no other network
+    wrong_number: WrongNumber | None = None  # not in the export: `direction` says wrong_number
 
 
 def lagos_text(at: datetime | None) -> str:

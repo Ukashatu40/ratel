@@ -4889,11 +4889,23 @@ components:
           type: [integer, "null"]
     NetworkCallType:
       type: string
-      enum: [on_net, outgoing, incoming, other]
+      enum: [on_net, outgoing, incoming, other, wrong_number]
       description: |
         `on_net`: between two Ratelplus numbers. `outgoing`: to another network. `incoming`: from another network.
-        `other`: a short code, or neither number is known to be Ratelplus's. A number is Ratelplus's when it is in
-        RATEL_NUMBER_PREFIXES or belongs to a live line now.
+        `other`: a short code, or neither number is known to be Ratelplus's. `wrong_number`: a Ratelplus customer
+        dialled a number that cannot be right, and the call failed inside our network (see `WrongNumber`). A number is
+        Ratelplus's when it is in RATEL_NUMBER_PREFIXES or belongs to a live line now.
+    WrongNumber:
+      type: string
+      enum: [no_zero, too_few_digits, too_many_digits]
+      description: |
+        What is wrong with the number dialled. `no_zero`: whole, but without the 0 in front. An answered call, or one
+        that was offered to a carrier, is never a wrong number.
+    WrongNumberOrNone:
+      description: Null unless the call's type is `wrong_number`.
+      oneOf:
+        - type: "null"
+        - $ref: "#/components/schemas/WrongNumber"
     CallNetwork:
       type: string
       enum: [mtn, airtel, glo, t2, ntel, smile, mafab, landline, shared, other_nigerian, international, unknown]
@@ -4904,7 +4916,7 @@ components:
         of its first one, so this is for reading only: no price, route or carrier bill may depend on it. It is not
         the carrier (`route`) a call was handed to.
     CallNetworkOrNone:
-      description: Null when the call joined no other network (`type` is `on_net` or `other`).
+      description: Null when the call joined no other network (`type` is `on_net`, `other` or `wrong_number`).
       oneOf:
         - type: "null"
         - $ref: "#/components/schemas/CallNetwork"
@@ -4940,7 +4952,7 @@ components:
               most_at_once: { type: integer, minimum: 0 }
         by_type:
           type: array
-          description: One entry per type, always all four.
+          description: One entry per type, always all five.
           items:
             allOf:
               - $ref: "#/components/schemas/NetworkCallTotals"
@@ -4984,7 +4996,8 @@ components:
           additionalProperties: false
           description: |
             The last `minutes`, whatever the period. `failing`: at least 10 calls and half or more did not get
-            through. `too_few`: under 10 calls, so nothing can be said.
+            through. `too_few`: under 10 calls, so nothing can be said. Calls of type `wrong_number` are not counted
+            here; they are in every other figure.
           x-todo: The network lead confirms the 10 calls, the half and the 30 minutes.
           properties:
             state: { type: string, enum: [ok, failing, too_few] }
@@ -5057,7 +5070,8 @@ components:
                 $ref: "#/components/schemas/CallNetworkOrNone"
     NetworkCall:
       type: object
-      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code, network]
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code, network,
+                 wrong_number]
       additionalProperties: false
       description: One finished call. Fields as in `CallRecord`.
       properties:
@@ -5075,6 +5089,8 @@ components:
         sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
         network:
           $ref: "#/components/schemas/CallNetworkOrNone"
+        wrong_number:
+          $ref: "#/components/schemas/WrongNumberOrNone"
     NetworkCallPage:
       type: object
       required: [records, next_cursor]
@@ -5130,7 +5146,8 @@ components:
     CallRecordLine:
       type: object
       required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code,
-                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo, network]
+                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo, network,
+                 wrong_number]
       additionalProperties: false
       description: |
         One finished call. The first nine fields are as in `NetworkCall`. `route`: the carrier that carried or
@@ -5168,6 +5185,8 @@ components:
         charged_kobo: { type: [integer, "null"], minimum: 0 }
         network:
           $ref: "#/components/schemas/CallNetworkOrNone"
+        wrong_number:
+          $ref: "#/components/schemas/WrongNumberOrNone"
     CallRecordPage:
       type: object
       required: [records, next_cursor]
@@ -5914,7 +5933,7 @@ components:
               answered_at: { type: integer, minimum: 0 }
     LineCall:
       type: object
-      required: [call_id, from_msisdn, to_msisdn, started_at, answered_at, ended_at, end_reason, network]
+      required: [call_id, from_msisdn, to_msisdn, started_at, answered_at, ended_at, end_reason, network, wrong_number]
       additionalProperties: false
       description: A `CallRecord` as RatelDesk's line page shows it, with the network of the other number.
       properties:
@@ -5929,6 +5948,8 @@ components:
           enum: [completed, cancelled, declined, not_answered, unavailable, failed]
         network:
           $ref: "#/components/schemas/CallNetworkOrNone"
+        wrong_number:
+          $ref: "#/components/schemas/WrongNumberOrNone"
     LineCallList:
       type: object
       required: [records, next_cursor]

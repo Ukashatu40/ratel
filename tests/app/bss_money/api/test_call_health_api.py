@@ -51,7 +51,8 @@ def noc(factory: sessionmaker[Session]) -> TestClient:
 
 
 def add(factory: sessionmaker[Session], name: str, minutes_ago: float, reason: str = "completed",
-        *, frm: str = OURS, to: str = LINE, code: int | None = None) -> None:  # fmt: skip
+        *, frm: str = OURS, to: str = LINE, code: int | None = None,
+        route: str | None = None) -> None:  # fmt: skip
     start = NOW - timedelta(minutes=minutes_ago)
     answered = start + timedelta(seconds=5) if reason == "completed" else None
     with factory() as session, session.begin():
@@ -59,7 +60,8 @@ def add(factory: sessionmaker[Session], name: str, minutes_ago: float, reason: s
             CallRecordModel(
                 call_id=name, from_msisdn=frm, to_msisdn=to, started_at=start,
                 answered_at=answered, ended_at=start + timedelta(seconds=20), end_reason=reason,
-                sip_code=code, created_at=start + timedelta(seconds=80),
+                sip_code=code, route=route, route_attempts=route,
+                created_at=start + timedelta(seconds=80),
             )
         )  # fmt: skip
 
@@ -128,7 +130,7 @@ def test_the_type_comes_from_whose_numbers_they_are(
     }  # fmt: skip
     assert ids(noc, type="outgoing") == ["outgoing"]
     by_type = {t["type"]: t["calls"] for t in get(noc, SUMMARY)["by_type"]}
-    assert by_type == {"on_net": 1, "outgoing": 1, "incoming": 1, "other": 2}
+    assert by_type == {"on_net": 1, "outgoing": 1, "incoming": 1, "other": 2, "wrong_number": 0}
 
 
 def test_the_network_is_the_other_sides_by_its_first_digits(
@@ -163,11 +165,78 @@ def test_a_caller_the_carrier_sent_as_ten_digits_is_shown_named_and_found_in_ful
     add(factory, "misdialled", 3, "failed", to=short)  # without its 0: it never left our network
     shown = {c["call_id"]: c for c in get(noc, LIST)["records"]}
     assert (shown["in"]["from_msisdn"], shown["in"]["network"]) == (full, "mtn")
-    assert (shown["misdialled"]["to_msisdn"], shown["misdialled"]["network"]) == (short, "unknown")
+    assert (shown["misdialled"]["to_msisdn"], shown["misdialled"]["network"]) == (short, None)
     assert ids(noc, number="0" + short) == ids(noc, number=full) == ["in"]
     assert ids(noc, number=short) == ["in", "misdialled"]  # the last digits of either
     assert ids(noc, network="mtn") == ["in"]
-    assert [n["network"] for n in get(noc, SUMMARY)["by_network"]] == ["mtn", "unknown"]
+    assert [n["network"] for n in get(noc, SUMMARY)["by_network"]] == ["mtn"]
+
+
+WRONG = {
+    "8091000009": "no_zero", "9125000009": "no_zero", "2064730001": "no_zero",
+    "0806000009": "too_few_digits", "0201249000": "too_few_digits", "080600": "too_few_digits",
+    "803000009": "too_few_digits", "234803000000": "too_few_digits", "2348030": "too_few_digits",
+    "+23400000051": "too_few_digits",  # one of our own range, short of digits
+    "23400000051": "too_few_digits", "+234": "too_few_digits",
+    "080300000091": "too_many_digits", "23480300000091": "too_many_digits",
+    "+23408030000009": "too_many_digits",  # the 0 kept after 234
+}  # fmt: skip
+
+
+def test_a_wrong_number_is_its_own_type_with_what_is_wrong(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    for number in WRONG:
+        add(factory, number, 2, "unavailable", to=number, code=500)
+    found = {c["call_id"]: c for c in get(noc, LIST)["records"]}
+    for number, wrong in WRONG.items():
+        call = found[number]
+        assert (call["type"], call["wrong_number"]) == ("wrong_number", wrong), number
+        assert (call["network"], call["to_msisdn"]) == (None, number)
+    assert sorted(ids(noc, type="wrong_number")) == sorted(WRONG)
+    assert ids(noc, type="outgoing") == ids(noc, type="on_net") == ids(noc, network="unknown") == []
+    body = get(noc, SUMMARY)
+    types = {t["type"]: t["calls"] for t in body["by_type"]}
+    assert types["wrong_number"] == body["totals"]["calls"] == len(WRONG)
+    assert body["by_network"] == []
+
+
+def test_what_is_not_surely_wrong_is_not_called_wrong(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    expected = {
+        "2348030000009": "outgoing", "2340000000099": "on_net", "112": "other", "55512": "other",
+        "+447000000001": "outgoing", "00447000000001": "outgoing", "+4470000": "outgoing",
+        "14155550100": "outgoing", "4155550100": "outgoing", "anonymous": "outgoing",
+        "*12345678#": "outgoing", "0700482666328": "outgoing", "234700482666328": "outgoing",
+    }  # fmt: skip
+    for number in expected:
+        add(factory, number, 2, "failed", to=number)
+    add(factory, "answered", 3, to="8091000009")  # it went through, so it was right
+    add(factory, "offered", 3, "unavailable", to="8091000009", route="ICN")
+    add(factory, "incoming", 3, "failed", frm="803000009", to=LINE)
+    add(factory, "neither", 3, "failed", frm=OTHER, to="8091000009")
+    found = {c["call_id"]: c for c in get(noc, LIST)["records"]}
+    assert {c["wrong_number"] for c in found.values()} == {None}
+    assert {n: found[n]["type"] for n in expected} == expected
+    others = [found[n]["type"] for n in ("answered", "offered", "incoming", "neither")]
+    assert others == ["outgoing", "outgoing", "incoming", "other"]
+
+
+def test_wrong_numbers_do_not_raise_the_banner_or_hide_a_fault(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    for n in range(8):
+        add(factory, f"ok{n}", 2)
+    for n in range(20):
+        add(factory, f"wrong{n}", 3, "unavailable", to="8091000009")
+    body = get(noc, SUMMARY)
+    assert body["totals"]["not_reached"] == 20  # still counted on the page
+    assert body["health"] == {"state": "too_few", "minutes": 30, "calls": 8, "not_reached": 0}
+    for n in range(8):
+        add(factory, f"bad{n}", 4, "failed", to=OTHER)
+    health = {"state": "failing", "minutes": 30, "calls": 16, "not_reached": 8}
+    assert get(noc, SUMMARY)["health"] == health
 
 
 def test_by_network_agrees_with_the_types_and_with_the_list(

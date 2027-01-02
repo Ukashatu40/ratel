@@ -456,7 +456,7 @@ def test_a_lines_calls_are_the_ones_it_made_or_received_newest_first(
     assert unanswered["answered_at"] is None and unanswered["end_reason"] == "declined"
     assert set(unanswered) == {
         *("call_id", "from_msisdn", "to_msisdn", "started_at"),
-        *("answered_at", "ended_at", "end_reason", "network"),
+        *("answered_at", "ended_at", "end_reason", "network", "wrong_number"),
     }
     # The other side's network, whoever called; none between our two lines.
     assert [c["network"] for c in body["records"]] == [None, "shared", "shared"]
@@ -470,6 +470,18 @@ def test_a_lines_calls_show_a_ten_digit_caller_in_full(
     _calls(factory, ("c1", "8060000009", LINE_1, NOW - timedelta(minutes=5), True))
     body = care.get("/v1/lines/1/calls", params=_window(NOW - timedelta(hours=1), NOW)).json()
     assert [(c["from_msisdn"], c["network"]) for c in body["records"]] == [("2348060000009", "mtn")]
+
+
+def test_a_lines_calls_say_what_was_wrong_with_a_number(
+    care: TestClient, factory: sessionmaker[Session]
+) -> None:
+    at = NOW - timedelta(minutes=5)
+    _calls(factory, ("c1", LINE_1, "8060000009", at, False), ("c2", LINE_1, OTHER, at, False))
+    body = care.get("/v1/lines/1/calls", params=_window(NOW - timedelta(hours=1), NOW)).json()
+    assert {c["call_id"]: c["wrong_number"] for c in body["records"]} == {
+        "c1": "no_zero",
+        "c2": None,
+    }
 
 
 def test_a_lines_calls_leave_out_the_imsi_and_an_unrelated_number(

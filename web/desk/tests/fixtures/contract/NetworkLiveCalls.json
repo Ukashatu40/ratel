@@ -1,7 +1,7 @@
 {
   "generated_at": 1795000000, "reported_at": 1794999980, "calls": 2,
   "by_type": [
-    {"type": "on_net", "calls": 1}, {"type": "outgoing", "calls": 1}, {"type": "incoming", "calls": 0}, {"type": "other", "calls": 0}
+    {"type": "on_net", "calls": 1}, {"type": "outgoing", "calls": 1}, {"type": "incoming", "calls": 0}, {"type": "other", "calls": 0}, {"type": "wrong_number", "calls": 0}
   ],
   "by_network": [{"network": "mtn", "outgoing": 1, "incoming": 0}],
   "records": [

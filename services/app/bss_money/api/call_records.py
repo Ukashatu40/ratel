@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
-from app.bss_money.domain.call_health import CallType
+from app.bss_money.domain.call_health import CallType, WrongNumber
 from app.bss_money.domain.call_records import (
     MAX_DAYS,
     MAX_EXPORT_ROWS,
@@ -71,6 +71,7 @@ class CallRecordOut(BaseModel):
     tariff_revision: int | None
     charged_kobo: int | None
     network: Network | None
+    wrong_number: WrongNumber | None
 
 
 class CallRecordsOut(BaseModel):
@@ -192,6 +193,7 @@ def _record(call: CallLine) -> CallRecordOut:
         tariff_revision=call.tariff_revision,
         charged_kobo=call.charged_kobo,
         network=call.network,
+        wrong_number=call.wrong_number,
     )
 
 

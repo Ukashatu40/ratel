@@ -49,10 +49,12 @@ from app.bss_money.domain.allowance import Bucket, SourceKind
 from app.bss_money.domain.audit_log import CUSTOMER_PREFIX, STAFF_PREFIX, ActorKind, AuditArea
 from app.bss_money.domain.call_health import (
     LONGEST_CALL,
+    WRONG_FORMS,
     CallCount,
     CallType,
     MostAtOnce,
     Window,
+    WrongNumber,
 )
 from app.bss_money.domain.call_records import CallLine, Rated
 from app.bss_money.domain.catalogue import CatalogueSettings, channels_to_list
@@ -1208,7 +1210,7 @@ class SqlMoneyReadRepository:
         limit: int,
         prefixes: tuple[str, ...],
     ) -> list[LineCallRow]:
-        statement = select(CallRecordModel, _network(prefixes)).where(
+        statement = select(CallRecordModel, _network(prefixes), _wrong_number(prefixes)).where(
             or_(CallRecordModel.from_msisdn == msisdn, CallRecordModel.to_msisdn == msisdn),
             CallRecordModel.started_at >= start,
             CallRecordModel.started_at <= end,
@@ -1236,8 +1238,9 @@ class SqlMoneyReadRepository:
                 ended_at=_utc(r.ended_at),
                 end_reason=r.end_reason,
                 network=_named(network),
+                wrong_number=None if wrong is None else WrongNumber(wrong),
             )
-            for r, network in rows
+            for r, network, wrong in rows
         ]
 
     def receipts(
@@ -2059,7 +2062,7 @@ class SqlCallHealthRepository:
         r = CallRecordModel
         kind = _call_type(prefixes)
         network = _network(prefixes)
-        query = select(r, kind, network).where(
+        query = select(r, kind, network, _wrong_number(prefixes)).where(
             r.started_at >= wanted.start, r.started_at <= wanted.end
         )
         if wanted.end_reasons:
@@ -2097,8 +2100,9 @@ class SqlCallHealthRepository:
                 end_reason=c.end_reason,
                 sip_code=c.sip_code,
                 network=_named(other),
+                wrong_number=None if wrong is None else WrongNumber(wrong),
             )
-            for c, found, other in rows
+            for c, found, other, wrong in rows
         ]
 
     def live_received(self) -> datetime | None:
@@ -2206,20 +2210,46 @@ def _not_ended() -> ColumnElement[bool]:
     return ~exists().where(CallRecordModel.call_id == LiveCallModel.call_id)
 
 
+def _ours(number: InstrumentedAttribute[str], prefixes: tuple[str, ...]) -> ColumnElement[bool]:
+    """In our ranges, or a live line's."""
+    lines = select(Line.msisdn).where(
+        Line.msisdn.is_not(None), Line.state != LineState.TERMINATED.value
+    )
+    return or_(*(number.startswith(p, autoescape=True) for p in prefixes), number.in_(lines))
+
+
+def _wrong_number(prefixes: tuple[str, ...]) -> ColumnElement[str | None]:
+    """What one of our customers got wrong in the number they dialled (WRONG_FORMS). Null for every
+    other call. An answered call, or one a carrier was offered, was not a wrong number, however
+    its digits look. Calls from before the route was kept have only their digits to go by."""
+    r = CallRecordModel
+    return case(
+        (or_(r.end_reason == "completed", r.route.is_not(None)), None),
+        # A whole number is never one. Most calls stop here: the patterns below are slow.
+        (and_(func.length(r.to_msisdn) == 13, r.to_msisdn.startswith("234")), None),
+        *(
+            (and_(r.to_msisdn.regexp_match(form), _ours(r.from_msisdn, prefixes)), wrong.value)
+            for wrong, form in WRONG_FORMS.items()
+        ),
+        else_=None,
+    )
+
+
 def _call_type(
     prefixes: tuple[str, ...],
     call: type[CallRecordModel] | type[LiveCallModel] = CallRecordModel,
 ) -> ColumnElement[str]:
-    """Which networks a call joined, from its two numbers. Ours: in our ranges, or a live line's."""
-    lines = select(Line.msisdn).where(
-        Line.msisdn.is_not(None), Line.state != LineState.TERMINATED.value
+    """Which networks a call joined, from its two numbers."""
+    caller, callee = _ours(call.from_msisdn, prefixes), _ours(call.to_msisdn, prefixes)
+    # First, as a number of ours with a digit missing is still in our range. A live call was
+    # answered, so it is never one.
+    wrong = (
+        [(_wrong_number(prefixes).is_not(None), CallType.WRONG_NUMBER.value)]
+        if call is CallRecordModel
+        else []
     )
-
-    def ours(number: InstrumentedAttribute[str]) -> ColumnElement[bool]:
-        return or_(*(number.startswith(p, autoescape=True) for p in prefixes), number.in_(lines))
-
-    caller, callee = ours(call.from_msisdn), ours(call.to_msisdn)
     return case(
+        *wrong,
         (and_(caller, callee), CallType.ON_NET.value),
         (callee, CallType.INCOMING.value),
         # Shorter than a phone number: a short code such as 112 or 555, not another network.
@@ -2233,7 +2263,7 @@ def _network(
     call: type[CallRecordModel] | type[LiveCallModel] = CallRecordModel,
 ) -> ColumnElement[str | None]:
     """The network the other side's number was given to (domain/networks.py). Null when a call
-    joined no other network: both numbers are ours, or it went to a short code."""
+    joined no other network: both numbers are ours, it went to a short code, or a wrong number."""
 
     def given_to(number: InstrumentedAttribute[str]) -> ColumnElement[str]:
         # The agent writes every whole Nigerian number as 234 and ten digits.
@@ -2523,6 +2553,7 @@ def _call_lines(prefixes: tuple[str, ...]) -> Any:
             r,
             _call_type(prefixes),
             _network(prefixes),
+            _wrong_number(prefixes),
             rating.seconds,
             rating.rate_kobo_per_min,
             rating.rated_kobo,
@@ -2539,6 +2570,7 @@ def _call_line(
     c: CallRecordModel,
     kind: str,
     network: str | None,
+    wrong: str | None,
     seconds: int | None,
     rate: int | None,
     rated: int | None,
@@ -2565,4 +2597,5 @@ def _call_line(
         tariff_revision=revision,
         charged_kobo=charged,
         network=_named(network),
+        wrong_number=None if wrong is None else WrongNumber(wrong),
     )
