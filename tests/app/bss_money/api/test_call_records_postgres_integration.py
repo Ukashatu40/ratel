@@ -171,6 +171,25 @@ def test_the_page_the_rating_job_and_the_export_agree_on_postgres(desk: Desk) ->
     ]
 
 
+def test_wrong_numbers_are_told_apart_on_postgres(desk: Desk) -> None:
+    dialled = {
+        "8090000009": "no_zero", "0806000009": "too_few_digits", "+23400000051": "too_few_digits",
+        "+23408030000009": "too_many_digits", "080300000091": "too_many_digits",
+        "0700482666328": None, "+447000000001": None, MTN: None,
+    }  # fmt: skip
+    for minute, number in enumerate(dialled):
+        call(desk, number, LINE, number, minute=minute, talk=None, sip=500)
+    call(desk, "offered", LINE, "8090000009", minute=20, talk=None, sip=500, route="ICN=503")
+    noc = sign_in(desk, "noc")
+    week = {"period": "week"}
+    found = {c["call_id"]: c for c in noc.get("/v1/network/calls", params=week).json()["records"]}
+    assert {n: found[n]["wrong_number"] for n in dialled} == dialled
+    assert (found["offered"]["type"], found["offered"]["wrong_number"]) == ("outgoing", None)
+    days = {"first_day": str(DAY.date()), "last_day": str((DAY + timedelta(days=1)).date())}
+    page = noc.get(RECORDS, params={**days, "type": "wrong_number"}).json()["records"]
+    assert {c["call_id"] for c in page} == {n for n, wrong in dialled.items() if wrong}
+
+
 def test_old_outgoing_calls_are_named_on_postgres(desk: Desk) -> None:
     call(desk, "old-out", LINE, MTN, minute=1)
     call(desk, "old-out-failed", IN_RANGE, GLO, minute=2, talk=None)

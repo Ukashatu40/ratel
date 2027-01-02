@@ -80,10 +80,12 @@ def summary(
     window = window_for(period, now)
     with scope() as repo:
         counts = repo.counts(window, now, prefixes)
-        recent = totals(repo.counts(Window(now - WATCH, WATCH * 2, 1), now, prefixes))
+        latest = repo.counts(Window(now - WATCH, WATCH * 2, 1), now, prefixes)
         last = repo.last_received()
         fresh = not live_is_stale(repo.live_received(), now)
         most = repo.most_at_once(window, now, prefixes, with_live=fresh)
+    # A customer's wrong number says nothing about the network, so it cannot raise the banner.
+    recent = totals(c for c in latest if c.type is not CallType.WRONG_NUMBER)
     networks = [
         NetworkTotals(
             n,

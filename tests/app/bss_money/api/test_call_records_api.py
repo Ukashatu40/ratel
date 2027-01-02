@@ -132,7 +132,7 @@ def test_a_call_comes_with_its_carrier_its_attempts_its_cost_and_what_was_charge
         "end_reason": "completed", "sip_code": 200, "route": "ICN",
         "attempts": [{"carrier": "ICN", "sip_code": 200}], "seconds": 61,
         "rate_kobo_per_min": 800, "rated_kobo": 814, "tariff_revision": 5, "charged_kobo": 814,
-        "network": "mtn",
+        "network": "mtn", "wrong_number": None,
     }  # fmt: skip
     # The carrier's own code is kept beside the one the call server saw.
     assert (by_id["out-503"]["sip_code"], by_id["out-503"]["attempts"]) == (
@@ -186,6 +186,19 @@ def test_a_caller_the_carrier_sent_as_ten_digits_is_whole_on_the_page_and_in_the
     assert ids(auditor, prefix="0803") == []
     rows = list(csv.reader(io.StringIO(export(auditor).content.decode())))
     assert (rows[1][3], rows[1][-1]) == (full, "t2")
+
+
+def test_a_wrong_number_is_named_on_the_page_and_in_the_file(
+    auditor: TestClient, factory: sessionmaker[Session]
+) -> None:
+    call(factory, "wrong", OURS, "8090000009", ago=100, reason="unavailable", sip=500)
+    (record,) = get(auditor, RECORDS, type="wrong_number")["records"]
+    assert [record[k] for k in ("type", "wrong_number", "network", "route")] == [
+        "wrong_number", "no_zero", None, None,
+    ]  # fmt: skip
+    rows = list(csv.reader(io.StringIO(export(auditor, type="wrong_number").content.decode())))
+    cells = dict(zip(rows[0], rows[1], strict=True))
+    assert (cells["direction"], cells["network"], cells["to"]) == ("wrong_number", "", "8090000009")
 
 
 def test_days_are_whole_lagos_days(noc: TestClient, factory: sessionmaker[Session]) -> None:

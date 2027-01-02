@@ -11,7 +11,7 @@ import { Badge } from "../../components/ui";
 import { CALL_RESULT, callResult, END_REASONS, type EndReason } from "../../lib/callResults";
 import { formatAgo, formatCount, formatDuration, formatMsisdn, formatWATShort } from "../../lib/format";
 import { getCallsSummary, getNetwork, getNetworkCalls } from "./api";
-import { barNames, calls, callTypeWords, EVERY, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, PERIODS, TYPE_LABEL, TYPES } from "./callWords";
+import { barNames, calls, callTypeWords, EVERY, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, PERIODS, TYPE_LABEL, TYPES, WRONG_NUMBER } from "./callWords";
 import type { CallFilter, CallsSummary, CallTotals, NetworkView } from "./types";
 
 // Are calls getting through? (ADR 0021.) Finished calls only, up to 7 days, with both numbers: personal data, so there
@@ -86,6 +86,7 @@ function Way({ t, colSpan }: { t: CallTotals; colSpan?: number }) {
 }
 
 function Breakdown({ s }: { s: CallsSummary }) {
+  const wrong = s.byType.find((t) => t.type === "wrong_number")?.calls ?? 0;
   return (
     <section className="card">
       <h2>By network</h2>
@@ -96,9 +97,11 @@ function Breakdown({ s }: { s: CallsSummary }) {
           {s.byType.filter((t) => t.type === "on_net" || (t.type === "other" && t.calls > 0)).map((t) => (
             <tr key={t.type}><th scope="row">{TYPE_LABEL[t.type]}</th><Way t={t} colSpan={2} /></tr>
           ))}
+          {wrong > 0 && <tr><th scope="row">{TYPE_LABEL.wrong_number}</th><td className="num right" colSpan={2}>{formatCount(wrong)}</td></tr>}
         </tbody>
       </table>
       <p className="muted net-hint">{NETWORK_NOTE}</p>
+      {wrong > 0 && <p className="muted net-hint">A wrong number is our customer's mistake, and the call never left our network. It counts as a call that did not get through, but never towards "Calls are failing".</p>}
       <h2>Codes of calls that did not get through</h2>
       {s.codes.length === 0 ? <p className="muted">None in this period.</p> : (
         <ul className="net-services">{s.codes.map((c) => (
@@ -134,7 +137,7 @@ function CallList({ filter, narrowed }: { filter: CallFilter; narrowed: boolean 
                 <td className="num">{formatWATShort(c.startedAt)}</td>
                 <td className="num">{formatMsisdn(c.from)}</td>
                 <td className="num">{formatMsisdn(c.to)}</td>
-                <td>{callTypeWords(c.type, c.network)}</td>
+                <td>{callTypeWords(c.type, c.network)}{c.wrongNumber !== null && <span className="net-wrong">{WRONG_NUMBER[c.wrongNumber]}</span>}</td>
                 <td className="num right">{formatDuration((c.answeredAt ?? c.endedAt) - c.startedAt)}</td>
                 <td className="num right">{c.answeredAt === null ? <span className="muted">None</span> : formatDuration(c.endedAt - c.answeredAt)}</td>
                 <td><Badge tone={result.tone}>{result.label}</Badge></td>

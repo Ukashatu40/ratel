@@ -17,6 +17,7 @@ from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.api.desk_reads import LineCountsOut
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
+from app.bss_money.domain.call_health import WrongNumber
 from app.bss_money.domain.networks import Network
 from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.repositories.ports import (
@@ -143,6 +144,7 @@ class LineCallOut(BaseModel):
     ended_at: int
     end_reason: str
     network: Network | None
+    wrong_number: WrongNumber | None
 
 
 class LineCallListOut(BaseModel):
@@ -346,6 +348,7 @@ def _call(row: LineCallRow) -> LineCallOut:
         ended_at=to_epoch(row.ended_at),
         end_reason=row.end_reason,
         network=row.network,
+        wrong_number=row.wrong_number,
     )
 
 

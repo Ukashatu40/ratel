@@ -1,5 +1,5 @@
 // GET /v1/network as the contract has it (contracts/openapi.yaml NetworkView, snake_case), mapped to the screen's types.
-import type { CallNetwork, CallPeriod, CallsSummary, CallTotals, CallType, HostName, LiveCalls, NetworkCallPage, NetworkView } from "./types";
+import type { CallNetwork, CallPeriod, CallsSummary, CallTotals, CallType, HostName, LiveCalls, NetworkCallPage, NetworkView, WrongNumber } from "./types";
 
 export interface WireNetwork {
   generated_at: number;
@@ -29,7 +29,7 @@ export interface WireCallsSummary {
   last_record_at: number | null; most_at_once: number;
 }
 export interface WireCallPage {
-  records: { call_id: string; from_msisdn: string; to_msisdn: string; type: CallType; started_at: number; answered_at: number | null; ended_at: number; end_reason: string; sip_code: number | null; network: CallNetwork | null }[];
+  records: { call_id: string; from_msisdn: string; to_msisdn: string; type: CallType; started_at: number; answered_at: number | null; ended_at: number; end_reason: string; sip_code: number | null; network: CallNetwork | null; wrong_number: WrongNumber | null }[];
   next_cursor: string | null;
 }
 
@@ -46,7 +46,7 @@ export const callsSummaryFromWire = (w: WireCallsSummary): CallsSummary => ({
 });
 
 export const callPageFromWire = (w: WireCallPage): NetworkCallPage => ({
-  items: w.records.map((r) => ({ callId: r.call_id, from: r.from_msisdn, to: r.to_msisdn, type: r.type, network: r.network, startedAt: r.started_at, answeredAt: r.answered_at, endedAt: r.ended_at, endReason: r.end_reason, sipCode: r.sip_code })),
+  items: w.records.map((r) => ({ callId: r.call_id, from: r.from_msisdn, to: r.to_msisdn, type: r.type, network: r.network, wrongNumber: r.wrong_number, startedAt: r.started_at, answeredAt: r.answered_at, endedAt: r.ended_at, endReason: r.end_reason, sipCode: r.sip_code })),
   nextCursor: w.next_cursor,
 });
 

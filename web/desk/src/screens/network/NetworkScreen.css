@@ -14,7 +14,8 @@
 .net-calls .net-mini td,.net-calls .net-mini th{white-space:normal}
 .net-mini tbody th[scope=row]{font-size:14px;font-weight:400;color:inherit;border-bottom:1px solid var(--line)}
 .net-mini td[colspan]{text-align:center}
-.net-mini+.net-hint{margin-bottom:16px}
+.net-mini~.net-hint{margin-bottom:16px}
+.net-wrong{display:block;white-space:nowrap;font-size:12px;color:var(--muted)}
 .net-missed{display:block;font-size:12px;color:var(--bad-fg)}
 .net-legend{display:flex;gap:16px;margin-top:6px;font-size:13px;color:var(--muted)}
 .net-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}

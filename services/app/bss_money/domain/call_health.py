@@ -42,6 +42,27 @@ class CallType(StrEnum):
     OUTGOING = "outgoing"  # from Ratelplus to another network
     INCOMING = "incoming"  # from another network to Ratelplus
     OTHER = "other"  # a short code, or neither number is known to be ours
+    WRONG_NUMBER = "wrong_number"  # one of ours dialled it wrongly: it never left our network
+
+
+class WrongNumber(StrEnum):
+    """What is wrong with the number that was dialled."""
+
+    NO_ZERO = "no_zero"  # 803 123 4567: whole, but for the 0 in front
+    TOO_FEW_DIGITS = "too_few_digits"
+    TOO_MANY_DIGITS = "too_many_digits"
+
+
+# What each looks like, as the agent stores a called number: a whole one is 234 and ten digits, any
+# other is kept as dialled. Only forms that cannot be a right number: a short code, a number
+# abroad, a longer 0700 or 0800 number and anything with a letter or a sign in it are left alone.
+WRONG_FORMS: dict[WrongNumber, str] = {
+    WrongNumber.NO_ZERO: "^([789][0-9]|20)[0-9]{8}$",
+    WrongNumber.TOO_FEW_DIGITS: (
+        "^(0[1-9][0-9]{0,8}|[+]234[0-9]{0,9}|234[0-9]{4,9}|[1-9][0-9]{6,8})$"
+    ),
+    WrongNumber.TOO_MANY_DIGITS: "^(0(?!0|700|800)|[+]?234(?!700|800))[0-9]{11,}$",
+}
 
 
 class HealthState(StrEnum):

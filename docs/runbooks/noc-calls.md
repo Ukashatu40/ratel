@@ -13,7 +13,7 @@ the list into a chat.
    the voice VM, then `ratel-meter-calls` ([deploy/voice](../../deploy/voice/README.md)). Calls made
    meanwhile are not lost; they arrive when the service is back.
 2. **Red, "Calls are failing".** In the last 30 minutes at least half of 10 or more calls did not get
-   through. Go to "Where is the fault?".
+   through, wrong numbers left out. Go to "Where is the fault?".
 3. **"Too few to say".** Normal at night. Make a test call if you are unsure.
 
 "Reached the other phone" includes declined and unanswered calls: the network did its job.
@@ -37,11 +37,26 @@ little: compare networks over 24 hours or 7 days.
   owner can move a number to another network and keep it, and nothing we receive says so. So one call "To MTN" may have
   gone to a phone that is on Airtel now. Across many calls the picture holds.
 - **Landline** is any number with an area code. **Other Nigerian network** is one of the small ones in the plan.
-  **Unknown network** is a number the plan does not have: usually hidden by the caller, or dialled wrongly by our customer,
-  such as without its first 0 or a digit short. A call dialled wrongly never left our network. Many of them at once
-  are worth a report: a carrier may be sending numbers in a new form.
+  **Unknown network** is a number the plan does not have, usually hidden by the caller. Many of them at once are worth a
+  report: a carrier may be sending numbers in a new form.
 - The **network** is not the **carrier**. The network is whose number it is; the carrier is who we hand the call to.
 - Never use the name to price a call or to check a carrier's invoice.
+
+### Wrong number dialled
+
+One of our customers dialled a number that cannot be right, and the call failed inside our network. It is nobody's fault
+but the number's, so it belongs to no network and never counts towards "Calls are failing". It does count in **Did not get
+through** and in the codes, usually as 500 or 408.
+
+| The page says | Example | What to tell the customer |
+| ------------- | ------- | ------------------------- |
+| No 0 in front | `803 123 4567` | Dial the 0 first: `0803...` |
+| Too few digits | `0803 123 456`, or one of our own numbers a digit short | A Nigerian number has 11 digits with the 0, or `+234` and 10 |
+| Too many digits | `0803 123 45678`, or `+234 0803...` with the 0 kept | The same; after `+234` the 0 is left out |
+
+An answered call, or one that was offered to a carrier, is never marked so. A call to a right number that nobody has, or
+to a number abroad, is not marked either. **Many at once from different customers** is worth a report to the network
+lead: a phone or a setting may be changing what people dial.
 
 **When the NCC changes its plan:** the prefixes are in `services/app/bss_money/domain/networks.py`, from
 <https://ncc.gov.ng/node/498>. Change the table, its date and the rows in `tests/app/bss_money/domain/test_networks.py`, and
@@ -68,8 +83,8 @@ The code is the network's own (SIP). Seen in the lab unless marked.
 Seen on the live network, 28 to 30 December 2026:
 
 - **500 alone** was usually the carrier refusing the call. The carrier answers 503 and our gateway
-  passes it back as 500. It also appeared when a customer dialled a number one digit short: the
-  call server took it for one of our own numbers and the HSS did not know it.
+  passes it back as 500. It also appears when a customer dials a wrong number: the call server
+  takes it for one of our own and the HSS does not know it. The page marks those calls.
 - **Many 408 together** meant the carrier's answers were not reaching us at all. The caller waits
   about ten seconds and the call fails, while the called phone may still ring.
 

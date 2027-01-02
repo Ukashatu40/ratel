@@ -83,12 +83,13 @@ export async function mockGetCalls(key: string, cursor: string | null): Promise<
     const r = rng(n * 100 + i), start = now - 3600 * (5 + i * 7), reason = reasons[i], answered = reason === "completed", dur = Math.round(20 + r() * 420);
     return {
       callId: `call-${n}-${i}`, direction: i % 2 === 0 ? "outgoing" : "incoming",
-      number: `${i % 3 === 0 ? "234803000" : "234700000"}${String(100 + ((n + i * 7) % 137)).padStart(4, "0")}`, network: i % 3 === 0 ? "mtn" : null,
+      number: `${i % 3 === 0 ? "234803000" : "234700000"}${String(100 + ((n + i * 7) % 137)).padStart(4, "0")}`, network: i % 3 === 0 ? "mtn" : null, wrongNumber: null,
       startedAt: start, answeredAt: answered ? start + 6 : null, endedAt: answered ? start + 6 + dur : start + (reason === "cancelled" ? 40 : 12),
       endReason: reason,
     } as CallRecord;
   });
-  return { items, nextCursor: null };
+  const wrong: CallRecord = { callId: `call-${n}-wrong`, direction: "outgoing", number: "0803000000", network: null, wrongNumber: "too_few_digits", startedAt: now - 3600, answeredAt: null, endedAt: now - 3599, endReason: "unavailable" };
+  return { items: [wrong, ...items], nextCursor: null };
 }
 
 export async function mockGetHistory(key: string): Promise<HistoryEntry[]> {

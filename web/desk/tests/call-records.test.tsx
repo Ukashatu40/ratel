@@ -65,7 +65,7 @@ describe("the Call records page", () => {
     expect(within(icn).getByText("0m 53s")).toBeInTheDocument(); // the average answered call
     expect(icn).toHaveTextContent("₦8.14");
     expect(icn).toHaveTextContent("2 calls: ICN answered 503 (no capacity or out of service)"); // not the 500 our call server saw
-    expect(await carrier("No carrier")).toHaveTextContent("Ratelplus to Ratelplus, or the carrier was not recorded");
+    expect(await carrier("No carrier")).toHaveTextContent("Ratelplus to Ratelplus, a wrong number, or the carrier was not recorded");
     const all = screen.getByRole("rowheader", { name: "All calls" }).closest("tr") as HTMLElement;
     expect(all).toHaveTextContent("57%");
     expect(all).toHaveTextContent("₦14.14");
