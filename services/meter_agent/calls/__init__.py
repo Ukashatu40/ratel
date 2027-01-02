@@ -8,7 +8,7 @@ Call records are personal data: nothing in this package logs a number or a Call-
 """
 
 from .agent import CallAgent, CallAgentConfig
-from .assemble import Assembled, OpenCall, assemble, normalise_msisdn, reason_for
+from .assemble import Assembled, OpenCall, assemble, normalise_caller, normalise_msisdn, reason_for
 from .rows import CallRow
 from .source import CallSource, CallSourceError, CommandCallSource
 from .state import CallState, StateStore
@@ -25,6 +25,7 @@ __all__ = [
     "OpenCall",
     "StateStore",
     "assemble",
+    "normalise_caller",
     "normalise_msisdn",
     "reason_for",
 ]

@@ -286,6 +286,10 @@ any failed call is `time - start_ts`, so the product can tell a quick refusal fr
   stored form of a line's number is digits only, international, no plus sign (`contracts/openapi.yaml`, voucher
   redeem). The agent turns `0XXXXXXXXXX` into `234XXXXXXXXXX` (built: [deploy/voice](../deploy/voice/README.md)). TODO(network lead): other forms a phone may send
   (`+234…`, `234…`), and what to do with a number that matches no rule (post it as it is, never drop the call).
+  **Seen since 2026-12-11:** one carrier sends a Nigerian caller as ten digits, with no `0` and no `234`. Since 2027-01-02
+  the agent gives such a **caller** (ten digits beginning with 7, 8 or 9) its `234`; RatelDesk does the same when it shows
+  calls stored before then. A **called** number is not changed: dialled like that it is a mistake, and the call failed
+  inside our network.
   This also means section 2's "E.164" should read "digits only, international, no plus sign", to match the lines.
 - `answered_at`: the `time` of the INVITE 200, as epoch seconds in UTC; null when there is none.
 - `ended_at`: the `time` of the **lowest-`id` BYE** of the callid (the first hang-up), whatever its code.

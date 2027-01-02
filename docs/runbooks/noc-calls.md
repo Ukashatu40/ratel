@@ -37,7 +37,8 @@ little: compare networks over 24 hours or 7 days.
   owner can move a number to another network and keep it, and nothing we receive says so. So one call "To MTN" may have
   gone to a phone that is on Airtel now. Across many calls the picture holds.
 - **Landline** is any number with an area code. **Other Nigerian network** is one of the small ones in the plan.
-  **Unknown network** is a number the plan does not have: usually mistyped, or hidden by the caller. Many of them at once
+  **Unknown network** is a number the plan does not have: usually hidden by the caller, or dialled wrongly by our customer,
+  such as without its first 0 or a digit short. A call dialled wrongly never left our network. Many of them at once
   are worth a report: a carrier may be sending numbers in a new form.
 - The **network** is not the **carrier**. The network is whose number it is; the carrier is who we hand the call to.
 - Never use the name to price a call or to check a carrier's invoice.
