@@ -96,7 +96,7 @@ def test_the_page_the_rating_job_and_the_export_agree_on_postgres(desk: Desk) ->
         )  # fmt: skip
     call(desk, "out-ok", LINE, MTN, minute=1, route="ICN=200")
     call(desk, "out-503", LINE, GLO, minute=2, talk=None, sip=500, route="ICN=503")
-    call(desk, "in-ok", MTN, LINE, minute=3, talk=30, route="MKEL")
+    call(desk, "in-ok", MTN[3:], LINE, minute=3, talk=30, route="MKEL")
     call(desk, "on-ok", LINE, IN_RANGE, minute=4, talk=120)
     noc = sign_in(desk, "noc")
     days = {"first_day": str(DAY.date()), "last_day": str((DAY + timedelta(days=1)).date())}
@@ -116,6 +116,9 @@ def test_the_page_the_rating_job_and_the_export_agree_on_postgres(desk: Desk) ->
         "outgoing", 61, 800, 814,
     ]  # fmt: skip
     assert (by_id["on-ok"]["type"], by_id["on-ok"]["rated_kobo"]) == ("on_net", 600)
+    assert by_id["in-ok"]["from_msisdn"] == MTN  # stored as the carrier sent it, without its 234
+    found = noc.get(RECORDS, params={**days, "number": MTN}).json()["records"]
+    assert [c["call_id"] for c in found] == ["in-ok", "out-ok"]
     assert (by_id["in-ok"]["type"], by_id["in-ok"]["rated_kobo"]) == ("incoming", 0)
     assert by_id["out-503"]["attempts"] == [{"carrier": "ICN", "sip_code": 503}]
     assert all(

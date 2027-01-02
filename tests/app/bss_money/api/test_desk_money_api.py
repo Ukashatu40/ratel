@@ -464,6 +464,14 @@ def test_a_lines_calls_are_the_ones_it_made_or_received_newest_first(
     assert [c["call_id"] for c in second["records"]] == ["c-new", "c-other"]
 
 
+def test_a_lines_calls_show_a_ten_digit_caller_in_full(
+    care: TestClient, factory: sessionmaker[Session]
+) -> None:
+    _calls(factory, ("c1", "8060000009", LINE_1, NOW - timedelta(minutes=5), True))
+    body = care.get("/v1/lines/1/calls", params=_window(NOW - timedelta(hours=1), NOW)).json()
+    assert [(c["from_msisdn"], c["network"]) for c in body["records"]] == [("2348060000009", "mtn")]
+
+
 def test_a_lines_calls_leave_out_the_imsi_and_an_unrelated_number(
     care: TestClient, factory: sessionmaker[Session]
 ) -> None:

@@ -122,6 +122,14 @@ def test_the_calls_going_on_are_split_by_network_busiest_first(
     ]
 
 
+def test_a_caller_the_carrier_sent_as_ten_digits_is_named_while_talking(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    report(factory, ("in", "8060000009", OURS, 10))
+    (call,) = get(noc, LIVE)["records"]
+    assert (call["from_msisdn"], call["network"]) == ("2348060000009", "mtn")
+
+
 def test_nobody_talking_is_zero_and_a_silent_voice_vm_is_not(
     noc: TestClient, factory: sessionmaker[Session]
 ) -> None:
