@@ -1,7 +1,7 @@
 import type { LineState } from "../dashboard/types";
 import type { WireLine, WirePlan } from "../sell-sim/contract";
 import type { EndReason } from "../../lib/callResults";
-import type { CallNetwork } from "../network/types";
+import type { CallNetwork, WrongNumber } from "../network/types";
 import type { CallRecord, CallsPage, HistoryEntry, LineDetail, NetworkCheck, NetworkDifference, UsagePage, UsageRecord } from "./types";
 
 // The wire shapes of the line page (contracts/openapi.yaml) and their mappers. The fixtures in
@@ -12,14 +12,14 @@ export interface WireLineHistory { entries: WireHistoryEntry[]; total: number }
 export interface WireUsageRecord { period_start: number; period_end: number; bytes_up: number; bytes_down: number; rated: boolean }
 export interface WireLineUsageList { records: WireUsageRecord[]; next_cursor: string | null }
 
-export interface WireCallRecord { call_id: string; from_msisdn: string; to_msisdn: string; started_at: number; answered_at: number | null; ended_at: number; end_reason: EndReason; network: CallNetwork | null }
+export interface WireCallRecord { call_id: string; from_msisdn: string; to_msisdn: string; started_at: number; answered_at: number | null; ended_at: number; end_reason: EndReason; network: CallNetwork | null; wrong_number: WrongNumber | null }
 export interface WireCallList { records: WireCallRecord[]; next_cursor: string | null }
 
 // The line is the caller or the callee; the record does not say which, so it is told by comparing with the line's own number.
 export const callFromWire = (c: WireCallRecord, ownMsisdn: string): CallRecord => {
   const outgoing = c.from_msisdn === ownMsisdn;
   return {
-    callId: c.call_id, direction: outgoing ? "outgoing" : "incoming", number: outgoing ? c.to_msisdn : c.from_msisdn, network: c.network,
+    callId: c.call_id, direction: outgoing ? "outgoing" : "incoming", number: outgoing ? c.to_msisdn : c.from_msisdn, network: c.network, wrongNumber: c.wrong_number,
     startedAt: c.started_at, answeredAt: c.answered_at, endedAt: c.ended_at, endReason: c.end_reason,
   };
 };

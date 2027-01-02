@@ -21,14 +21,15 @@ export const mockNetwork = (now: number): NetworkView => ({
   volteDrop: null,
 });
 
-// Six made-up calls, one of each kind; the figures are counted from them, so the page agrees with itself.
+// Seven made-up calls, one of each kind; the figures are counted from them, so the page agrees with itself.
 const calls = (now: number): NetworkCall[] => [
-  { callId: "m6", from: "2347000000150", to: "2347000000151", type: "on_net", network: null, startedAt: now - 180, answeredAt: now - 174, endedAt: now - 90, endReason: "completed", sipCode: 200 },
-  { callId: "m5", from: "2347000000150", to: "2348030000009", type: "outgoing", network: "mtn", startedAt: now - 700, answeredAt: null, endedAt: now - 698, endReason: "failed", sipCode: 503 },
-  { callId: "m4", from: "2348020000007", to: "2347000000151", type: "incoming", network: "airtel", startedAt: now - 1300, answeredAt: null, endedAt: now - 1289, endReason: "declined", sipCode: 603 },
-  { callId: "m3", from: "2347000000152", to: "2347000000150", type: "on_net", network: null, startedAt: now - 2000, answeredAt: null, endedAt: now - 1992, endReason: "unavailable", sipCode: 408 },
-  { callId: "m2", from: "2347000000151", to: "2347000000152", type: "on_net", network: null, startedAt: now - 2500, answeredAt: null, endedAt: now - 2470, endReason: "not_answered", sipCode: 486 },
-  { callId: "m1", from: "2347000000151", to: "2347000000150", type: "on_net", network: null, startedAt: now - 3000, answeredAt: null, endedAt: now - 2980, endReason: "cancelled", sipCode: null },
+  { callId: "m7", from: "2347000000150", to: "8030000009", type: "wrong_number", network: null, wrongNumber: "no_zero", startedAt: now - 120, answeredAt: null, endedAt: now - 119, endReason: "unavailable", sipCode: 500 },
+  { callId: "m6", from: "2347000000150", to: "2347000000151", type: "on_net", network: null, wrongNumber: null, startedAt: now - 180, answeredAt: now - 174, endedAt: now - 90, endReason: "completed", sipCode: 200 },
+  { callId: "m5", from: "2347000000150", to: "2348030000009", type: "outgoing", network: "mtn", wrongNumber: null, startedAt: now - 700, answeredAt: null, endedAt: now - 698, endReason: "failed", sipCode: 503 },
+  { callId: "m4", from: "2348020000007", to: "2347000000151", type: "incoming", network: "airtel", wrongNumber: null, startedAt: now - 1300, answeredAt: null, endedAt: now - 1289, endReason: "declined", sipCode: 603 },
+  { callId: "m3", from: "2347000000152", to: "2347000000150", type: "on_net", network: null, wrongNumber: null, startedAt: now - 2000, answeredAt: null, endedAt: now - 1992, endReason: "unavailable", sipCode: 408 },
+  { callId: "m2", from: "2347000000151", to: "2347000000152", type: "on_net", network: null, wrongNumber: null, startedAt: now - 2500, answeredAt: null, endedAt: now - 2470, endReason: "not_answered", sipCode: 486 },
+  { callId: "m1", from: "2347000000151", to: "2347000000150", type: "on_net", network: null, wrongNumber: null, startedAt: now - 3000, answeredAt: null, endedAt: now - 2980, endReason: "cancelled", sipCode: null },
 ];
 const missed = (c: NetworkCall) => c.endReason === "failed" || c.endReason === "unavailable";
 const count = (list: NetworkCall[]) => ({ calls: list.length, answered: list.filter((c) => c.answeredAt !== null).length, reached: list.filter((c) => !missed(c)).length, notReached: list.filter(missed).length });
@@ -43,7 +44,7 @@ export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary 
       const { reached, notReached } = count(all.filter((c) => Math.floor((c.startedAt - start) / step) === i));
       return { start: start + i * step, reached, notReached, mostAtOnce: Math.min(1, reached) };
     }),
-    byType: (["on_net", "outgoing", "incoming", "other"] as const).map((type) => ({ type, mostAtOnce: type === "on_net" ? 1 : 0, ...count(all.filter((c) => c.type === type)) })),
+    byType: (["on_net", "outgoing", "incoming", "other", "wrong_number"] as const).map((type) => ({ type, mostAtOnce: type === "on_net" ? 1 : 0, ...count(all.filter((c) => c.type === type)) })),
     byNetwork: [...new Set(all.flatMap((c) => c.network ?? []))].map((network) => {
       const of = all.filter((c) => c.network === network);
       return { network, outgoing: count(of.filter((c) => c.type === "outgoing")), incoming: count(of.filter((c) => c.type === "incoming")) };
@@ -56,7 +57,7 @@ export const mockCallsSummary = (now: number, period: CallPeriod): CallsSummary 
 
 export const mockLiveCalls = (now: number): LiveCalls => ({
   generatedAt: now, reportedAt: now - 25, calls: 2,
-  byType: [{ type: "on_net", calls: 1 }, { type: "outgoing", calls: 1 }, { type: "incoming", calls: 0 }, { type: "other", calls: 0 }],
+  byType: [{ type: "on_net", calls: 1 }, { type: "outgoing", calls: 1 }, { type: "incoming", calls: 0 }, { type: "other", calls: 0 }, { type: "wrong_number", calls: 0 }],
   byNetwork: [{ network: "mtn", outgoing: 1, incoming: 0 }],
   items: [
     { callId: "l2", from: "2347000000150", to: "2348030000009", type: "outgoing", network: "mtn", answeredAt: now - 48 },

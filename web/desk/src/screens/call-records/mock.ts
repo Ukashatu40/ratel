@@ -5,11 +5,12 @@ import type { CallRecord, CallRecordPage, RecordFilter, RecordsSummary, RouteSum
 const OURS = "2347000000150", OURS2 = "2347000000151", OTHER = "2348030000009", OTHER2 = "2348050000007";
 const call = (callId: string, from: string, to: string, type: CallRecord["type"], ago: number, talk: number | null, endReason: string, sipCode: number | null,
   attempts: CallRecord["attempts"], rate: number | null): CallRecord => ({
-  callId, from, to, type, network: type === "on_net" ? null : [from, to].includes(OTHER) ? "mtn" : "glo", startedAt: ago, answeredAt: talk === null ? null : ago + 6, endedAt: ago + 6 + (talk ?? 0), endReason, sipCode,
+  callId, from, to, type, wrongNumber: type === "wrong_number" ? "too_few_digits" : null, network: type === "on_net" || type === "wrong_number" ? null : [from, to].includes(OTHER) ? "mtn" : "glo", startedAt: ago, answeredAt: talk === null ? null : ago + 6, endedAt: ago + 6 + (talk ?? 0), endReason, sipCode,
   route: attempts.at(-1)?.carrier ?? null, attempts, seconds: talk ?? 0,
   rateKoboPerMin: rate, ratedKobo: rate === null ? null : Math.ceil(((talk ?? 0) * rate) / 60), tariffRevision: rate ? 5 : null, chargedKobo: null,
 });
 const calls = (now: number): CallRecord[] => [
+  call("r9", OURS2, "0803000000", "wrong_number", now - 200, null, "unavailable", 500, [], 800),
   call("r8", OURS, OTHER, "outgoing", now - 300, 61, "completed", 200, [{ carrier: "ALPHA", sipCode: 200 }], null),
   call("r7", OURS, OURS2, "on_net", now - 900, 184, "completed", 200, [], 300),
   call("r6", OURS2, OTHER2, "outgoing", now - 1500, null, "unavailable", 500, [{ carrier: "ALPHA", sipCode: 503 }], 800),

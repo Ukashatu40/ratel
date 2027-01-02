@@ -99,7 +99,7 @@ function Most({ s, words }: { s: CallsSummary; words: string }) {
         <h2>Most at once, by type</h2>
         <table className="data-table net-mini">
           <thead><tr><th scope="col">Type</th><th scope="col" className="right">Most at once</th></tr></thead>
-          <tbody>{s.byType.map((t) => <tr key={t.type}><td>{TYPE_LABEL[t.type]}</td><td className="num right">{formatCount(t.mostAtOnce)}</td></tr>)}</tbody>
+          <tbody>{s.byType.filter((t) => t.type !== "wrong_number").map((t) => <tr key={t.type}><td>{TYPE_LABEL[t.type]}</td><td className="num right">{formatCount(t.mostAtOnce)}</td></tr>)}</tbody>
         </table>
         <p className="muted net-hint">Each type at its own busiest moment, so they do not add up to the total.</p>
       </section>

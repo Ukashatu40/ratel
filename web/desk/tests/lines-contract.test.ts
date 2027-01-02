@@ -188,9 +188,10 @@ describe("the line page", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ from: String(NOW - 30 * 86400), to: String(NOW), cursor: "abc" });
     expect(page.nextCursor).toBe("older");
     // 1st: someone rang the line and it was not answered. 2nd: the line rang out and was answered. 3rd: the line hung up first.
-    expect(page.items[0]).toEqual({ callId: "fx-call-003", direction: "incoming", number: "2347000000151", network: null, startedAt: NOW - 600, answeredAt: null, endedAt: NOW - 575, endReason: "not_answered" });
-    expect(page.items[1]).toMatchObject({ direction: "outgoing", number: "2347000000151", answeredAt: NOW - 3594, endReason: "completed" });
-    expect(page.items[2]).toMatchObject({ direction: "outgoing", number: "2348020000007", network: "airtel", answeredAt: null, endReason: "cancelled" });
+    expect(page.items[0]).toMatchObject({ direction: "outgoing", number: "0803000000", network: null, wrongNumber: "too_few_digits" });
+    expect(page.items[1]).toEqual({ callId: "fx-call-003", direction: "incoming", number: "2347000000151", network: null, wrongNumber: null, startedAt: NOW - 600, answeredAt: null, endedAt: NOW - 575, endReason: "not_answered" });
+    expect(page.items[2]).toMatchObject({ direction: "outgoing", number: "2347000000151", answeredAt: NOW - 3594, endReason: "completed" });
+    expect(page.items[3]).toMatchObject({ direction: "outgoing", number: "2348020000007", network: "airtel", answeredAt: null, endReason: "cancelled" });
   });
 
   it("asks for no cursor on the first page", async () => {

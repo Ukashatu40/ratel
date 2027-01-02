@@ -9,7 +9,7 @@ import { Badge } from "../../components/ui";
 import { CALL_RESULT, callResult, END_REASONS } from "../../lib/callResults";
 import { formatCount, formatDuration, formatMsisdn, formatNaira, formatWATShort } from "../../lib/format";
 import { useCan } from "../../lib/permissions";
-import { calls, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, TYPES } from "../network/callWords";
+import { calls, NETWORK_LABEL, NETWORK_NOTE, NETWORKS, TYPES, WRONG_NUMBER } from "../network/callWords";
 import type { CallType } from "../network/types";
 import { getCallRecords, getRecordsSummary } from "./api";
 import { DEFAULT_PRESET, PRESETS, rangeProblem, rangeWords, todayInLagos, type Range } from "./days";
@@ -24,8 +24,8 @@ import "./CallRecordsScreen.css";
 const NO_ROUTE = "none"; // the filter's word for calls with no carrier
 const routeName = (route: string | null) => route ?? "No carrier";
 // One word for a direction: this table is wide, and the Network page's longer names would wrap every row.
-const DIRECTION: Record<CallType, string> = { on_net: "On-net", outgoing: "Outgoing", incoming: "Incoming", other: "Short code" };
-const DIRECTION_LONG: Record<CallType, string> = { on_net: "On-net (Ratelplus to Ratelplus)", outgoing: "Outgoing (to other networks)", incoming: "Incoming (from other networks)", other: "Short code or unknown" };
+const DIRECTION: Record<CallType, string> = { on_net: "On-net", outgoing: "Outgoing", incoming: "Incoming", other: "Short code", wrong_number: "Wrong number" };
+const DIRECTION_LONG: Record<CallType, string> = { on_net: "On-net (Ratelplus to Ratelplus)", outgoing: "Outgoing (to other networks)", incoming: "Incoming (from other networks)", other: "Short code or unknown", wrong_number: "Wrong number dialled" };
 
 // What a carrier's code usually means, in a few words. The code itself is always shown: these are a reading aid.
 const CODE_WORDS: Record<number, string> = {
@@ -66,7 +66,7 @@ function Carriers({ summary, chosen, onChoose }: { summary: RecordsSummary; chos
       <tr key={key} className={on ? "rec-row--on" : undefined}>
         <th scope="row">
           <button type="button" className="rec-carrier" aria-pressed={on} onClick={() => onChoose(on ? undefined : key)}>{routeName(r.route)}</button>
-          {r.route === null && <span className="muted rec-sub">Ratelplus to Ratelplus, or the carrier was not recorded</span>}
+          {r.route === null && <span className="muted rec-sub">Ratelplus to Ratelplus, a wrong number, or the carrier was not recorded</span>}
         </th>
         <td className="num right" data-label="Calls">{formatCount(r.calls)}</td>
         <td data-label="Answered"><Share t={r} /></td>
@@ -152,7 +152,7 @@ function Records({ filter, narrowed }: { filter: RecordFilter; narrowed: boolean
                 <td className="num">{formatWATShort(c.startedAt)}</td>
                 <td className="num">{formatMsisdn(c.from)}</td>
                 <td className="num">{formatMsisdn(c.to)}</td>
-                <td>{DIRECTION[c.type]}</td>
+                <td>{DIRECTION[c.type]}{c.wrongNumber !== null && <span className="rec-sub muted">{WRONG_NUMBER[c.wrongNumber]}</span>}</td>
                 <td>{c.network !== null ? NETWORK_LABEL[c.network] : c.type === "on_net" ? "Ratelplus" : <span className="muted">None</span>}</td>
                 <td><Route c={c} /></td>
                 <td><Badge tone={result.tone}>{result.label}</Badge>{c.sipCode !== null && <span className="num muted rec-code"> {c.sipCode}</span>}</td>

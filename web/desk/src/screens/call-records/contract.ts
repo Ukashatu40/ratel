@@ -1,6 +1,6 @@
 // GET /v1/network/call-records and /summary, and POST /export, as the contract has them (contracts/openapi.yaml
 // CallRecordPage, CallRecordsSummary, CallRecordsExportRequest; snake_case), mapped to the screen's types.
-import type { CallNetwork, CallType } from "../network/types";
+import type { CallNetwork, CallType, WrongNumber } from "../network/types";
 import type { CallRecordPage, RecordFilter, RecordsSummary, RouteTotals } from "./types";
 
 export interface WireCallRecordPage {
@@ -8,6 +8,7 @@ export interface WireCallRecordPage {
     call_id: string; from_msisdn: string; to_msisdn: string; type: CallType; started_at: number; answered_at: number | null; ended_at: number;
     end_reason: string; sip_code: number | null; route: string | null; attempts: { carrier: string; sip_code: number | null }[]; seconds: number;
     rate_kobo_per_min: number | null; rated_kobo: number | null; tariff_revision: number | null; charged_kobo: number | null; network: CallNetwork | null;
+    wrong_number: WrongNumber | null;
   }[];
   next_cursor: string | null;
 }
@@ -19,7 +20,7 @@ export interface WireRecordsSummary {
 
 export const recordPageFromWire = (w: WireCallRecordPage): CallRecordPage => ({
   items: w.records.map((r) => ({
-    callId: r.call_id, from: r.from_msisdn, to: r.to_msisdn, type: r.type, network: r.network, startedAt: r.started_at, answeredAt: r.answered_at, endedAt: r.ended_at,
+    callId: r.call_id, from: r.from_msisdn, to: r.to_msisdn, type: r.type, network: r.network, wrongNumber: r.wrong_number, startedAt: r.started_at, answeredAt: r.answered_at, endedAt: r.ended_at,
     endReason: r.end_reason, sipCode: r.sip_code, route: r.route, attempts: r.attempts.map((a) => ({ carrier: a.carrier, sipCode: a.sip_code })),
     seconds: r.seconds, rateKoboPerMin: r.rate_kobo_per_min, ratedKobo: r.rated_kobo, tariffRevision: r.tariff_revision, chargedKobo: r.charged_kobo,
   })),

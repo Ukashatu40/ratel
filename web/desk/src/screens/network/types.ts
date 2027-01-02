@@ -13,7 +13,9 @@ export interface NetworkView { generatedAt: number; hosts: HostReport[]; enbs: E
 // The Calls tab (ADR 0021): finished calls by when they started. "Reached": the network connected the call to the other
 // phone, whether or not it was answered.
 export type CallPeriod = "hour" | "day" | "week";
-export type CallType = "on_net" | "outgoing" | "incoming" | "other";
+export type CallType = "on_net" | "outgoing" | "incoming" | "other" | "wrong_number";
+// What one of our customers got wrong in the number they dialled. Null on any other call.
+export type WrongNumber = "no_zero" | "too_few_digits" | "too_many_digits";
 // The network the other side's number was given to, by its NCC prefix: for reading only, a moved number keeps its first one.
 export type CallNetwork = "mtn" | "airtel" | "glo" | "t2" | "ntel" | "smile" | "mafab" | "landline" | "shared" | "other_nigerian" | "international" | "unknown";
 export interface CallTotals { calls: number; answered: number; reached: number; notReached: number }
@@ -27,7 +29,7 @@ export interface CallsSummary {
   lastRecordAt: number | null; // when the newest record reached RatelBSS
   mostAtOnce: number; // the most calls being talked on at one moment (ADR 0022)
 }
-export interface NetworkCall { callId: string; from: string; to: string; type: CallType; network: CallNetwork | null; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
+export interface NetworkCall { callId: string; from: string; to: string; type: CallType; network: CallNetwork | null; wrongNumber: WrongNumber | null; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
 export interface NetworkCallPage { items: NetworkCall[]; nextCursor: string | null }
 export interface CallFilter { period: CallPeriod; endReasons: EndReason[]; type?: CallType; network?: CallNetwork; number?: string }
 

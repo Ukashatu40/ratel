@@ -50,7 +50,7 @@ describe("the Calls tab", () => {
     expect(screen.getByRole("rowheader", { name: "Ratelplus to Ratelplus" }).closest("tr")).toHaveTextContent(/5$/);
     expect(screen.queryByRole("rowheader", { name: "Airtel" })).toBeNull(); // no calls, no row
     expect(screen.getByText(/moved to another network still shows the first one/)).toBeInTheDocument();
-    expect(screen.getByRole("img")).toHaveAccessibleName(/0 got through, 9 did not/);
+    expect(screen.getByRole("img")).toHaveAccessibleName(/0 got through, 11 did not/);
     expect(await screen.findByText(/last call record arrived 1 min ago/)).toBeInTheDocument();
   });
 
@@ -65,6 +65,18 @@ describe("the Calls tab", () => {
     expect(within(answered).getByText("Ratelplus to Ratelplus")).toBeInTheDocument();
     expect(within(answered).getByText("1m 00s")).toBeInTheDocument();
     expect(within(answered).getByText("Not recorded")).toBeInTheDocument();
+  });
+
+  it("sets a wrong number apart: its reason on the call, its own row, never MTN or unknown", async () => {
+    serve();
+    open();
+    const call = (await screen.findByText("8030000009")).closest("tr") as HTMLElement;
+    expect(within(call).getByText("Wrong number dialled")).toBeInTheDocument();
+    expect(within(call).getByText("No 0 in front")).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Wrong number dialled" }).closest("tr")).toHaveTextContent(/dialled2$/);
+    expect(screen.getByText(/never towards "Calls are failing"/)).toBeInTheDocument();
+    await userEvent.setup().selectOptions(screen.getByLabelText("Type"), "Wrong number dialled");
+    await waitFor(() => expect(asked().at(-1)).toContain("type=wrong_number"));
   });
 
   it("does not call few calls healthy", async () => {
@@ -141,7 +153,7 @@ describe("the words for a call", () => {
   it.each([
     ["outgoing", "mtn", "To MTN"], ["incoming", "t2", "From T2 (9mobile)"], ["incoming", "landline", "From a landline"],
     ["outgoing", "international", "To a number outside Nigeria"], ["incoming", "unknown", "From an unknown network"],
-    ["on_net", null, "Ratelplus to Ratelplus"], ["other", null, "Short code or unknown"],
+    ["on_net", null, "Ratelplus to Ratelplus"], ["other", null, "Short code or unknown"], ["wrong_number", null, "Wrong number dialled"],
   ] as const)("%s, %s: %s", (type, network, words) => expect(callTypeWords(type, network)).toBe(words));
 });
 
