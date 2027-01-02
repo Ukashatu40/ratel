@@ -5,6 +5,7 @@ Call records are personal data (who called whom, and when): nothing here logs a 
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -22,6 +23,7 @@ from app.bss_money.domain.call_health import (
     totals,
     window_for,
 )
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.voice import national_msisdn
 from app.bss_money.repositories.ports import (
     CallHealthScope,
@@ -44,11 +46,21 @@ class CodeCount:
 
 
 @dataclass(frozen=True)
+class NetworkTotals:
+    """The calls between us and one other network, each way."""
+
+    network: Network
+    outgoing: Totals
+    incoming: Totals
+
+
+@dataclass(frozen=True)
 class CallSummary:
     window: Window
     totals: Totals
     bars: list[Totals]
     by_type: dict[CallType, Totals]
+    by_network: list[NetworkTotals]  # those with calls, the most calls first
     codes: list[CodeCount]  # of the calls that did not get through, most frequent first
     state: HealthState
     recent: Totals
@@ -72,6 +84,14 @@ def summary(
         last = repo.last_received()
         fresh = not live_is_stale(repo.live_received(), now)
         most = repo.most_at_once(window, now, prefixes, with_live=fresh)
+    networks = [
+        NetworkTotals(
+            n,
+            totals(c for c in counts if c.network is n and c.type is CallType.OUTGOING),
+            totals(c for c in counts if c.network is n and c.type is CallType.INCOMING),
+        )
+        for n in Network
+    ]
     codes: dict[tuple[int | None, str], int] = {}
     for c in counts:
         if c.end_reason in NOT_REACHED:
@@ -83,6 +103,10 @@ def summary(
         totals=totals(counts),
         bars=[totals(c for c in counts if c.bar == n) for n in range(window.bars)],
         by_type={t: totals(c for c in counts if c.type is t) for t in CallType},
+        by_network=sorted(
+            (n for n in networks if n.outgoing.calls + n.incoming.calls > 0),
+            key=lambda n: -(n.outgoing.calls + n.incoming.calls),
+        ),
         codes=[CodeCount(code, reason, n) for (code, reason), n in ranked[:TOP_CODES]],
         state=health(recent),
         recent=recent,
@@ -92,10 +116,20 @@ def summary(
 
 
 @dataclass(frozen=True)
+class NetworkLive:
+    """The calls going on between us and one other network, each way."""
+
+    network: Network
+    outgoing: int
+    incoming: int
+
+
+@dataclass(frozen=True)
 class LiveCalls:
     reported_at: datetime | None
     calls: int | None  # None: not known (the voice VM is silent)
     by_type: dict[CallType, int]
+    by_network: list[NetworkLive]  # those with calls, the most calls first
     shown: list[LiveCallRow]
 
 
@@ -104,10 +138,17 @@ def live(scope: CallHealthScope, prefixes: tuple[str, ...], now: datetime) -> Li
     with scope() as repo:
         reported = repo.live_received()
         if live_is_stale(reported, now):
-            return LiveCalls(reported, None, {}, [])
+            return LiveCalls(reported, None, {}, [], [])
         going = repo.live_calls(prefixes)
     by_type = {t: sum(1 for c in going if c.type is t) for t in CallType}
-    return LiveCalls(reported, len(going), by_type, going[:LIVE_SHOWN])
+    each = Counter((c.network, c.type) for c in going)
+    networks = [
+        NetworkLive(n, each[n, CallType.OUTGOING], each[n, CallType.INCOMING])
+        for n in Network
+        if each[n, CallType.OUTGOING] + each[n, CallType.INCOMING] > 0
+    ]
+    networks.sort(key=lambda n: -(n.outgoing + n.incoming))
+    return LiveCalls(reported, len(going), by_type, networks, going[:LIVE_SHOWN])
 
 
 def calls(
@@ -118,6 +159,7 @@ def calls(
     *,
     end_reasons: tuple[str, ...],
     call_type: CallType | None,
+    network: Network | None,
     number: str | None,
     cursor: str | None,
 ) -> CallPage:
@@ -130,6 +172,7 @@ def calls(
         end=now,
         end_reasons=end_reasons,
         call_type=call_type,
+        network=network,
         number=whole,
         number_end=number if whole is None else None,
     )

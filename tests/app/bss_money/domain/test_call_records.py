@@ -22,6 +22,7 @@ from app.bss_money.domain.call_records import (
     rate_call,
     safe_cell,
 )
+from app.bss_money.domain.networks import Network
 
 NOW = datetime(2026, 12, 31, 23, 30, tzinfo=UTC)  # already 1 January in Lagos
 
@@ -119,6 +120,7 @@ def test_an_export_row_has_lagos_times_and_empty_cells_for_what_is_not_known() -
         rated_kobo=None,
         tariff_revision=None,
         charged_kobo=None,
+        network=Network.T2,
     )
     row = dict(zip(EXPORT_COLUMNS, export_row(call), strict=True))
     assert row["started_at"] == "2026-12-31T12:45:00+01:00"
@@ -126,4 +128,4 @@ def test_an_export_row_has_lagos_times_and_empty_cells_for_what_is_not_known() -
     assert (row["direction"], row["route"], row["attempts"]) == ("outgoing", "ICN", "ICN=503")
     assert (row["result"], row["sip_code"], row["seconds"]) == ("unavailable", "500", "0")
     assert (row["rated_kobo"], row["charged_kobo"], row["tariff_revision"]) == ("", "", "")
-    assert row["call_id"] == "'=cmd|x"
+    assert (row["call_id"], row["network"]) == ("'=cmd|x", "t2")

@@ -17,6 +17,8 @@ from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.api.desk_reads import LineCountsOut
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
+from app.bss_money.domain.networks import Network
+from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.repositories.ports import (
     DeskReadScope,
     LedgerRow,
@@ -140,6 +142,7 @@ class LineCallOut(BaseModel):
     answered_at: int | None
     ended_at: int
     end_reason: str
+    network: Network | None
 
 
 class LineCallListOut(BaseModel):
@@ -342,6 +345,7 @@ def _call(row: LineCallRow) -> LineCallOut:
         answered_at=None if row.answered_at is None else to_epoch(row.answered_at),
         ended_at=to_epoch(row.ended_at),
         end_reason=row.end_reason,
+        network=row.network,
     )
 
 
@@ -370,6 +374,7 @@ def get_line_calls(
                 start=from_epoch(min(from_, MAX_TIMESTAMP_EPOCH)),
                 end=from_epoch(min(to, MAX_TIMESTAMP_EPOCH)),
                 cursor=cursor,
+                prefixes=parse_number_prefixes(request.app.state.settings.ratel_number_prefixes),
             )
         except desk_reads.BadCursor:
             raise ApiError(422, "validation_error", "Invalid request. Fields: cursor") from None

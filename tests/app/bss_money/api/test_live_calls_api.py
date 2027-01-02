@@ -98,17 +98,34 @@ def test_the_calls_going_on_are_counted_by_type_and_listed_latest_first(
     assert [c["call_id"] for c in body["records"]] == ["out", "in", "on"]
     assert body["records"][0] == {
         "call_id": "out", "from_msisdn": OURS, "to_msisdn": OTHER, "type": "outgoing",
-        "started_at": now - 15, "answered_at": now - 10,
+        "started_at": now - 15, "answered_at": now - 10, "network": "shared",
     }  # fmt: skip
     assert {t["type"]: t["calls"] for t in body["by_type"]} == {
         "on_net": 1, "outgoing": 1, "incoming": 1, "other": 0,
     }  # fmt: skip
+    assert body["by_network"] == [{"network": "shared", "outgoing": 1, "incoming": 1}]
+
+
+def test_the_calls_going_on_are_split_by_network_busiest_first(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    mtn, glo = "2348030000001", "2348050000001"
+    report(
+        factory, ("a", OURS, glo, 10), ("b", OURS, mtn, 20), ("c", mtn, OURS2, 30),
+        ("d", OURS, OURS2, 40), ("e", OURS, "112", 50),
+    )  # fmt: skip
+    body = get(noc, LIVE)
+    assert [c["network"] for c in body["records"]] == ["glo", "mtn", "mtn", None, None]
+    assert body["by_network"] == [
+        {"network": "mtn", "outgoing": 1, "incoming": 1},
+        {"network": "glo", "outgoing": 1, "incoming": 0},
+    ]
 
 
 def test_nobody_talking_is_zero_and_a_silent_voice_vm_is_not(
     noc: TestClient, factory: sessionmaker[Session]
 ) -> None:
-    unknown = {"calls": None, "by_type": [], "records": []}
+    unknown = {"calls": None, "by_type": [], "by_network": [], "records": []}
     never = get(noc, LIVE)
     assert never["reported_at"] is None and {k: never[k] for k in unknown} == unknown
     report(factory)

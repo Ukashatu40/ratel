@@ -191,10 +191,13 @@ def line_calls(
     start: datetime,
     end: datetime,
     cursor: str | None,
+    prefixes: tuple[str, ...],
 ) -> CallsPage:
     """A line's calls, made or received, newest first. The cursor is the last call given out."""
     before = None if cursor is None else decode_call_cursor(cursor)
-    rows = money.line_calls(msisdn, start=start, end=end, before=before, limit=CALL_PAGE + 1)
+    rows = money.line_calls(
+        msisdn, start=start, end=end, before=before, limit=CALL_PAGE + 1, prefixes=prefixes
+    )
     page = rows[:CALL_PAGE]
     more = len(rows) > CALL_PAGE
     next_cursor = encode_call_cursor(page[-1].started_at, page[-1].call_id) if more else None

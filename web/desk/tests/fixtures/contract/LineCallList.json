@@ -7,7 +7,8 @@
       "started_at": 1794699400,
       "answered_at": null,
       "ended_at": 1794699425,
-      "end_reason": "not_answered"
+      "end_reason": "not_answered",
+      "network": null
     },
     {
       "call_id": "fx-call-002",
@@ -16,16 +17,18 @@
       "started_at": 1794696400,
       "answered_at": 1794696406,
       "ended_at": 1794696466,
-      "end_reason": "completed"
+      "end_reason": "completed",
+      "network": null
     },
     {
       "call_id": "fx-call-001",
       "from_msisdn": "2347000000150",
-      "to_msisdn": "2347000000152",
+      "to_msisdn": "2348020000007",
       "started_at": 1794691000,
       "answered_at": null,
       "ended_at": 1794691180,
-      "end_reason": "cancelled"
+      "end_reason": "cancelled",
+      "network": "airtel"
     }
   ],
   "next_cursor": null

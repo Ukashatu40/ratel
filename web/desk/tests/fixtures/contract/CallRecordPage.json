@@ -3,31 +3,31 @@
     {
       "call_id": "rec-on-ok", "from_msisdn": "2347000000150", "to_msisdn": "2347000000151", "type": "on_net",
       "started_at": 1798718400, "answered_at": 1798718405, "ended_at": 1798718525, "end_reason": "completed", "sip_code": 200,
-      "route": null, "attempts": [], "seconds": 120, "rate_kobo_per_min": 300, "rated_kobo": 600, "tariff_revision": 5, "charged_kobo": 600
+      "route": null, "attempts": [], "seconds": 120, "rate_kobo_per_min": 300, "rated_kobo": 600, "tariff_revision": 5, "charged_kobo": 600, "network": null
     },
     {
       "call_id": "rec-in-ok", "from_msisdn": "2348030000009", "to_msisdn": "2347000000150", "type": "incoming",
       "started_at": 1798718300, "answered_at": 1798718305, "ended_at": 1798718335, "end_reason": "completed", "sip_code": 200,
       "route": "MKEL", "attempts": [{ "carrier": "MKEL", "sip_code": null }], "seconds": 30,
-      "rate_kobo_per_min": 0, "rated_kobo": 0, "tariff_revision": null, "charged_kobo": null
+      "rate_kobo_per_min": 0, "rated_kobo": 0, "tariff_revision": null, "charged_kobo": null, "network": "mtn"
     },
     {
       "call_id": "rec-out-new", "from_msisdn": "2347000000151", "to_msisdn": "2348050000007", "type": "outgoing",
       "started_at": 1798718200, "answered_at": 1798718206, "ended_at": 1798718251, "end_reason": "completed", "sip_code": 200,
       "route": "ICN", "attempts": [{ "carrier": "ICN", "sip_code": 200 }], "seconds": 45,
-      "rate_kobo_per_min": null, "rated_kobo": null, "tariff_revision": null, "charged_kobo": null
+      "rate_kobo_per_min": null, "rated_kobo": null, "tariff_revision": null, "charged_kobo": null, "network": "glo"
     },
     {
       "call_id": "rec-out-503", "from_msisdn": "2347000000150", "to_msisdn": "2348050000007", "type": "outgoing",
       "started_at": 1798718100, "answered_at": null, "ended_at": 1798718101, "end_reason": "unavailable", "sip_code": 500,
       "route": "ICN", "attempts": [{ "carrier": "ICN", "sip_code": 503 }], "seconds": 0,
-      "rate_kobo_per_min": 800, "rated_kobo": 0, "tariff_revision": 5, "charged_kobo": null
+      "rate_kobo_per_min": 800, "rated_kobo": 0, "tariff_revision": 5, "charged_kobo": null, "network": "glo"
     },
     {
       "call_id": "rec-out-ok", "from_msisdn": "2347000000150", "to_msisdn": "2348030000009", "type": "outgoing",
       "started_at": 1798718000, "answered_at": 1798718005, "ended_at": 1798718066, "end_reason": "completed", "sip_code": 200,
       "route": "ICN", "attempts": [{ "carrier": "ICN", "sip_code": 200 }], "seconds": 61,
-      "rate_kobo_per_min": 800, "rated_kobo": 814, "tariff_revision": 5, "charged_kobo": null
+      "rate_kobo_per_min": 800, "rated_kobo": 814, "tariff_revision": 5, "charged_kobo": null, "network": "mtn"
     }
   ],
   "next_cursor": "1798718000:rec-out-ok"

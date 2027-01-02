@@ -21,6 +21,7 @@ from app.bss_money.domain.catalogue import CatalogueSettings
 from app.bss_money.domain.complimentary import Grant, GrantRequest
 from app.bss_money.domain.data_warnings import Renewal
 from app.bss_money.domain.entries import Posting
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.plans import Bundle, Plan
 from app.bss_money.domain.purchase import OfferKind
 from app.bss_money.domain.rating import RatingResult, UsageRecord
@@ -514,6 +515,7 @@ class LineCallRow:
     answered_at: datetime | None
     ended_at: datetime
     end_reason: str
+    network: Network | None = None  # as in NetworkCallRow
 
 
 @dataclass(frozen=True)
@@ -552,10 +554,12 @@ class MoneyReadRepository(Protocol):
         end: datetime,
         before: tuple[datetime, str] | None,
         limit: int,
+        prefixes: tuple[str, ...],
     ) -> list[LineCallRow]:
         """Calls the number made or received with `start <= started_at <= end`, newest first.
 
         With `before`, only those that sort after (started_at, call_id) in that order.
+        `prefixes`: Ratelplus's own number ranges, whose calls have no other network.
         """
         ...
 
@@ -697,6 +701,7 @@ class NetworkCallRow:
     ended_at: datetime
     end_reason: str
     sip_code: int | None
+    network: Network | None  # the other side's, by its digits; None: it joined no other network
 
 
 @dataclass(frozen=True)
@@ -709,6 +714,7 @@ class LiveCallRow:
     type: CallType
     started_at: datetime
     answered_at: datetime
+    network: Network | None  # as in NetworkCallRow
 
 
 @dataclass(frozen=True)
@@ -719,6 +725,7 @@ class CallSearch:
     call_type: CallType | None
     number: str | None  # the caller's or the callee's whole number
     number_end: str | None  # or the last digits of either
+    network: Network | None = None
 
 
 class CallHealthRepository(Protocol):
@@ -773,6 +780,7 @@ class CallRecordSearch:
     number: str | None = None  # the caller's or the callee's whole number
     number_end: str | None = None  # or the last digits of either
     number_start: str | None = None  # or the first digits of either, in the 234 form
+    network: Network | None = None
 
 
 @dataclass(frozen=True)

@@ -132,6 +132,7 @@ def test_a_call_comes_with_its_carrier_its_attempts_its_cost_and_what_was_charge
         "end_reason": "completed", "sip_code": 200, "route": "ICN",
         "attempts": [{"carrier": "ICN", "sip_code": 200}], "seconds": 61,
         "rate_kobo_per_min": 800, "rated_kobo": 814, "tariff_revision": 5, "charged_kobo": 814,
+        "network": "mtn",
     }  # fmt: skip
     # The carrier's own code is kept beside the one the call server saw.
     assert (by_id["out-503"]["sip_code"], by_id["out-503"]["attempts"]) == (
@@ -142,6 +143,9 @@ def test_a_call_comes_with_its_carrier_its_attempts_its_cost_and_what_was_charge
     # Not rated yet and not charged: unknown, never zero.
     unrated = by_id["out-503b"]
     assert [unrated[k] for k in ("rate_kobo_per_min", "rated_kobo", "charged_kobo")] == [None] * 3
+    assert {n: c["network"] for n, c in by_id.items() if n != "out-ok"} == {
+        "on-ok": None, "in-ok": "mtn", "out-busy": "mtn", "out-503b": "glo", "out-503": "mtn",
+    }  # fmt: skip
     assert by_id["on-ok"]["charged_kobo"] is None and by_id["on-ok"]["rated_kobo"] == 600
 
 
@@ -156,6 +160,10 @@ def test_the_filters_narrow_the_calls(noc: TestClient, factory: sessionmaker[Ses
     assert ids(noc, route="none") == ["on-ok"]
     assert ids(noc, type="incoming") == ["in-ok"]
     assert ids(noc, type="on_net") == ["on-ok"]
+    assert ids(noc, network="mtn") == ["in-ok", "out-busy", "out-503", "out-ok"]
+    assert ids(noc, network="mtn", type="incoming") == ["in-ok"]
+    assert ids(noc, network="glo") == ["out-503b"] and ids(noc, network="airtel") == []
+    assert get(noc, SUMMARY, network="mtn")["totals"]["calls"] == 4
     assert ids(noc, end_reason=["unavailable", "declined"]) == ["out-busy", "out-503b", "out-503"]
     assert ids(noc, route="ICN", end_reason="completed") == ["out-ok"]
     # A whole number in either form, the end of one, or the beginning of one.
@@ -210,6 +218,7 @@ def test_pages_follow_one_another_without_a_gap_or_a_repeat(
         {"number": "08A"},
         {"end_reason": "busy"},
         {"type": "roaming"},
+        {"network": "vodafone"},
         {"cursor": "not-a-cursor"},
     ],
 )
@@ -281,7 +290,7 @@ def test_an_auditor_takes_the_search_away_as_one_checked_file(
 ) -> None:
     a_day_of_calls(factory)
     with caplog.at_level(logging.DEBUG):
-        response = export(auditor, route="ICN", number=OTHER)
+        response = export(auditor, route="ICN", number=OTHER, network="mtn")
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert response.headers["content-disposition"] == (
@@ -293,6 +302,7 @@ def test_an_auditor_takes_the_search_away_as_one_checked_file(
     assert response.headers["x-ratel-sha256"] == digest
     rows = list(csv.reader(io.StringIO(response.content.decode())))
     assert tuple(rows[0]) == EXPORT_COLUMNS
+    assert rows[0][-2:] == ["call_id", "network"]  # the newest column is the last
     assert rows[-1] == ["#rows", "3"] and response.headers["x-ratel-rows"] == "3"
     calls = [dict(zip(EXPORT_COLUMNS, r, strict=True)) for r in rows[1:-1]]
     assert [c["call_id"] for c in calls] == ["out-ok", "out-503", "out-busy"]  # oldest first
@@ -302,6 +312,7 @@ def test_an_auditor_takes_the_search_away_as_one_checked_file(
         "direction": "outgoing", "route": "ICN", "attempts": "ICN=200", "result": "completed",
         "sip_code": "200", "seconds": "61", "rate_kobo_per_min": "800", "rated_kobo": "814",
         "tariff_revision": "5", "charged_kobo": "814", "call_id": "out-ok",
+        "network": "mtn",
     }  # fmt: skip
     assert (calls[2]["answered_at"], calls[2]["rated_kobo"], calls[2]["charged_kobo"]) == (
         "", "", "",
@@ -313,7 +324,8 @@ def test_an_auditor_takes_the_search_away_as_one_checked_file(
     )  # fmt: skip
     assert line.actor.startswith("staff:") and line.staff_id is None
     assert line.detail == (
-        f"2026-12-25 to 2026-12-31, route ICN, a number filter, 3 rows, sha256 {digest}"
+        "2026-12-25 to 2026-12-31, network mtn, route ICN, a number filter, "
+        f"3 rows, sha256 {digest}"
     )
     assert OTHER not in ours(caplog) and OURS not in ours(caplog)
 
@@ -366,7 +378,7 @@ def test_a_file_with_more_calls_than_one_read_is_whole(
     for n in range(30):
         call(factory, f"c{n:02d}", OURS, OTHER, ago=1000 - n // 2, talk=1)
     rows = list(csv.reader(io.StringIO(export(auditor).content.decode())))
-    assert [r[-1] for r in rows[1:-1]] == [f"c{n:02d}" for n in range(30)]
+    assert [r[-2] for r in rows[1:-1]] == [f"c{n:02d}" for n in range(30)]
     assert rows[-1] == ["#rows", "30"]
 
 

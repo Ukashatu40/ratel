@@ -124,6 +124,14 @@ def test_the_page_the_rating_job_and_the_export_agree_on_postgres(desk: Desk) ->
     assert [
         c["call_id"] for c in noc.get(RECORDS, params={**days, "prefix": "0805"}).json()["records"]
     ] == ["out-503"]
+    health = noc.get("/v1/network/calls/summary", params={"period": "week"}).json()
+    each = [(n["network"], n["outgoing"]["calls"], n["incoming"]["calls"])
+            for n in health["by_network"]]  # fmt: skip
+    assert each == [("mtn", 1, 1), ("glo", 1, 0)]
+    for network, calls in (("mtn", ["in-ok", "out-ok"]), ("glo", ["out-503"])):
+        for url, more in ((RECORDS, days), ("/v1/network/calls", {"period": "week"})):
+            found = noc.get(url, params={**more, "network": network}).json()["records"]
+            assert [c["call_id"] for c in found] == calls
 
     summary = noc.get(RECORDS + "/summary", params=days).json()
     assert [r["route"] for r in summary["routes"]] == ["ICN", "MKEL", None]
@@ -142,7 +150,9 @@ def test_the_page_the_rating_job_and_the_export_agree_on_postgres(desk: Desk) ->
     file = sign_in(desk, "auditor").post(RECORDS + "/export", json=body)
     assert file.status_code == 200, file.text
     rows = list(csv.reader(io.StringIO(file.content.decode())))
-    assert [r[-1] for r in rows[1:-1]] == ["out-ok", "out-503", "in-ok", "on-ok"]
+    assert [r[-2:] for r in rows[1:-1]] == [
+        ["out-ok", "mtn"], ["out-503", "glo"], ["in-ok", "mtn"], ["on-ok", ""],
+    ]  # fmt: skip
     assert rows[-1] == ["#rows", "4"]
     digest = hashlib.sha256(file.content).hexdigest()
     # The append-only audit table took the line, with the reason and the checksum.
