@@ -25,7 +25,9 @@ read customer records, so this is an exception to that rule, made on purpose.
   agent sends the one that decided `end_reason`, and 500 only when nothing else explains the
   failure.
 - **A red banner** when, in the last 30 minutes, there were at least 10 calls and at least half did
-  not get through. With fewer calls the page says it cannot tell. No text or email is sent.
+  not get through. With fewer calls the page says it cannot tell. No text or email is sent. (Since
+  2027-01-02 a wrong number dialled by a customer counts for neither figure: it says nothing about
+  the network. See [PRODUCT_RULES.md](../PRODUCT_RULES.md).)
 - **The operations are in `bss_money`,** which may already read call records and lines.
   `network_watch` may not, and that rule stays.
 

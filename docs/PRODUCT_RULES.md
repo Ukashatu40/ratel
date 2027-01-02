@@ -202,6 +202,10 @@ export is in the audit log. The rated cost takes no money.
 network (MTN, Airtel, Glo and so on), by the number's first digits in the NCC's numbering plan. A number moved to another
 network keeps the name of its first one, so the name is for reading only: it never decides a price, a route or a carrier
 bill.
+**Decided 2027-01-02 (project lead):** a call that failed inside our network because our customer dialled a number that
+cannot be right (no 0 in front, too few digits, too many digits) is a **Wrong number dialled**: its own type, with the
+reason, in no network's figures and not in the "Calls are failing" warning. An answered call, or one offered to a carrier,
+is never one.
 
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.

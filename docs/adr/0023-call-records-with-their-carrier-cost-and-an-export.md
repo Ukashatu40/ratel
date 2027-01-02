@@ -51,6 +51,9 @@ before charging is switched on, so the whole chain can be watched without taking
   digits in the NCC's numbering plan, with a filter, and as a last column, `network`, in the export. It is worked out when
   read and not stored. It is not the carrier, and a number moved to another network keeps its first one's name, so it
   must not be used to price a call or to check an invoice.
+- **Since 2027-01-02 `direction` in the export can also be `wrong_number`:** our customer dialled a number that cannot be
+  right, and the call failed inside our network. Such calls used to read `outgoing`, or `on_net` for one of our own numbers
+  short of digits. This too is worked out when read, so a file made again for an old period can differ there.
 
 ## Alternatives considered
 
