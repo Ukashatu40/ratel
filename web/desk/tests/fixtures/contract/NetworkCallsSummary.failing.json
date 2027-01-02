@@ -11,6 +11,10 @@
     {"type": "incoming", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0, "most_at_once": 0},
     {"type": "other", "calls": 0, "answered": 0, "reached": 0, "not_reached": 0, "most_at_once": 0}
   ],
+  "by_network": [
+    {"network": "mtn", "outgoing": {"calls": 7, "answered": 0, "reached": 0, "not_reached": 7}, "incoming": {"calls": 0, "answered": 0, "reached": 0, "not_reached": 0}},
+    {"network": "other_nigerian", "outgoing": {"calls": 2, "answered": 0, "reached": 0, "not_reached": 2}, "incoming": {"calls": 0, "answered": 0, "reached": 0, "not_reached": 0}}
+  ],
   "codes": [
     {"sip_code": 503, "end_reason": "failed", "calls": 8},
     {"sip_code": null, "end_reason": "failed", "calls": 1}

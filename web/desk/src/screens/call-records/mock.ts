@@ -5,7 +5,7 @@ import type { CallRecord, CallRecordPage, RecordFilter, RecordsSummary, RouteSum
 const OURS = "2347000000150", OURS2 = "2347000000151", OTHER = "2348030000009", OTHER2 = "2348050000007";
 const call = (callId: string, from: string, to: string, type: CallRecord["type"], ago: number, talk: number | null, endReason: string, sipCode: number | null,
   attempts: CallRecord["attempts"], rate: number | null): CallRecord => ({
-  callId, from, to, type, startedAt: ago, answeredAt: talk === null ? null : ago + 6, endedAt: ago + 6 + (talk ?? 0), endReason, sipCode,
+  callId, from, to, type, network: type === "on_net" ? null : [from, to].includes(OTHER) ? "mtn" : "glo", startedAt: ago, answeredAt: talk === null ? null : ago + 6, endedAt: ago + 6 + (talk ?? 0), endReason, sipCode,
   route: attempts.at(-1)?.carrier ?? null, attempts, seconds: talk ?? 0,
   rateKoboPerMin: rate, ratedKobo: rate === null ? null : Math.ceil(((talk ?? 0) * rate) / 60), tariffRevision: rate ? 5 : null, chargedKobo: null,
 });
@@ -21,7 +21,7 @@ const calls = (now: number): CallRecord[] => [
 ];
 
 const matches = (c: CallRecord, f: RecordFilter) =>
-  (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type)
+  (f.endReasons.length === 0 || f.endReasons.some((r) => r === c.endReason)) && (!f.type || c.type === f.type) && (!f.network || c.network === f.network)
   && (!f.route || (f.route === "none" ? c.route === null : c.route === f.route))
   && (!f.number || [c.from, c.to].some((n) => n.endsWith(f.number!.replace(/^0/, ""))))
   && (!f.prefix || [c.from, c.to].some((n) => n.startsWith(f.prefix!.replace(/^0/, "234"))));

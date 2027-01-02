@@ -1893,7 +1893,8 @@ paths:
         - StaffSession: []
       summary: The line's call records.
       description: |
-        The records of `meter_get_calls` for this line's MSISDN, as calls it made or received.
+        The records of `meter_get_calls` for this line's MSISDN, as calls it made or received, each with the
+        other side's `network`.
         Newest first by `started_at`, with `next_cursor` for the rest (500 records per response).
         `from` and `to` are both inclusive and filter on `started_at`. `next_cursor` is opaque; send
         it back unchanged.
@@ -1912,7 +1913,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CallList"
+                $ref: "#/components/schemas/LineCallList"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -3616,6 +3617,7 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/NetworkCallType"
+        - $ref: "#/components/parameters/CallNetworkFilter"
         - name: number
           in: query
           required: false
@@ -3659,6 +3661,7 @@ paths:
         - $ref: "#/components/parameters/CallRecordsLastDay"
         - $ref: "#/components/parameters/CallRecordsEndReason"
         - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallNetworkFilter"
         - $ref: "#/components/parameters/CallRecordsRoute"
         - $ref: "#/components/parameters/CallRecordsNumber"
         - $ref: "#/components/parameters/CallRecordsPrefix"
@@ -3695,6 +3698,7 @@ paths:
         - $ref: "#/components/parameters/CallRecordsLastDay"
         - $ref: "#/components/parameters/CallRecordsEndReason"
         - $ref: "#/components/parameters/CallRecordsType"
+        - $ref: "#/components/parameters/CallNetworkFilter"
         - $ref: "#/components/parameters/CallRecordsRoute"
         - $ref: "#/components/parameters/CallRecordsNumber"
         - $ref: "#/components/parameters/CallRecordsPrefix"
@@ -3723,7 +3727,7 @@ paths:
         records are never exported without a logged reason, so `reason` is required. The same days and filters as
         `bss_list_call_records`, oldest call first. Columns, in order: started_at, answered_at, ended_at, from,
         to, direction, route, attempts, result, sip_code, seconds, rate_kobo_per_min, rated_kobo,
-        tariff_revision, charged_kobo, call_id. Times are Lagos time with the offset written out
+        tariff_revision, charged_kobo, call_id, network. Times are Lagos time with the offset written out
         (`2026-12-31T12:45:07+01:00`); money is whole kobo; empty means not known. A cell that a spreadsheet
         would run as a formula starts with an apostrophe. The last line is `#rows` and the number of calls above
         it. The file is complete or the request fails: it is finished, and its line written to the audit log
@@ -3813,6 +3817,13 @@ components:
       required: false
       schema:
         $ref: "#/components/schemas/NetworkCallType"
+    CallNetworkFilter:
+      name: network
+      in: query
+      required: false
+      description: Only calls to or from this network. With `type`, only those that went that way.
+      schema:
+        $ref: "#/components/schemas/CallNetwork"
     CallRecordsRoute:
       name: route
       in: query
@@ -4883,6 +4894,20 @@ components:
         `on_net`: between two Ratelplus numbers. `outgoing`: to another network. `incoming`: from another network.
         `other`: a short code, or neither number is known to be Ratelplus's. A number is Ratelplus's when it is in
         RATEL_NUMBER_PREFIXES or belongs to a live line now.
+    CallNetwork:
+      type: string
+      enum: [mtn, airtel, glo, t2, ntel, smile, mafab, landline, shared, other_nigerian, international, unknown]
+      description: |
+        The network the other side's number was given to, by its first digits in the NCC's National Numbering Plan.
+        `landline`: a number with an area code. `shared`: 0700 and 0800. `other_nigerian`: a small network in the
+        plan. `unknown`: not in the plan, or not a whole number. A number moved to another network keeps the name
+        of its first one, so this is for reading only: no price, route or carrier bill may depend on it. It is not
+        the carrier (`route`) a call was handed to.
+    CallNetworkOrNone:
+      description: Null when the call joined no other network (`type` is `on_net` or `other`).
+      oneOf:
+        - type: "null"
+        - $ref: "#/components/schemas/CallNetwork"
     NetworkCallTotals:
       type: object
       required: [calls, answered, reached, not_reached]
@@ -4893,7 +4918,7 @@ components:
         not_reached: { type: integer, minimum: 0 }
     NetworkCallsSummary:
       type: object
-      required: [generated_at, period, start, totals, bars, by_type, codes, health, last_record_at, most_at_once]
+      required: [generated_at, period, start, totals, bars, by_type, by_network, codes, health, last_record_at, most_at_once]
       additionalProperties: false
       properties:
         generated_at: { type: integer, minimum: 0 }
@@ -4925,6 +4950,22 @@ components:
                   type:
                     $ref: "#/components/schemas/NetworkCallType"
                   most_at_once: { type: integer, minimum: 0 }
+        by_network:
+          type: array
+          description: |
+            The `outgoing` and `incoming` calls for each other network, the most calls first. A network with no calls
+            is left out.
+          items:
+            type: object
+            required: [network, outgoing, incoming]
+            additionalProperties: false
+            properties:
+              network:
+                $ref: "#/components/schemas/CallNetwork"
+              outgoing:
+                $ref: "#/components/schemas/NetworkCallTotals"
+              incoming:
+                $ref: "#/components/schemas/NetworkCallTotals"
         codes:
           type: array
           maxItems: 8
@@ -4962,7 +5003,7 @@ components:
             so they do not add up to this.
     NetworkLiveCalls:
       type: object
-      required: [generated_at, reported_at, calls, by_type, records]
+      required: [generated_at, reported_at, calls, by_type, by_network, records]
       additionalProperties: false
       properties:
         generated_at: { type: integer, minimum: 0 }
@@ -4984,13 +5025,25 @@ components:
               type:
                 $ref: "#/components/schemas/NetworkCallType"
               calls: { type: integer, minimum: 0 }
+        by_network:
+          type: array
+          description: The same calls for each other network, the most calls first. A network with no calls is left out.
+          items:
+            type: object
+            required: [network, outgoing, incoming]
+            additionalProperties: false
+            properties:
+              network:
+                $ref: "#/components/schemas/CallNetwork"
+              outgoing: { type: integer, minimum: 0 }
+              incoming: { type: integer, minimum: 0 }
         records:
           type: array
           maxItems: 200
           description: The latest answered first. `calls` counts them all, also those past the 200.
           items:
             type: object
-            required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at]
+            required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, network]
             additionalProperties: false
             properties:
               call_id: { type: string }
@@ -5000,9 +5053,11 @@ components:
                 $ref: "#/components/schemas/NetworkCallType"
               started_at: { type: integer, minimum: 0 }
               answered_at: { type: integer, minimum: 0 }
+              network:
+                $ref: "#/components/schemas/CallNetworkOrNone"
     NetworkCall:
       type: object
-      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code]
+      required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code, network]
       additionalProperties: false
       description: One finished call. Fields as in `CallRecord`.
       properties:
@@ -5018,6 +5073,8 @@ components:
           type: string
           enum: [completed, cancelled, declined, not_answered, unavailable, failed]
         sip_code: { type: [integer, "null"], minimum: 100, maximum: 699 }
+        network:
+          $ref: "#/components/schemas/CallNetworkOrNone"
     NetworkCallPage:
       type: object
       required: [records, next_cursor]
@@ -5048,6 +5105,11 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/NetworkCallType"
+        network:
+          description: As the `network` filter. Left out or null, any.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CallNetwork"
         route: { type: [string, "null"], pattern: "^[A-Za-z0-9]{1,12}$" }
         number: { type: [string, "null"], pattern: "^[0-9]{4,15}$" }
         prefix: { type: [string, "null"], pattern: "^(0|234)[0-9]{1,10}$" }
@@ -5068,7 +5130,7 @@ components:
     CallRecordLine:
       type: object
       required: [call_id, from_msisdn, to_msisdn, type, started_at, answered_at, ended_at, end_reason, sip_code,
-                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo]
+                 route, attempts, seconds, rate_kobo_per_min, rated_kobo, tariff_revision, charged_kobo, network]
       additionalProperties: false
       description: |
         One finished call. The first nine fields are as in `NetworkCall`. `route`: the carrier that carried or
@@ -5104,6 +5166,8 @@ components:
         rated_kobo: { type: [integer, "null"], minimum: 0 }
         tariff_revision: { type: [integer, "null"], minimum: 1 }
         charged_kobo: { type: [integer, "null"], minimum: 0 }
+        network:
+          $ref: "#/components/schemas/CallNetworkOrNone"
     CallRecordPage:
       type: object
       required: [records, next_cursor]
@@ -5848,6 +5912,35 @@ components:
                 pattern: "^[!-~]{1,32}$"
               started_at: { type: integer, minimum: 0 }
               answered_at: { type: integer, minimum: 0 }
+    LineCall:
+      type: object
+      required: [call_id, from_msisdn, to_msisdn, started_at, answered_at, ended_at, end_reason, network]
+      additionalProperties: false
+      description: A `CallRecord` as RatelDesk's line page shows it, with the network of the other number.
+      properties:
+        call_id: { type: string }
+        from_msisdn: { type: string }
+        to_msisdn: { type: string }
+        started_at: { type: integer, minimum: 0 }
+        answered_at: { type: [integer, "null"], minimum: 0 }
+        ended_at: { type: integer, minimum: 0 }
+        end_reason:
+          type: string
+          enum: [completed, cancelled, declined, not_answered, unavailable, failed]
+        network:
+          $ref: "#/components/schemas/CallNetworkOrNone"
+    LineCallList:
+      type: object
+      required: [records, next_cursor]
+      additionalProperties: false
+      properties:
+        records:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/LineCall"
+        next_cursor:
+          type: [string, "null"]
     CallList:
       type: object
       required: [records, next_cursor]

@@ -131,6 +131,59 @@ def test_the_type_comes_from_whose_numbers_they_are(
     assert by_type == {"on_net": 1, "outgoing": 1, "incoming": 1, "other": 2}
 
 
+def test_the_network_is_the_other_sides_by_its_first_digits(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    expected = {
+        "2348030000001": "mtn", "2347025000001": "mtn", "2347020000001": "smile",
+        "2347021000001": "unknown", "2348020000001": "airtel", "2348050000001": "glo",
+        "2349090000001": "t2", "2348040000001": "ntel", "2348010000001": "mafab",
+        "2342012490001": "landline", "2348000000001": "shared", "2347120000001": "other_nigerian",
+        "+447000000001": "international", "00447000000001": "international",
+        "+23480300000": "unknown",  # Nigerian, but not a whole number
+        "0023480300000": "unknown", "234803000000": "unknown", "anonymous": "unknown",
+    }  # fmt: skip
+    for n, number in enumerate(expected):
+        add(factory, f"out:{number}", 2 + n / 100, frm=OURS, to=number)
+        add(factory, f"in:{number}", 2 + n / 100, frm=number, to=LINE)
+    add(factory, "on_net", 3)
+    add(factory, "short", 3, to="112")
+    add(factory, "neither", 3, frm="2348030000001", to="2348050000001")
+    found = {c["call_id"]: c["network"] for c in get(noc, LIST)["records"]}
+    for number, network in expected.items():
+        assert (found[f"out:{number}"], found[f"in:{number}"]) == (network, network), number
+    assert [found[n] for n in ("on_net", "short", "neither")] == [None] * 3
+
+
+def test_by_network_agrees_with_the_types_and_with_the_list(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    mtn, airtel = "2348030000001", "2348020000001"
+    for n in range(3):
+        add(factory, f"mtn-out{n}", 2, to=mtn)
+    add(factory, "mtn-out-bad", 2, "failed", to=mtn, code=503)
+    add(factory, "mtn-in", 2, frm=mtn)
+    add(factory, "airtel-in-bad", 2, "unavailable", frm=airtel, code=480)
+    add(factory, "on_net", 2, "failed", code=500)
+    body = get(noc, SUMMARY)
+    assert [n["network"] for n in body["by_network"]] == ["mtn", "airtel"]
+    assert body["by_network"][0] == {
+        "network": "mtn",
+        "outgoing": {"calls": 4, "answered": 3, "reached": 3, "not_reached": 1},
+        "incoming": {"calls": 1, "answered": 1, "reached": 1, "not_reached": 0},
+    }
+    types = {t["type"]: t for t in body["by_type"]}
+    for way in ("outgoing", "incoming"):
+        for field in ("calls", "answered", "reached", "not_reached"):
+            assert sum(n[way][field] for n in body["by_network"]) == types[way][field]
+        for n in body["by_network"]:
+            shown = ids(noc, network=n["network"], type=way)
+            assert len(shown) == n[way]["calls"]
+    assert ids(noc, network="airtel") == ["airtel-in-bad"]
+    assert ids(noc, network="glo") == []
+    assert noc.get(LIST, params={"network": "vodafone"}).status_code == 422
+
+
 def test_filters_by_result_and_by_number(noc: TestClient, factory: sessionmaker[Session]) -> None:
     add(factory, "a", 3, "failed")
     add(factory, "b", 2, "unavailable", to=OTHER)

@@ -25,6 +25,7 @@ from app.bss_money.domain.call_records import (
     carrier_code,
     export_row,
 )
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.voice import national_msisdn
 from app.bss_money.repositories.ports import CallRecordSearch, CallRecordsScope
 from app.bss_money.services.desk_reads import decode_call_cursor, encode_call_cursor
@@ -44,6 +45,7 @@ class Filters:
     route: str | None = None
     number: str | None = None  # a whole number, or the last digits of one
     prefix: str | None = None  # the first digits of a number, in the 0 or 234 form
+    network: Network | None = None
 
 
 def search(days: DateRange, wanted: Filters) -> CallRecordSearch:
@@ -58,6 +60,7 @@ def search(days: DateRange, wanted: Filters) -> CallRecordSearch:
         end=days.end,
         end_reasons=wanted.end_reasons,
         call_type=wanted.call_type,
+        network=wanted.network,
         route=None if wanted.route == NO_ROUTE else wanted.route,
         no_route=wanted.route == NO_ROUTE,
         number=whole,
@@ -191,6 +194,8 @@ def _filter_words(wanted: Filters) -> str:
     words = []
     if wanted.call_type is not None:
         words.append(f"type {wanted.call_type.value}")
+    if wanted.network is not None:
+        words.append(f"network {wanted.network.value}")
     if wanted.route is not None:
         words.append(f"route {wanted.route}")
     if wanted.end_reasons:

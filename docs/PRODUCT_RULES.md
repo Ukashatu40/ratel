@@ -198,6 +198,10 @@ numbers, and the most calls at once. The list is replaced every minute and not k
 carrier, what it is rated at and what was charged, whole days at a time and further back than 7
 days. Admins, `noc` and auditors read it. Only an auditor may export it, with a reason, and each
 export is in the audit log. The rated cost takes no money.
+**Decided 2027-01-02 (project lead):** wherever staff see a call to or from another network, RatelDesk names that
+network (MTN, Airtel, Glo and so on), by the number's first digits in the NCC's numbering plan. A number moved to another
+network keeps the name of its first one, so the name is for reading only: it never decides a price, a route or a carrier
+bill.
 
 **Decided 2026-10-27 (project lead), first release, M-26:** staff sign in with an email and a
 password; the server keeps the session and sets an `HttpOnly`, `Secure`, `SameSite=Strict` cookie.

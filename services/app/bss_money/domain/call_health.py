@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from app.bss_money.domain.days import last_days
+from app.bss_money.domain.networks import Network
 
 NOT_REACHED = ("unavailable", "failed")
 
@@ -71,13 +72,14 @@ def window_for(period: CallPeriod, now: datetime) -> Window:
 
 @dataclass(frozen=True)
 class CallCount:
-    """How many calls share a bar, a type, a result and a code."""
+    """How many calls share a bar, a type, a result, a code and a network."""
 
     bar: int
     type: CallType
     end_reason: str
     sip_code: int | None
     calls: int
+    network: Network | None = None  # the other side's; None: the call joined no other network
 
 
 @dataclass(frozen=True)

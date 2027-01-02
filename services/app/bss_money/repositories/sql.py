@@ -60,6 +60,7 @@ from app.bss_money.domain.complimentary import Grant, GrantConflict, GrantReason
 from app.bss_money.domain.data_warnings import Renewal, renewal_warnings
 from app.bss_money.domain.entries import EntryKind, Posting
 from app.bss_money.domain.money_sms import complimentary_sms
+from app.bss_money.domain.networks import PREFIXES, Network
 from app.bss_money.domain.plans import Bundle as BundleOffer
 from app.bss_money.domain.plans import OnExhaustion, Plan
 from app.bss_money.domain.purchase import OfferKind
@@ -1205,8 +1206,9 @@ class SqlMoneyReadRepository:
         end: datetime,
         before: tuple[datetime, str] | None,
         limit: int,
+        prefixes: tuple[str, ...],
     ) -> list[LineCallRow]:
-        statement = select(CallRecordModel).where(
+        statement = select(CallRecordModel, _network(prefixes)).where(
             or_(CallRecordModel.from_msisdn == msisdn, CallRecordModel.to_msisdn == msisdn),
             CallRecordModel.started_at >= start,
             CallRecordModel.started_at <= end,
@@ -1219,7 +1221,7 @@ class SqlMoneyReadRepository:
                     and_(CallRecordModel.started_at == when, CallRecordModel.call_id < call_id),
                 )
             )
-        rows = self._session.scalars(
+        rows = self._session.execute(
             statement.order_by(
                 CallRecordModel.started_at.desc(), CallRecordModel.call_id.desc()
             ).limit(limit)
@@ -1233,8 +1235,9 @@ class SqlMoneyReadRepository:
                 answered_at=None if r.answered_at is None else _utc(r.answered_at),
                 ended_at=_utc(r.ended_at),
                 end_reason=r.end_reason,
+                network=_named(network),
             )
-            for r in rows
+            for r, network in rows
         ]
 
     def receipts(
@@ -2031,17 +2034,19 @@ class SqlCallHealthRepository:
             select(
                 (since - since % step).label("offset_seconds"),
                 _call_type(prefixes).label("call_type"),
+                _network(prefixes).label("network"),
                 r.end_reason,
                 r.sip_code,
             )
             .where(r.started_at >= window.start, r.started_at <= end)
             .subquery()
         )
-        keys = (inner.c.offset_seconds, inner.c.call_type, inner.c.end_reason, inner.c.sip_code)
+        c = inner.c
+        keys = (c.offset_seconds, c.call_type, c.end_reason, c.sip_code, c.network)
         rows = self._session.execute(select(*keys, func.count()).group_by(*keys))
         return [
-            CallCount(int(offset) // step, CallType(kind), reason, code, calls)
-            for offset, kind, reason, code, calls in rows
+            CallCount(int(offset) // step, CallType(kind), reason, code, calls, _named(network))
+            for offset, kind, reason, code, network, calls in rows
         ]
 
     def calls(
@@ -2053,11 +2058,16 @@ class SqlCallHealthRepository:
     ) -> list[NetworkCallRow]:
         r = CallRecordModel
         kind = _call_type(prefixes)
-        query = select(r, kind).where(r.started_at >= wanted.start, r.started_at <= wanted.end)
+        network = _network(prefixes)
+        query = select(r, kind, network).where(
+            r.started_at >= wanted.start, r.started_at <= wanted.end
+        )
         if wanted.end_reasons:
             query = query.where(r.end_reason.in_(wanted.end_reasons))
         if wanted.call_type is not None:
             query = query.where(kind == wanted.call_type.value)
+        if wanted.network is not None:
+            query = query.where(network == wanted.network.value)
         if wanted.number is not None:
             query = query.where(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
         elif wanted.number_end is not None:
@@ -2086,8 +2096,9 @@ class SqlCallHealthRepository:
                 ended_at=_utc(c.ended_at),
                 end_reason=c.end_reason,
                 sip_code=c.sip_code,
+                network=_named(other),
             )
-            for c, found in rows
+            for c, found, other in rows
         ]
 
     def live_received(self) -> datetime | None:
@@ -2097,7 +2108,7 @@ class SqlCallHealthRepository:
     def live_calls(self, prefixes: tuple[str, ...]) -> list[LiveCallRow]:
         c = LiveCallModel
         rows = self._session.execute(
-            select(c, _call_type(prefixes, c))
+            select(c, _call_type(prefixes, c), _network(prefixes, c))
             .where(_not_ended())
             .order_by(c.answered_at.desc(), c.call_id.desc())
         )
@@ -2109,8 +2120,9 @@ class SqlCallHealthRepository:
                 type=CallType(found),
                 started_at=_utc(call.started_at),
                 answered_at=_utc(call.answered_at),
+                network=_named(other),
             )
-            for call, found in rows
+            for call, found, other in rows
         ]
 
     def most_at_once(
@@ -2214,6 +2226,48 @@ def _call_type(
         (and_(caller, func.length(call.to_msisdn) >= 7), CallType.OUTGOING.value),
         else_=CallType.OTHER.value,
     )
+
+
+def _network(
+    prefixes: tuple[str, ...],
+    call: type[CallRecordModel] | type[LiveCallModel] = CallRecordModel,
+) -> ColumnElement[str | None]:
+    """The network the other side's number was given to (domain/networks.py). Null when a call
+    joined no other network: both numbers are ours, or it went to a short code."""
+
+    def given_to(number: InstrumentedAttribute[str]) -> ColumnElement[str]:
+        # The agent writes every whole Nigerian number as 234 and ten digits.
+        named = case(
+            *(
+                (func.substr(number, 1, 3 + size).in_(starts), network.value)
+                for network, size, starts in _STARTS
+            ),
+            else_=Network.UNKNOWN.value,
+        )
+        return case(
+            (and_(func.length(number) == 13, number.startswith("234")), named),
+            (or_(number.startswith("+234"), number.startswith("00234")), Network.UNKNOWN.value),
+            (or_(number.startswith("+"), number.startswith("00")), Network.INTERNATIONAL.value),
+            else_=Network.UNKNOWN.value,
+        )
+
+    return case(
+        (_call_type(prefixes, call) == CallType.OUTGOING.value, given_to(call.to_msisdn)),
+        (_call_type(prefixes, call) == CallType.INCOMING.value, given_to(call.from_msisdn)),
+        else_=None,
+    )
+
+
+# PREFIXES in the stored form, those of one length together: (network, length, beginnings).
+_STARTS = [
+    (network, size, [f"234{p}" for p in prefixes if len(p) == size])
+    for network, prefixes in PREFIXES.items()
+    for size in sorted({len(p) for p in prefixes})
+]
+
+
+def _named(network: str | None) -> Network | None:
+    return None if network is None else Network(network)
 
 
 class SqlCallRecordsRepository:
@@ -2436,6 +2490,8 @@ def _wanted_calls(wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[C
         where.append(r.end_reason.in_(wanted.end_reasons))
     if wanted.call_type is not None:
         where.append(_call_type(prefixes) == wanted.call_type.value)
+    if wanted.network is not None:
+        where.append(_network(prefixes) == wanted.network.value)
     if wanted.no_route:
         where.append(r.route.is_(None))
     elif wanted.route is not None:
@@ -2466,6 +2522,7 @@ def _call_lines(prefixes: tuple[str, ...]) -> Any:
         select(
             r,
             _call_type(prefixes),
+            _network(prefixes),
             rating.seconds,
             rating.rate_kobo_per_min,
             rating.rated_kobo,
@@ -2481,6 +2538,7 @@ def _call_lines(prefixes: tuple[str, ...]) -> Any:
 def _call_line(
     c: CallRecordModel,
     kind: str,
+    network: str | None,
     seconds: int | None,
     rate: int | None,
     rated: int | None,
@@ -2506,4 +2564,5 @@ def _call_line(
         rated_kobo=rated,
         tariff_revision=revision,
         charged_kobo=charged,
+        network=_named(network),
     )

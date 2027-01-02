@@ -32,6 +32,7 @@ from app.bss_money.domain.call_records import (
     date_range,
 )
 from app.bss_money.domain.catalogue import REASON_MAX_LENGTH
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.services import call_records
 from app.bss_money.services.call_records import Export, Filters, RouteSummary
@@ -69,6 +70,7 @@ class CallRecordOut(BaseModel):
     rated_kobo: int | None
     tariff_revision: int | None
     charged_kobo: int | None
+    network: Network | None
 
 
 class CallRecordsOut(BaseModel):
@@ -113,6 +115,7 @@ class ExportIn(BaseModel):
     last_day: date | None = None
     end_reason: list[EndReason] = Field(default_factory=list, max_length=6)
     type: CallType | None = None
+    network: Network | None = None
     route: str | None = Field(default=None, pattern=r"^[A-Za-z0-9]{1,12}$")
     number: str | None = Field(default=None, pattern=r"^[0-9]{4,15}$")
     prefix: str | None = Field(default=None, pattern=r"^(0|234)[0-9]{1,10}$")
@@ -148,6 +151,7 @@ def _wanted(
     last_day: date | None = None,
     end_reason: Annotated[list[EndReason] | None, Query(max_length=6)] = None,
     call_type: Annotated[CallType | None, Query(alias="type")] = None,
+    network: Network | None = None,
     route: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9]{1,12}$")] = None,
     number: Annotated[str | None, Query(pattern=r"^[0-9]{4,15}$")] = None,
     prefix: Annotated[str | None, Query(pattern=r"^(0|234)[0-9]{1,10}$")] = None,
@@ -156,6 +160,7 @@ def _wanted(
     filters = Filters(
         end_reasons=tuple(end_reason or ()),
         call_type=call_type,
+        network=network,
         route=route,
         number=number,
         prefix=prefix,
@@ -186,6 +191,7 @@ def _record(call: CallLine) -> CallRecordOut:
         rated_kobo=call.rated_kobo,
         tariff_revision=call.tariff_revision,
         charged_kobo=call.charged_kobo,
+        network=call.network,
     )
 
 
@@ -258,6 +264,7 @@ def export_call_records(
     filters = Filters(
         end_reasons=tuple(body.end_reason),
         call_type=body.type,
+        network=body.network,
         route=body.route,
         number=body.number,
         prefix=body.prefix,

@@ -16,6 +16,7 @@ from app.bss_lines.api.deps import now_utc, require
 from app.bss_lines.domain.staff import Permission
 from app.bss_lines.repositories.desk_ports import StaffRecord
 from app.bss_money.domain.call_health import WATCH, CallPeriod, CallType, HealthState, Totals
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.prepaid import parse_number_prefixes
 from app.bss_money.repositories.ports import NetworkCallRow
 from app.bss_money.services import call_health
@@ -48,6 +49,12 @@ class TypeOut(TotalsOut):
     most_at_once: int
 
 
+class NetworkOut(BaseModel):
+    network: Network
+    outgoing: TotalsOut
+    incoming: TotalsOut
+
+
 class CodeOut(BaseModel):
     sip_code: int | None
     end_reason: str
@@ -68,6 +75,7 @@ class SummaryOut(BaseModel):
     totals: TotalsOut
     bars: list[BarOut]
     by_type: list[TypeOut]
+    by_network: list[NetworkOut]
     codes: list[CodeOut]
     health: HealthOut
     last_record_at: int | None
@@ -84,6 +92,7 @@ class CallOut(BaseModel):
     ended_at: int
     end_reason: str
     sip_code: int | None
+    network: Network | None
 
 
 class LiveCallOut(BaseModel):
@@ -93,6 +102,7 @@ class LiveCallOut(BaseModel):
     type: CallType
     started_at: int
     answered_at: int
+    network: Network | None
 
 
 class LiveTypeOut(BaseModel):
@@ -100,11 +110,18 @@ class LiveTypeOut(BaseModel):
     calls: int
 
 
+class LiveNetworkOut(BaseModel):
+    network: Network
+    outgoing: int
+    incoming: int
+
+
 class LiveOut(BaseModel):
     generated_at: int
     reported_at: int | None
     calls: int | None
     by_type: list[LiveTypeOut]
+    by_network: list[LiveNetworkOut]
     records: list[LiveCallOut]
 
 
@@ -152,6 +169,14 @@ def get_summary(
             TypeOut(type=t, most_at_once=found.most_at_once.by_type[t], **_totals(v))
             for t, v in found.by_type.items()
         ],
+        by_network=[
+            NetworkOut(
+                network=n.network,
+                outgoing=TotalsOut(**_totals(n.outgoing)),
+                incoming=TotalsOut(**_totals(n.incoming)),
+            )
+            for n in found.by_network
+        ],
         codes=[CodeOut(**vars(c)) for c in found.codes],
         health=HealthOut(
             state=found.state,
@@ -173,6 +198,7 @@ def get_live(request: Request, _staff: CallReader) -> LiveOut:
         reported_at=None if found.reported_at is None else to_epoch(found.reported_at),
         calls=found.calls,
         by_type=[LiveTypeOut(type=t, calls=n) for t, n in found.by_type.items()],
+        by_network=[LiveNetworkOut(**vars(n)) for n in found.by_network],
         records=[
             LiveCallOut(
                 call_id=c.call_id,
@@ -181,6 +207,7 @@ def get_live(request: Request, _staff: CallReader) -> LiveOut:
                 type=c.type,
                 started_at=to_epoch(c.started_at),
                 answered_at=to_epoch(c.answered_at),
+                network=c.network,
             )
             for c in found.shown
         ],
@@ -198,6 +225,7 @@ def _call(row: NetworkCallRow) -> CallOut:
         ended_at=to_epoch(row.ended_at),
         end_reason=row.end_reason,
         sip_code=row.sip_code,
+        network=row.network,
     )
 
 
@@ -208,6 +236,7 @@ def list_calls(
     period: CallPeriod = CallPeriod.HOUR,
     end_reason: Annotated[list[EndReason] | None, Query(max_length=6)] = None,
     call_type: Annotated[CallType | None, Query(alias="type")] = None,
+    network: Network | None = None,
     number: Annotated[str | None, Query(pattern=r"^[0-9]{4,15}$")] = None,
     cursor: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
 ) -> CallsOut:
@@ -219,6 +248,7 @@ def list_calls(
             now_utc(request),
             end_reasons=tuple(end_reason or ()),
             call_type=call_type,
+            network=network,
             number=number,
             cursor=cursor,
         )

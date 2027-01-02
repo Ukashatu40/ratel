@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from app.bss_money.domain.call_health import CallType
 from app.bss_money.domain.days import LAGOS
+from app.bss_money.domain.networks import Network
 from app.bss_money.domain.voice import answered_seconds, call_cost
 
 # One request reads at most this many days, and an export holds at most this many calls. Both
@@ -147,6 +148,7 @@ EXPORT_COLUMNS = (
     "tariff_revision",
     "charged_kobo",
     "call_id",
+    "network",  # added 2027-01-02, last so that the others keep their places
 )
 ROW_COUNT_MARK = "#rows"  # the last line: this, then the number of calls above it
 
@@ -171,6 +173,7 @@ class CallLine:
     rated_kobo: int | None
     tariff_revision: int | None
     charged_kobo: int | None  # None: the charging job has not handled it (charging is off)
+    network: Network | None  # who the other side's number was given to; None: no other network
 
 
 def lagos_text(at: datetime | None) -> str:
@@ -203,5 +206,6 @@ def export_row(call: CallLine) -> list[str]:
         call.tariff_revision,
         call.charged_kobo,
         call.call_id,
+        call.network,
     ]
     return [safe_cell(c) for c in cells]

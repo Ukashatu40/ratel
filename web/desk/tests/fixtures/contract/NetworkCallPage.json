@@ -1,7 +1,7 @@
 {
   "records": [
-    {"call_id": "fx-2", "from_msisdn": "2347000000150", "to_msisdn": "2348000000009", "type": "outgoing", "started_at": 1794999700, "answered_at": null, "ended_at": 1794999702, "end_reason": "failed", "sip_code": 503},
-    {"call_id": "fx-1", "from_msisdn": "2347000000150", "to_msisdn": "2347000000151", "type": "on_net", "started_at": 1794999400, "answered_at": 1794999406, "ended_at": 1794999466, "end_reason": "completed", "sip_code": null}
+    {"call_id": "fx-2", "from_msisdn": "2347000000150", "to_msisdn": "2348030000009", "type": "outgoing", "started_at": 1794999700, "answered_at": null, "ended_at": 1794999702, "end_reason": "failed", "sip_code": 503, "network": "mtn"},
+    {"call_id": "fx-1", "from_msisdn": "2347000000150", "to_msisdn": "2347000000151", "type": "on_net", "started_at": 1794999400, "answered_at": 1794999406, "ended_at": 1794999466, "end_reason": "completed", "sip_code": null, "network": null}
   ],
   "next_cursor": "1794999400:fx-1"
 }

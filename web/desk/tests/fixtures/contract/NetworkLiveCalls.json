@@ -3,8 +3,9 @@
   "by_type": [
     {"type": "on_net", "calls": 1}, {"type": "outgoing", "calls": 1}, {"type": "incoming", "calls": 0}, {"type": "other", "calls": 0}
   ],
+  "by_network": [{"network": "mtn", "outgoing": 1, "incoming": 0}],
   "records": [
-    {"call_id": "live-2", "from_msisdn": "2347000000150", "to_msisdn": "2348000000009", "type": "outgoing", "started_at": 1794999930, "answered_at": 1794999940},
-    {"call_id": "live-1", "from_msisdn": "2347000000152", "to_msisdn": "2347000000151", "type": "on_net", "started_at": 1794999590, "answered_at": 1794999595}
+    {"call_id": "live-2", "from_msisdn": "2347000000150", "to_msisdn": "2348030000009", "type": "outgoing", "started_at": 1794999930, "answered_at": 1794999940, "network": "mtn"},
+    {"call_id": "live-1", "from_msisdn": "2347000000152", "to_msisdn": "2347000000151", "type": "on_net", "started_at": 1794999590, "answered_at": 1794999595, "network": null}
   ]
 }

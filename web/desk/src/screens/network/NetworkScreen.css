@@ -11,7 +11,11 @@
 @media (max-width:1100px){.net-hosts{grid-template-columns:minmax(0,1fr)}}
 .net-calls{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
 .net-calls h2+.net-mini{margin:8px 0 16px}
-.net-calls .net-mini td{white-space:normal}
+.net-calls .net-mini td,.net-calls .net-mini th{white-space:normal}
+.net-mini tbody th[scope=row]{font-size:14px;font-weight:400;color:inherit;border-bottom:1px solid var(--line)}
+.net-mini td[colspan]{text-align:center}
+.net-mini+.net-hint{margin-bottom:16px}
+.net-missed{display:block;font-size:12px;color:var(--bad-fg)}
 .net-legend{display:flex;gap:16px;margin-top:6px;font-size:13px;color:var(--muted)}
 .net-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .net-filters{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}

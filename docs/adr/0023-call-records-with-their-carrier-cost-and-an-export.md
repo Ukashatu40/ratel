@@ -47,6 +47,11 @@ before charging is switched on, so the whole chain can be watched without taking
   recorded which of the two carriers they came from.
 - **The operations are in `bss_money`,** like ADR 0021's.
 
+- **Since 2027-01-02 each call also names the other side's network** (MTN, Airtel and so on), by the number's first
+  digits in the NCC's numbering plan, with a filter, and as a last column, `network`, in the export. It is worked out when
+  read and not stored. It is not the carrier, and a number moved to another network keeps its first one's name, so it
+  must not be used to price a call or to check an invoice.
+
 ## Alternatives considered
 
 | Option | Why not (or why it came second) |

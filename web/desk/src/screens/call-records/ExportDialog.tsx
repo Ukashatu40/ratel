@@ -32,7 +32,7 @@ export function ExportDialog({ filter, onClose }: { filter: RecordFilter; onClos
   const wanted: RecordFilter = which === "day" ? { ...filter, firstDay: day, lastDay: day } : filter;
   const dayError = which === "day" ? (rangeProblem(wanted) ? "Choose a day." : day > today ? "That day has not come yet." : null) : null;
   const why = reason.replace(/\s+/g, " ").trim();
-  const filtered = filter.endReasons.length > 0 || filter.type !== undefined || filter.route !== undefined || filter.number !== undefined || filter.prefix !== undefined;
+  const filtered = filter.endReasons.length > 0 || filter.type !== undefined || filter.network !== undefined || filter.route !== undefined || filter.number !== undefined || filter.prefix !== undefined;
   // How many calls will leave: the same search the file is made from, added up.
   const count = useQuery({ queryKey: ["call-records", "summary", wanted], queryFn: () => getRecordsSummary(wanted), enabled: dayError === null });
   const calls = dayError === null && count.data ? count.data.totals.calls : null;

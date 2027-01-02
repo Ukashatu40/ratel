@@ -27,6 +27,7 @@ export async function getNetworkCalls(filter: CallFilter, cursor: string | null)
   const q = new URLSearchParams({ period: filter.period });
   for (const reason of filter.endReasons) q.append("end_reason", reason);
   if (filter.type) q.set("type", filter.type);
+  if (filter.network) q.set("network", filter.network);
   if (filter.number) q.set("number", filter.number);
   if (cursor) q.set("cursor", cursor);
   return callPageFromWire(await apiGet<WireCallPage>(`/v1/network/calls?${q}`));

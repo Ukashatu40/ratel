@@ -456,8 +456,10 @@ def test_a_lines_calls_are_the_ones_it_made_or_received_newest_first(
     assert unanswered["answered_at"] is None and unanswered["end_reason"] == "declined"
     assert set(unanswered) == {
         *("call_id", "from_msisdn", "to_msisdn", "started_at"),
-        *("answered_at", "ended_at", "end_reason"),
+        *("answered_at", "ended_at", "end_reason", "network"),
     }
+    # The other side's network, whoever called; none between our two lines.
+    assert [c["network"] for c in body["records"]] == [None, "shared", "shared"]
     second = care.get("/v1/lines/2/calls", params=_window(NOW - timedelta(hours=1), NOW)).json()
     assert [c["call_id"] for c in second["records"]] == ["c-new", "c-other"]
 

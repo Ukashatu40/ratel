@@ -81,6 +81,7 @@ describe("the Call records page", () => {
     expect(within(refused).getByText("Could not be reached")).toBeInTheDocument();
     expect(within(refused).getByText("500")).toBeInTheDocument();
     expect(within(refused).getByText("Outgoing")).toBeInTheDocument();
+    expect(within(refused).getByText("Glo")).toBeInTheDocument(); // whose number it is, beside the carrier it went through
     const rows = screen.getAllByRole("row");
     const row = (text: string) => rows.find((r) => r.textContent?.includes(text)) as HTMLElement;
     expect(row("1m 01s")).toHaveTextContent("₦8.14");
@@ -89,6 +90,7 @@ describe("the Call records page", () => {
     expect(row("0m 45s")).toHaveTextContent("Not rated yet");
     expect(row("Incoming")).toHaveTextContent("Nobody pays");
     expect(row("On-net")).toHaveTextContent("₦6.00");
+    expect(within(row("On-net")).getByText("Ratelplus")).toBeInTheDocument();
     expect(within(row("On-net")).getAllByText("₦6.00")).toHaveLength(2); // rated and charged agree
   });
 
@@ -141,7 +143,9 @@ describe("the Call records page", () => {
     expect(last(lists()).has("number")).toBe(false);
     await userEvent.selectOptions(screen.getByLabelText("Result"), "unavailable");
     await userEvent.selectOptions(screen.getByLabelText("Direction"), "outgoing");
-    await waitFor(() => expect([last(lists()).get("end_reason"), last(lists()).get("type")]).toEqual(["unavailable", "outgoing"]));
+    await userEvent.selectOptions(screen.getByLabelText("Network"), "Glo");
+    await waitFor(() => expect(["end_reason", "type", "network"].map((k) => last(lists()).get(k))).toEqual(["unavailable", "outgoing", "glo"]));
+    await waitFor(() => expect(last(sums()).get("network")).toBe("glo"));
     expect(screen.getByTestId("address")).toHaveTextContent("result=unavailable");
     expect(screen.getByTestId("address")).not.toHaveTextContent("0803");
   });
@@ -264,7 +268,7 @@ describe("the contract mapping", () => {
   it("maps a page of calls and the figures", () => {
     const mapped = recordPageFromWire(page);
     expect(mapped.nextCursor).toBe("1798718000:rec-out-ok");
-    expect(mapped.items[3]).toMatchObject({ callId: "rec-out-503", route: "ICN", attempts: [{ carrier: "ICN", sipCode: 503 }], sipCode: 500, seconds: 0, rateKoboPerMin: 800, ratedKobo: 0, tariffRevision: 5, chargedKobo: null });
+    expect(mapped.items[3]).toMatchObject({ callId: "rec-out-503", network: "glo", route: "ICN", attempts: [{ carrier: "ICN", sipCode: 503 }], sipCode: 500, seconds: 0, rateKoboPerMin: 800, ratedKobo: 0, tariffRevision: 5, chargedKobo: null });
     const figures = recordsSummaryFromWire(summary);
     expect(figures.totals).toEqual({ calls: 7, answered: 4, seconds: 256, ratedKobo: 1414, unrated: 1 });
     expect(figures.routes[0].outcomes[0]).toEqual({ carrierCode: 503, sipCode: 500, endReason: "unavailable", calls: 2 });
@@ -274,10 +278,10 @@ describe("the contract mapping", () => {
   it("sends only the filters that are set", () => {
     const days = { firstDay: "2026-12-01", lastDay: "2026-12-31", endReasons: [] as never[] };
     expect(recordQuery(days)).toBe("first_day=2026-12-01&last_day=2026-12-31");
-    expect(recordQuery({ ...days, endReasons: ["failed", "unavailable"], type: "outgoing", route: "none", prefix: "0803" }, "c:1"))
-      .toBe("first_day=2026-12-01&last_day=2026-12-31&end_reason=failed&end_reason=unavailable&type=outgoing&route=none&prefix=0803&cursor=c%3A1");
+    expect(recordQuery({ ...days, endReasons: ["failed", "unavailable"], type: "outgoing", network: "mtn", route: "none", prefix: "0803" }, "c:1"))
+      .toBe("first_day=2026-12-01&last_day=2026-12-31&end_reason=failed&end_reason=unavailable&type=outgoing&network=mtn&route=none&prefix=0803&cursor=c%3A1");
     expect(exportBody(days, "why")).toEqual({ first_day: "2026-12-01", last_day: "2026-12-31", reason: "why" });
-    expect(exportBody({ ...days, number: "08030000009" }, "why")).toMatchObject({ number: "08030000009" });
+    expect(exportBody({ ...days, network: "mtn", number: "08030000009" }, "why")).toMatchObject({ network: "mtn", number: "08030000009" });
   });
 });
 

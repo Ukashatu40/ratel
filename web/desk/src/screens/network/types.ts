@@ -14,20 +14,23 @@ export interface NetworkView { generatedAt: number; hosts: HostReport[]; enbs: E
 // phone, whether or not it was answered.
 export type CallPeriod = "hour" | "day" | "week";
 export type CallType = "on_net" | "outgoing" | "incoming" | "other";
+// The network the other side's number was given to, by its NCC prefix: for reading only, a moved number keeps its first one.
+export type CallNetwork = "mtn" | "airtel" | "glo" | "t2" | "ntel" | "smile" | "mafab" | "landline" | "shared" | "other_nigerian" | "international" | "unknown";
 export interface CallTotals { calls: number; answered: number; reached: number; notReached: number }
 export interface CallsSummary {
   generatedAt: number; period: CallPeriod; totals: CallTotals;
   bars: { start: number; reached: number; notReached: number; mostAtOnce: number }[];
   byType: (CallTotals & { type: CallType; mostAtOnce: number })[];
+  byNetwork: { network: CallNetwork; outgoing: CallTotals; incoming: CallTotals }[]; // those with calls, busiest first
   codes: { sipCode: number | null; endReason: string; calls: number }[];
   health: { state: "ok" | "failing" | "too_few"; minutes: number; calls: number; notReached: number };
   lastRecordAt: number | null; // when the newest record reached RatelBSS
   mostAtOnce: number; // the most calls being talked on at one moment (ADR 0022)
 }
-export interface NetworkCall { callId: string; from: string; to: string; type: CallType; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
+export interface NetworkCall { callId: string; from: string; to: string; type: CallType; network: CallNetwork | null; startedAt: number; answeredAt: number | null; endedAt: number; endReason: string; sipCode: number | null }
 export interface NetworkCallPage { items: NetworkCall[]; nextCursor: string | null }
-export interface CallFilter { period: CallPeriod; endReasons: EndReason[]; type?: CallType; number?: string }
+export interface CallFilter { period: CallPeriod; endReasons: EndReason[]; type?: CallType; network?: CallNetwork; number?: string }
 
 // The Live calls tab (ADR 0022): answered calls that have not ended. `calls` is null when the voice VM is silent.
-export interface LiveCall { callId: string; from: string; to: string; type: CallType; answeredAt: number }
-export interface LiveCalls { generatedAt: number; reportedAt: number | null; calls: number | null; byType: { type: CallType; calls: number }[]; items: LiveCall[] }
+export interface LiveCall { callId: string; from: string; to: string; type: CallType; network: CallNetwork | null; answeredAt: number }
+export interface LiveCalls { generatedAt: number; reportedAt: number | null; calls: number | null; byType: { type: CallType; calls: number }[]; byNetwork: { network: CallNetwork; outgoing: number; incoming: number }[]; items: LiveCall[] }
