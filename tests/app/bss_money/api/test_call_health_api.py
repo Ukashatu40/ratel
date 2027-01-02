@@ -155,6 +155,21 @@ def test_the_network_is_the_other_sides_by_its_first_digits(
     assert [found[n] for n in ("on_net", "short", "neither")] == [None] * 3
 
 
+def test_a_caller_the_carrier_sent_as_ten_digits_is_shown_named_and_found_in_full(
+    noc: TestClient, factory: sessionmaker[Session]
+) -> None:
+    short, full = "8060000009", "2348060000009"
+    add(factory, "in", 2, frm=short, to=LINE)
+    add(factory, "misdialled", 3, "failed", to=short)  # without its 0: it never left our network
+    shown = {c["call_id"]: c for c in get(noc, LIST)["records"]}
+    assert (shown["in"]["from_msisdn"], shown["in"]["network"]) == (full, "mtn")
+    assert (shown["misdialled"]["to_msisdn"], shown["misdialled"]["network"]) == (short, "unknown")
+    assert ids(noc, number="0" + short) == ids(noc, number=full) == ["in"]
+    assert ids(noc, number=short) == ["in", "misdialled"]  # the last digits of either
+    assert ids(noc, network="mtn") == ["in"]
+    assert [n["network"] for n in get(noc, SUMMARY)["by_network"]] == ["mtn", "unknown"]
+
+
 def test_by_network_agrees_with_the_types_and_with_the_list(
     noc: TestClient, factory: sessionmaker[Session]
 ) -> None:

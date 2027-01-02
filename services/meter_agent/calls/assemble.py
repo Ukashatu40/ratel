@@ -46,6 +46,14 @@ def normalise_msisdn(raw: str) -> str:
     return number[:32]
 
 
+def normalise_caller(raw: str) -> str:
+    """As `normalise_msisdn`, and a caller of ten digits beginning with 7, 8 or 9 gets its 234: one
+    carrier sends Nigerian callers so, and the trunk gateway reads them the same way. Not for a
+    called number: dialled like that it is a mistake, and the call never left our network."""
+    number = normalise_msisdn(raw)
+    return "234" + number if re.fullmatch(r"[789][0-9]{9}", number) else number
+
+
 def route_of(rows: list[CallRow]) -> str | None:
     """The route of a call from its INVITE rows: the newest one that says anything. A value that
     is not carrier names with their codes is left out, never the call."""
@@ -183,7 +191,7 @@ def assemble(
             )
         still_open[call_id] = OpenCall(
             call_id,
-            known.from_msisdn if known else normalise_msisdn(first.from_user),
+            known.from_msisdn if known else normalise_caller(first.from_user),
             known.to_msisdn if known else normalise_msisdn(first.to_user),
             started,
             answered_at,
@@ -219,7 +227,7 @@ def assemble(
         result.finished.append(
             _record(
                 call_id,
-                normalise_msisdn(first.from_user),
+                normalise_caller(first.from_user),
                 normalise_msisdn(first.to_user),
                 _started(group),
                 None,

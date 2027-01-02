@@ -174,6 +174,20 @@ def test_the_filters_narrow_the_calls(noc: TestClient, factory: sessionmaker[Ses
     assert ids(noc, prefix="0701") == []
 
 
+def test_a_caller_the_carrier_sent_as_ten_digits_is_whole_on_the_page_and_in_the_file(
+    auditor: TestClient, factory: sessionmaker[Session]
+) -> None:
+    short, full = "8090000009", "2348090000009"
+    call(factory, "in", short, OURS, ago=100, talk=30, route="ICN")
+    (record,) = get(auditor, RECORDS)["records"]
+    assert (record["from_msisdn"], record["network"]) == (full, "t2")
+    for found in ({"number": "0" + short}, {"prefix": "0809"}, {"prefix": "234809"}):
+        assert ids(auditor, **found) == ["in"], found
+    assert ids(auditor, prefix="0803") == []
+    rows = list(csv.reader(io.StringIO(export(auditor).content.decode())))
+    assert (rows[1][3], rows[1][-1]) == (full, "t2")
+
+
 def test_days_are_whole_lagos_days(noc: TestClient, factory: sessionmaker[Session]) -> None:
     # 23:30 UTC on the 29th is 00:30 on the 30th in Lagos; 22:59 UTC is still the 29th there.
     midnight = int((NOW - utc(2026, 12, 29, 23, 0, 0)).total_seconds())

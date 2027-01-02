@@ -16,15 +16,25 @@ from datetime import datetime
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     DateTime,
     Integer,
     SmallInteger,
     String,
     UniqueConstraint,
+    case,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, column_property, mapped_column
 
 from app.db import Base, TimestampMixin
+
+
+def _full_caller(number: Mapped[str]) -> ColumnElement[str]:
+    """The caller as 234 and ten digits. One carrier sends a Nigerian caller as ten digits alone,
+    and until 2027-01-02 the agent kept that; the trunk gateway reads it the same way. Only a
+    caller: a called number is kept as dialled, and ten digits is a misdialled one that never left
+    our network."""
+    return case((number.regexp_match("^[789][0-9]{9}$"), "234" + number), else_=number)
 
 
 class UsageRecordModel(Base, TimestampMixin):
@@ -59,6 +69,7 @@ class CallRecordModel(Base, TimestampMixin):
     call_id: Mapped[str] = mapped_column(String(128), nullable=False)
     from_msisdn: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     to_msisdn: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    caller: Mapped[str] = column_property(_full_caller(from_msisdn))  # what staff see and search
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -102,6 +113,7 @@ class LiveCallModel(Base):
     call_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     from_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
     to_msisdn: Mapped[str] = mapped_column(String(32), nullable=False)
+    caller: Mapped[str] = column_property(_full_caller(from_msisdn))  # as on a finished call
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

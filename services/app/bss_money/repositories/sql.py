@@ -1229,7 +1229,7 @@ class SqlMoneyReadRepository:
         return [
             LineCallRow(
                 call_id=r.call_id,
-                from_msisdn=r.from_msisdn,
+                from_msisdn=r.caller,
                 to_msisdn=r.to_msisdn,
                 started_at=_utc(r.started_at),
                 answered_at=None if r.answered_at is None else _utc(r.answered_at),
@@ -2069,11 +2069,11 @@ class SqlCallHealthRepository:
         if wanted.network is not None:
             query = query.where(network == wanted.network.value)
         if wanted.number is not None:
-            query = query.where(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+            query = query.where(or_(r.caller == wanted.number, r.to_msisdn == wanted.number))
         elif wanted.number_end is not None:
             query = query.where(
                 or_(
-                    r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                    r.caller.endswith(wanted.number_end, autoescape=True),
                     r.to_msisdn.endswith(wanted.number_end, autoescape=True),
                 )
             )
@@ -2088,7 +2088,7 @@ class SqlCallHealthRepository:
         return [
             NetworkCallRow(
                 call_id=c.call_id,
-                from_msisdn=c.from_msisdn,
+                from_msisdn=c.caller,
                 to_msisdn=c.to_msisdn,
                 type=CallType(found),
                 started_at=_utc(c.started_at),
@@ -2115,7 +2115,7 @@ class SqlCallHealthRepository:
         return [
             LiveCallRow(
                 call_id=call.call_id,
-                from_msisdn=call.from_msisdn,
+                from_msisdn=call.caller,
                 to_msisdn=call.to_msisdn,
                 type=CallType(found),
                 started_at=_utc(call.started_at),
@@ -2253,7 +2253,7 @@ def _network(
 
     return case(
         (_call_type(prefixes, call) == CallType.OUTGOING.value, given_to(call.to_msisdn)),
-        (_call_type(prefixes, call) == CallType.INCOMING.value, given_to(call.from_msisdn)),
+        (_call_type(prefixes, call) == CallType.INCOMING.value, given_to(call.caller)),
         else_=None,
     )
 
@@ -2497,18 +2497,18 @@ def _wanted_calls(wanted: CallRecordSearch, prefixes: tuple[str, ...]) -> list[C
     elif wanted.route is not None:
         where.append(r.route == wanted.route)
     if wanted.number is not None:
-        where.append(or_(r.from_msisdn == wanted.number, r.to_msisdn == wanted.number))
+        where.append(or_(r.caller == wanted.number, r.to_msisdn == wanted.number))
     elif wanted.number_end is not None:
         where.append(
             or_(
-                r.from_msisdn.endswith(wanted.number_end, autoescape=True),
+                r.caller.endswith(wanted.number_end, autoescape=True),
                 r.to_msisdn.endswith(wanted.number_end, autoescape=True),
             )
         )
     elif wanted.number_start is not None:
         where.append(
             or_(
-                r.from_msisdn.startswith(wanted.number_start, autoescape=True),
+                r.caller.startswith(wanted.number_start, autoescape=True),
                 r.to_msisdn.startswith(wanted.number_start, autoescape=True),
             )
         )
@@ -2549,7 +2549,7 @@ def _call_line(
     ended = _utc(c.ended_at)
     return CallLine(
         call_id=c.call_id,
-        from_msisdn=c.from_msisdn,
+        from_msisdn=c.caller,
         to_msisdn=c.to_msisdn,
         type=CallType(kind),
         started_at=_utc(c.started_at),

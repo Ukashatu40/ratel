@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from meter_agent.calls import CallRow, OpenCall, assemble, normalise_msisdn, reason_for
+from meter_agent.calls import (
+    CallRow,
+    OpenCall,
+    assemble,
+    normalise_caller,
+    normalise_msisdn,
+    reason_for,
+)
 
 T = 1_794_700_000
 NOW = T + 10_000
@@ -184,6 +191,39 @@ def test_the_numbers_come_from_the_first_invite_and_are_put_in_the_stored_form()
 )
 def test_numbers_are_normalised_or_kept_as_they_came(raw: str, expected: str) -> None:
     assert normalise_msisdn(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("8030000009", "2348030000009"),
+        ("7080000009", "2347080000009"),
+        ("9120000009", "2349120000009"),
+        ("08030000009", "2348030000009"),
+        ("2348030000009", "2348030000009"),
+        ("2012490000", "2012490000"),  # ten digits, but not a mobile number
+        ("803000009", "803000009"),  # one short
+        ("80300000091", "80300000091"),
+        ("+14155550100", "+14155550100"),
+        ("anonymous", "anonymous"),
+    ],
+)
+def test_a_caller_sent_as_ten_digits_gets_its_country_code(raw: str, expected: str) -> None:
+    assert normalise_caller(raw) == expected
+
+
+def test_every_kind_of_call_keeps_the_full_caller_and_the_number_as_dialled() -> None:
+    short, full = "8030000009", "2348030000009"
+    rows = [
+        row("acc", 1, "INVITE", 200, "done", time=T + 6, start=T, frm=short),
+        row("acc", 2, "BYE", 200, "done", time=T + 66),
+        row("acc", 3, "INVITE", 200, "open", time=T + 6, start=T, frm=short),
+        row("missed", 1, "INVITE", 486, "busy", time=T + 9, start=T, frm=short, to=short),
+    ]
+    done = run(rows)
+    assert {r["call_id"]: r["from_msisdn"] for r in done.finished} == {"done": full, "busy": full}
+    assert done.open_calls["open"].from_msisdn == full
+    assert next(r["to_msisdn"] for r in done.finished if r["call_id"] == "busy") == short
 
 
 def test_the_watermarks_only_move_forward() -> None:

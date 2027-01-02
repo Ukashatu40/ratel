@@ -5812,7 +5812,7 @@ components:
         from_msisdn:
           type: string
           pattern: "^[!-~]{1,32}$"
-          description: The caller's number as the agent normalised it (digits, international, no plus). A number that matched no rule is sent as it came.
+          description: The caller's number as the agent normalised it (digits, international, no plus), 234 added to a caller sent as ten digits. A number that matched no rule is sent as it came.
         to_msisdn:
           type: string
           pattern: "^[!-~]{1,32}$"
